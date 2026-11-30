@@ -203,7 +203,7 @@ export default function DriverDashboardPage() {
   const isOnline = Boolean(activeSession && activeSession.status === 'ACTIVE');
   const [isTogglingOnline, setIsTogglingOnline] = useState(false);
 
-  // Manual vehicle start trip
+  // Pool vehicle selection for going online
   const [manualPlate, setManualPlate] = useState('');
   const [matchingVehicles, setMatchingVehicles] = useState<VehicleOption[]>([]);
   const [poolVehicles, setPoolVehicles] = useState<VehicleOption[]>([]);
@@ -720,6 +720,9 @@ export default function DriverDashboardPage() {
         const newSession = res?.data || (res as unknown as DriverSession);
         if (newSession) {
           setActiveSession(newSession);
+          setSelectedVehicle(null);
+          setManualPlate('');
+          setMatchingVehicles([]);
           setActionError(null);
           startTracking();
           void fetchOffers();
@@ -999,8 +1002,6 @@ export default function DriverDashboardPage() {
 
   const handleArriveAtPickup = () => activeTrip && advanceTrip(`/api/trips/${activeTrip.id}/arrived`);
   const handleStartPassengerTrip = (bookingId: string) => advanceTrip(`/api/bookings/${bookingId}/status`, true);
-
-  const handleStartVehicleTrip = () => selectedVehicle && startTripWith({ vehicleId: selectedVehicle.id });
 
   // End trip action
   const handleEndTrip = async () => {
@@ -1898,7 +1899,7 @@ export default function DriverDashboardPage() {
             )}
           </section>
 
-          {/* Ad-hoc vehicle trip start & pool selection */}
+          {/* Pool selection for going online */}
           <section id="vehicle-selection" className="surface space-y-4 p-4 sm:p-5" aria-label={t.driverPages.console.vehicleSelectionAria}>
             <div>
               <h2 className="section-title">{t.driverPages.console.selectPoolHeading}</h2>
@@ -2144,41 +2145,23 @@ export default function DriverDashboardPage() {
                       {t.driverPages.console.changeBtn}
                     </button>
                   </div>
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    {!isOnline && (
-                      <button
-                        type="button"
-                        onClick={handleToggleOnline}
-                        disabled={isTogglingOnline || isStartingTrip || isLoading}
-                        className="button-secondary flex-1"
-                      >
-                        {isTogglingOnline ? <Spinner size="sm" /> : <Icon name="signal" />}
-                        <span>{t.driverPages.console.goOnlineWithUnitBtn}</span>
-                      </button>
-                    )}
+                  {!isOnline ? (
                     <button
                       type="button"
-                      onClick={handleStartVehicleTrip}
-                      disabled={isStartingTrip || isTogglingOnline || isLoading}
-                      aria-busy={isStartingTrip}
-                      className="button-primary flex-1"
+                      onClick={handleToggleOnline}
+                      disabled={isTogglingOnline || isStartingTrip || isLoading}
+                      className="button-primary w-full"
                     >
-                      {isStartingTrip && <Spinner size="sm" />}
-                      <span>
-                        {isStartingTrip
-                          ? startLabel
-                          : locale === 'id'
-                          ? `Mulai trip dengan ${selectedVehicle.plateNumber}`
-                          : `Start trip with ${selectedVehicle.plateNumber}`}
-                      </span>
+                      {isTogglingOnline ? <Spinner size="sm" /> : <Icon name="signal" />}
+                      <span>{t.driverPages.console.goOnlineWithUnitBtn}</span>
                     </button>
-                  </div>
+                  ) : (
+                    <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
+                      {t.driverPages.console.switchUnitOfflineHint}
+                    </p>
+                  )}
                   <p role="status" aria-live="polite" className="text-[11px] font-medium leading-relaxed text-slate-500">
-                    {startPhase === 'gps'
-                      ? t.driverPages.console.hintPermission
-                      : startPhase === 'request'
-                      ? t.driverPages.console.hintSaving
-                      : t.driverPages.console.hintKeepOpen}
+                    {t.driverPages.console.hintKeepOpen}
                   </p>
                 </div>
               )}

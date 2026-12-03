@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { sounds } from '@/lib/sound-effects';
+import { attachRemoteAudioSink, resetRemoteAudioSink } from '@/lib/webrtc-audio-sink';
 
 export type CallStatus = 'idle' | 'calling' | 'ringing' | 'connected' | 'ended';
 
@@ -164,7 +165,10 @@ export function useWebRTCCall({
     pendingCandidatesRef.current = [];
     setRemoteStream(null);
     setIsMuted(false);
-  }, []);
+
+    // Reset the remote audio sink so the next call re-attaches a fresh stream.
+    resetRemoteAudioSink(remoteAudioRef?.current);
+  }, [remoteAudioRef]);
 
   // Synchronously unlock audio for mobile browsers (iOS Safari & Chrome Android)
   const unlockAudioForMobile = useCallback(() => {
@@ -346,14 +350,7 @@ export function useWebRTCCall({
       console.log('[WebRTC ontrack]: Received remote track', event.track.kind, event.streams);
       const stream = event.streams && event.streams[0] ? event.streams[0] : new MediaStream([event.track]);
       setRemoteStream(stream);
-
-      if (remoteAudioRef?.current) {
-        remoteAudioRef.current.srcObject = stream;
-        remoteAudioRef.current.muted = false;
-        remoteAudioRef.current.play().catch((err) => {
-          console.warn('[WebRTC] Autoplay blocked, awaiting user gesture:', err);
-        });
-      }
+      attachRemoteAudioSink(remoteAudioRef?.current, stream);
     };
 
     pc.onconnectionstatechange = () => {
@@ -776,7 +773,8 @@ export function useWebRTCCall({
     });
 
     // Remote rejected call
-    channel.on('broadcast', { event: 'call-reject' }, () => {
+    channel.on('broadcast', { event: 'call-reject' }, ({ payload }) => {
+      if (payload.toUserId && payload.toUserId !== currentUserId) return;
       sounds.stopAll();
       sounds.playHangup();
       setErrorMessage('Panggilan ditolak oleh lawan bicara');
@@ -791,7 +789,8 @@ export function useWebRTCCall({
     });
 
     // Remote busy
-    channel.on('broadcast', { event: 'call-busy' }, () => {
+    channel.on('broadcast', { event: 'call-busy' }, ({ payload }) => {
+      if (payload.toUserId && payload.toUserId !== currentUserId) return;
       sounds.stopAll();
       sounds.playHangup();
       setErrorMessage('Lawan bicara sedang dalam panggilan lain');
@@ -807,6 +806,7 @@ export function useWebRTCCall({
 
     // Remote ended call
     channel.on('broadcast', { event: 'call-end' }, ({ payload }) => {
+      if (payload.toUserId && payload.toUserId !== currentUserId) return;
       sounds.stopAll();
       sounds.playHangup();
 

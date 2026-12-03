@@ -170,9 +170,6 @@ export function VoiceCallModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4">
-      {/* Hidden audio element for WebRTC audio playback */}
-      <audio ref={audioRef} autoPlay playsInline muted={false} />
-
       <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white text-center">
         {/* Crimson state rule: the only brand colour on this surface */}
         <div

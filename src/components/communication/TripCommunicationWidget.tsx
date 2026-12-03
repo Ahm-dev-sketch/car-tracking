@@ -154,6 +154,10 @@ export function TripCommunicationWidget({
 
   return (
     <>
+      {/* Always-mounted remote audio sink; keeps remoteAudioRef stable across calls
+          (fix: the second call was silent because the element unmounted on idle). */}
+      <audio ref={remoteAudioRef} autoPlay playsInline muted={false} />
+
       {/* Communication Buttons Presentation */}
       {variant === 'buttons' && (
         <div className="flex flex-wrap items-center gap-2">

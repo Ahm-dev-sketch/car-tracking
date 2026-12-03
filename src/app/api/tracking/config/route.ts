@@ -14,10 +14,10 @@ export const GET = withErrorHandling(async () => {
   try {
     user = await getSessionUser();
   } catch (authErr: unknown) {
-    console.error('FATAL DB ERROR [GET /api/tracking/config auth]:', authErr);
-    if (authErr instanceof ApiError && authErr.status === 401) {
+    if (authErr instanceof ApiError && authErr.status < 500) {
       throw authErr;
     }
+    console.error('FATAL DB ERROR [GET /api/tracking/config auth]:', authErr);
   }
 
   let activeTrip = null;
@@ -64,6 +64,9 @@ export const GET = withErrorHandling(async () => {
         });
       }
     } catch (driverErr: unknown) {
+      if (driverErr instanceof ApiError && driverErr.status < 500) {
+        throw driverErr;
+      }
       console.error('[Driver Data Fetch Error] /api/tracking/config driver session lookup:', driverErr);
       activeTrip = null;
       activeSession = null;

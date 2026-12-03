@@ -28,7 +28,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   try {
     user = await getSessionUser();
   } catch (authErr: unknown) {
-    if (authErr instanceof ApiError && authErr.status === 401) throw authErr;
+    if (authErr instanceof ApiError && authErr.status < 500) throw authErr;
     console.error('[Bookings API] auth lookup:', authErr);
     return NextResponse.json({
       data: [],
@@ -57,6 +57,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     const result = await listBookings(user, { ...query, driverWorkflow: isDriverWorkflow });
     return NextResponse.json(result);
   } catch (err: unknown) {
+    if (err instanceof ApiError && err.status < 500) throw err;
     console.error('[Bookings API] listBookings:', err);
     return NextResponse.json({
       data: [],

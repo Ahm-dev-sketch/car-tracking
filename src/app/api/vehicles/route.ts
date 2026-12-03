@@ -27,7 +27,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     user = await getSessionUser();
     isAdmin = user.role === 'ADMIN';
   } catch (authErr: unknown) {
-    if (authErr instanceof ApiError && authErr.status === 401) throw authErr;
+    if (authErr instanceof ApiError && authErr.status < 500) throw authErr;
     console.error('[Vehicles API] auth lookup:', authErr);
     return NextResponse.json({
       data: [],

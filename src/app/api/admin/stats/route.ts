@@ -10,7 +10,7 @@ export const GET = withErrorHandling(async () => {
   try {
     user = await getSessionUser();
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401) throw err;
+    if (err instanceof ApiError && err.status < 500) throw err;
     console.error('DB ERROR [GET /api/admin/stats auth]:', err);
     return NextResponse.json({ success: false, warning: 'Database busy' }, { status: 200 });
   }
@@ -21,6 +21,7 @@ export const GET = withErrorHandling(async () => {
     const stats = await getAdminStats();
     return NextResponse.json({ success: true, data: stats });
   } catch (error: unknown) {
+    if (error instanceof ApiError && error.status < 500) throw error;
     console.error('DB ERROR [GET /api/admin/stats]:', error);
     return NextResponse.json(
       {

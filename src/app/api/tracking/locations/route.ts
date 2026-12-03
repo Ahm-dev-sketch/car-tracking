@@ -99,10 +99,10 @@ export const POST = withRateLimit(
         },
       });
     } catch (error: unknown) {
-      console.error('[Tracking Location Error]:', error);
       if (error instanceof ApiError && error.status < 500) {
         throw error;
       }
+      console.error('[Tracking Location Error]:', error);
       const message = error instanceof Error ? error.message : String(error);
       const isConnectionIssue =
         message.includes('EMAXCONNSESSION') ||

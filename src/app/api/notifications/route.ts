@@ -17,7 +17,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   try {
     user = await getSessionUser();
   } catch (authErr: unknown) {
-    if (authErr instanceof ApiError && authErr.status === 401) throw authErr;
+    if (authErr instanceof ApiError && authErr.status < 500) throw authErr;
     console.error('[Notifications API] auth lookup:', authErr);
     return NextResponse.json({
       data: [],

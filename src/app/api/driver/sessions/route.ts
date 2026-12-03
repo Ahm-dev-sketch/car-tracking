@@ -27,6 +27,7 @@ export const GET = withErrorHandling(async () => {
     const session = await getActiveDriverSession(driver.id);
     return NextResponse.json({ success: true, data: session });
   } catch (error: unknown) {
+    if (error instanceof ApiError && error.status < 500) throw error;
     console.error('[Driver Session Error]:', error);
     if (error instanceof ApiError) throw error;
     return NextResponse.json({ success: true, data: null });
@@ -65,8 +66,10 @@ export const POST = withRateLimit(
 
       return NextResponse.json({ success: true, data: session }, { status: 201 });
     } catch (error: unknown) {
-      console.error('[Driver Session Error]:', error);
       if (error instanceof ApiError) {
+        if (error.status >= 500) {
+          console.error('[Driver Session Error]:', error);
+        }
         return NextResponse.json(
           {
             success: false,

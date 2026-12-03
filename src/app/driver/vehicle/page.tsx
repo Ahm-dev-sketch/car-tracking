@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LocationBadge } from '@/components/ui/LocationBadge';
 import { Spinner } from '@/components/ui/Spinner';
@@ -40,6 +41,7 @@ interface LocationOption {
 }
 
 function DriverVehicleContent() {
+  const { status } = useSession();
   const { locale, t, format } = useTranslation();
   const tRef = useRef(t);
   const formatRef = useRef(format);
@@ -78,6 +80,14 @@ function DriverVehicleContent() {
   }, [router, searchParams]);
 
   useEffect(() => {
+    if (status !== 'authenticated') {
+      if (status === 'unauthenticated') {
+        const timer = setTimeout(() => setIsLoading(false), 0);
+        return () => clearTimeout(timer);
+      }
+      return;
+    }
+
     async function loadDriverVehicle() {
       setIsLoading(true);
       setError(null);
@@ -130,7 +140,7 @@ function DriverVehicleContent() {
     }
 
     loadDriverVehicle();
-  }, []);
+  }, [status]);
 
   const handleSearch = useCallback(async () => {
     const version = ++searchVersion.current;
@@ -152,12 +162,13 @@ function DriverVehicleContent() {
   }, [searchTerm, locationFilter, statusFilter, seatsFilter]);
 
   useEffect(() => {
+    if (status !== 'authenticated') return;
     const timer = setTimeout(() => {
       void handleSearch();
       syncUrlParams({ search: searchTerm.trim(), locationId: locationFilter, status: statusFilter, seats: seatsFilter });
     }, 300);
     return () => { clearTimeout(timer); searchVersion.current += 1; };
-  }, [handleSearch, syncUrlParams, searchTerm, locationFilter, statusFilter, seatsFilter]);
+  }, [status, handleSearch, syncUrlParams, searchTerm, locationFilter, statusFilter, seatsFilter]);
 
   const assignedCurrentLoc =
     currentVehicle?.currentLocation || currentVehicle?.currentOperationalLocation;

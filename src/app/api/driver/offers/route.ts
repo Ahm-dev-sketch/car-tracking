@@ -14,7 +14,7 @@ export const GET = withErrorHandling(async () => {
     user = await getSessionUser();
     requireRole(user, 'DRIVER');
   } catch (authErr: unknown) {
-    if (authErr instanceof ApiError && (authErr.status === 401 || authErr.status === 403)) {
+    if (authErr instanceof ApiError && authErr.status < 500) {
       throw authErr;
     }
     console.error('[Driver Data Fetch Error] /api/driver/offers auth lookup:', authErr);

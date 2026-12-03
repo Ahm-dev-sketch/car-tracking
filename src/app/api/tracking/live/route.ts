@@ -13,7 +13,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     const data = await getLiveTracking(user, locationId);
     return NextResponse.json({ data });
   } catch (error: unknown) {
-    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+    if (error instanceof ApiError && error.status < 500) {
       throw error;
     }
     console.error('ERROR [GET /api/tracking/live]:', error);

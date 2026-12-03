@@ -26,8 +26,10 @@ export async function handleEndCurrentDriverSession(req: NextRequest): Promise<R
 
     return NextResponse.json({ success: true, data: ended });
   } catch (error: unknown) {
-    console.error('[Driver Session Error]:', error);
     if (error instanceof ApiError) {
+      if (error.status >= 500) {
+        console.error('[Driver Session Error]:', error);
+      }
       return NextResponse.json(
         {
           success: false,

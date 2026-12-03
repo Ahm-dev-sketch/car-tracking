@@ -459,6 +459,7 @@ export default function DriverDashboardPage() {
 
   // Load config, active session, active trip, assigned bookings
   const loadDashboardData = useCallback(async () => {
+    if (status !== 'authenticated') return;
     const version = ++dashboardRequest.current;
     try {
       let config: DashboardConfig | null = null;
@@ -574,7 +575,7 @@ export default function DriverDashboardPage() {
     } finally {
       if (version === dashboardRequest.current) setIsLoading(false);
     }
-  }, [fetchOffers, selectedLocationId]);
+  }, [fetchOffers, selectedLocationId, status]);
 
   useEffect(() => {
     if (status !== 'authenticated') return;
@@ -605,7 +606,7 @@ export default function DriverDashboardPage() {
 
   // Reconnect & sync: drain the offline queue when back online or after a sync completes.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || status !== 'authenticated') return;
 
     const handleOnline = () => {
       void processOfflineQueue()
@@ -623,7 +624,7 @@ export default function DriverDashboardPage() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline-sync:complete', handleSyncComplete);
     };
-  }, [loadDashboardData]);
+  }, [loadDashboardData, status]);
 
   // When active trip exists OR online session is active, activate GPS tracking
   useEffect(() => {

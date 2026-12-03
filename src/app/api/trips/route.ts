@@ -57,6 +57,9 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     const result = await listTrips(user, query);
     return NextResponse.json(result);
   } catch (error: unknown) {
+    if (error instanceof ApiError && error.status < 500) {
+      throw error;
+    }
     console.error('ERROR [GET /api/trips]:', error);
     return NextResponse.json(
       {
@@ -93,8 +96,8 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
     const trip = await startTrip(driver.id, validated, ctx);
     return NextResponse.json({ data: trip }, { status: 201 });
   } catch (err: unknown) {
-    console.error('[Start Trip Error]:', err);
     if (err instanceof ApiError) throw err;
+    console.error('[Start Trip Error]:', err);
     const message = err instanceof Error ? err.message : 'Failed to start trip';
     throw new ApiError(500, 'START_TRIP_FAILED', message);
   }

@@ -12,7 +12,7 @@ export const GET = withErrorHandling(async () => {
   try {
     user = await getSessionUser();
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401) throw err;
+    if (err instanceof ApiError && err.status < 500) throw err;
     console.error('DB ERROR [GET /api/admin/bookings/action-required auth]:', err);
     return NextResponse.json({ data: { count: 0 }, warning: 'Database busy' }, { status: 200 });
   }

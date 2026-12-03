@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useState, useCallback, useRef } from 'react';
+import { useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { ChatDrawer } from '@/components/chat/ChatDrawer';
-import { VoiceCallModal } from '@/components/call/VoiceCallModal';
-import { useWebRTCCall, CallLogEntry } from '@/hooks/useWebRTCCall';
+import { useGlobalCall } from '@/components/call/GlobalCallProvider';
 import { useRealtimeChat } from '@/hooks/useRealtimeChat';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 
@@ -34,8 +33,6 @@ export function TripCommunicationWidget({
   const { t, format } = useTranslation();
   const [isChatOpen, setIsChatOpen] = useState(false);
 
-  const channelId = bookingId ? `booking-${bookingId}` : tripId ? `trip-${tripId}` : 'general';
-
   // Single Realtime Chat Hook instance
   const {
     messages,
@@ -54,93 +51,19 @@ export function TripCommunicationWidget({
     isOpen: isChatOpen,
   });
 
-  // Log voice call events to chat history & database call log
-  const handleLogCall = useCallback(
-    async (entry: CallLogEntry, targetPartnerId?: string | null) => {
-      const partner = targetPartnerId || partnerId;
-      // Call entries are plain text; ChatDrawer renders them with a phone Icon.
-      let text = '';
-      if (entry.type === 'COMPLETED') {
-        const mins = Math.floor(entry.durationSeconds / 60);
-        const secs = entry.durationSeconds % 60;
-        const durStr = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-        text = format(t.comms.callLogCompleted, { duration: durStr });
-      } else if (entry.type === 'MISSED') {
-        text = t.comms.callLogMissed;
-      } else {
-        text = t.comms.callLogRejected;
-      }
-
-      try {
-        const res = await fetch('/api/call/log', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            bookingId,
-            tripId,
-            receiverId: partner,
-            status: entry.type,
-            durationSeconds: entry.durationSeconds,
-            message: text,
-          }),
-        });
-        if (!res.ok) {
-          throw new Error('Call log API failed');
-        }
-      } catch {
-        // Fallback: send directly through client realtime chat message hook
-        sendMessage(text, partner);
-      }
-    },
-    [bookingId, tripId, partnerId, sendMessage, format, t.comms.callLogCompleted, t.comms.callLogMissed, t.comms.callLogRejected]
-  );
-
-  // WebRTC Call Hook & Audio Ref
-  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
-  const {
-    callStatus,
-    isMuted,
-    callDuration,
-    partnerInfo,
-    errorMessage,
-    remoteStream,
-    missedCallsCount,
-    startCall,
-    acceptCall,
-    rejectCall,
-    endCall,
-    toggleMute,
-    clearMissedCalls,
-  } = useWebRTCCall({
-    channelId,
-    currentUserId,
-    currentUserName,
-    currentUserRole,
-    remoteAudioRef,
-    onLogCall: handleLogCall,
-  });
+  // Global voice-call lifecycle (provider owns signaling, audio, and modal)
+  const { startCall, missedCallsCount, clearMissedCalls } = useGlobalCall();
 
   const handleStartCall = () => {
     if (!partnerId) return;
     clearMissedCalls();
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.muted = false;
-      remoteAudioRef.current.play().catch(() => {});
-    }
-    if (typeof window !== 'undefined') {
-      try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          if (ctx.state === 'suspended') {
-            ctx.resume().catch(() => {});
-          }
-        }
-      } catch {}
-    }
-    startCall(partnerId, partnerName, partnerRole);
+    startCall({
+      bookingId,
+      tripId,
+      targetUserId: partnerId,
+      targetName: partnerName,
+      targetRole: partnerRole,
+    });
   };
 
   const handleOpenChat = () => {
@@ -154,10 +77,6 @@ export function TripCommunicationWidget({
 
   return (
     <>
-      {/* Always-mounted remote audio sink; keeps remoteAudioRef stable across calls
-          (fix: the second call was silent because the element unmounted on idle). */}
-      <audio ref={remoteAudioRef} autoPlay playsInline muted={false} />
-
       {/* Communication Buttons Presentation */}
       {variant === 'buttons' && (
         <div className="flex flex-wrap items-center gap-2">
@@ -294,22 +213,6 @@ export function TripCommunicationWidget({
           setIsChatOpen(false);
           handleStartCall();
         }}
-      />
-
-      {/* WebRTC Voice Call Modal Overlay */}
-      <VoiceCallModal
-        callStatus={callStatus}
-        isMuted={isMuted}
-        callDuration={callDuration}
-        partnerName={partnerInfo?.name || partnerName}
-        partnerRole={partnerInfo?.role || partnerRole}
-        errorMessage={errorMessage}
-        remoteStream={remoteStream}
-        audioRef={remoteAudioRef}
-        onAccept={acceptCall}
-        onReject={rejectCall}
-        onEndCall={() => endCall('COMPLETED')}
-        onToggleMute={toggleMute}
       />
     </>
   );

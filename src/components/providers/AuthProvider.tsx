@@ -9,6 +9,7 @@ import {
   readLastUserId,
   writeLastUserId,
 } from '@/lib/auth-lifecycle';
+import { GlobalCallProvider } from '@/components/call/GlobalCallProvider';
 
 function AuthLifecycle() {
   const { status, data } = useSession();
@@ -44,7 +45,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return (
     <SessionProvider>
       <AuthLifecycle />
-      {children}
+      <GlobalCallProvider>{children}</GlobalCallProvider>
     </SessionProvider>
   );
 }

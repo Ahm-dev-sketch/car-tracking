@@ -19,10 +19,12 @@ interface VoiceCallModalProps {
   errorMessage?: string | null;
   remoteStream: MediaStream | null;
   audioRef?: React.RefObject<HTMLAudioElement | null>;
+  contextLabel?: string;
   onAccept: () => void;
   onReject: () => void;
   onEndCall: () => void;
   onToggleMute: () => void;
+  onMinimize?: () => void;
 }
 
 function formatDuration(seconds: number) {
@@ -40,10 +42,12 @@ export function VoiceCallModal({
   errorMessage,
   remoteStream,
   audioRef: externalAudioRef,
+  contextLabel,
   onAccept,
   onReject,
   onEndCall,
   onToggleMute,
+  onMinimize,
 }: VoiceCallModalProps) {
   const { t } = useTranslation();
   const internalAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -206,6 +210,9 @@ export function VoiceCallModal({
               ? t.comms.adminSubtitle
               : t.comms.passengerSubtitle}
           </p>
+          {contextLabel ? (
+            <p className="mt-1 text-[11px] font-medium text-slate-400">{contextLabel}</p>
+          ) : null}
 
           {/* Call Status Label */}
           <div className="mb-6 mt-4">
@@ -326,6 +333,20 @@ export function VoiceCallModal({
                       </span>
                       <span className={controlLabel}>{isSpeakerOn ? t.comms.voice.speakerOn : t.comms.voice.speakerOff}</span>
                     </button>
+
+                    {onMinimize && (
+                      <button
+                        type="button"
+                        onClick={onMinimize}
+                        className="group flex cursor-pointer flex-col items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                        title={t.comms.voice.minimize}
+                      >
+                        <span className={`${controlBase} ${controlIdle}`}>
+                          <Icon name="chevronsRight" className="size-5" />
+                        </span>
+                        <span className={controlLabel}>{t.comms.voice.minimize}</span>
+                      </button>
+                    )}
                   </>
                 )}
 

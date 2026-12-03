@@ -410,6 +410,7 @@ export const en: Dictionary = {
     callBtn: 'Call',
     closeChatAria: 'Close chat',
     voiceCallTooltip: 'In-App Voice Call',
+    bookingRef: 'Booking {code}',
     driverSubtitle: 'Operational Driver',
     adminSubtitle: 'Dispatcher Admin',
     passengerSubtitle: 'Passenger',
@@ -464,6 +465,8 @@ export const en: Dictionary = {
       speakerOn: 'Speaker On',
       speakerOff: 'Speaker Off',
       endCall: 'End',
+      minimize: 'Minimize',
+      returnToCall: 'Return to call',
     },
   },
   dispatch: {

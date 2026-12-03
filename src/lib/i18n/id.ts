@@ -410,6 +410,7 @@ export const id = {
     callBtn: 'Panggil',
     closeChatAria: 'Tutup obrolan',
     voiceCallTooltip: 'Panggilan Suara In-App',
+    bookingRef: 'Booking {code}',
     driverSubtitle: 'Driver Operasional',
     adminSubtitle: 'Dispatcher Admin',
     passengerSubtitle: 'Penumpang',
@@ -464,6 +465,8 @@ export const id = {
       speakerOn: 'Speaker Aktif',
       speakerOff: 'Speaker Mati',
       endCall: 'Akhiri',
+      minimize: 'Minimalkan',
+      returnToCall: 'Kembali ke panggilan',
     },
   },
   dispatch: {

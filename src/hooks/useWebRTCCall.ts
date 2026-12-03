@@ -4,6 +4,11 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { sounds } from '@/lib/sound-effects';
 import { attachRemoteAudioSink, resetRemoteAudioSink } from '@/lib/webrtc-audio-sink';
+import {
+  evaluateIncomingInvite,
+  findExistingCallChannel,
+  getCallChannelName,
+} from '@/lib/call-signaling';
 
 export type CallStatus = 'idle' | 'calling' | 'ringing' | 'connected' | 'ended';
 
@@ -14,13 +19,29 @@ export interface CallLogEntry {
   durationSeconds: number;
 }
 
+export interface CallContext {
+  bookingId?: string | null;
+  tripId?: string | null;
+}
+
+export interface PartnerInfo {
+  id: string;
+  name: string;
+  role?: string;
+  bookingId?: string | null;
+  tripId?: string | null;
+}
+
 interface UseWebRTCCallProps {
-  channelId: string; // e.g. bookingId or tripId
   currentUserId: string;
   currentUserName: string;
   currentUserRole?: string;
   remoteAudioRef?: React.RefObject<HTMLAudioElement | null>;
-  onLogCall?: (entry: CallLogEntry, partnerId?: string | null) => void;
+  onLogCall?: (
+    entry: CallLogEntry,
+    partnerId?: string | null,
+    context?: CallContext
+  ) => void;
 }
 
 const getIceServers = (): RTCIceServer[] => {
@@ -80,7 +101,6 @@ const getRtcConfig = (): RTCConfiguration => ({
 });
 
 export function useWebRTCCall({
-  channelId,
   currentUserId,
   currentUserName,
   currentUserRole = 'USER',
@@ -90,7 +110,7 @@ export function useWebRTCCall({
   const [callStatus, setCallStatus] = useState<CallStatus>('idle');
   const [isMuted, setIsMuted] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
-  const [partnerInfo, setPartnerInfo] = useState<{ id: string; name: string; role?: string } | null>(null);
+  const [partnerInfo, setPartnerInfo] = useState<PartnerInfo | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [missedCallsCount, setMissedCallsCount] = useState(0);
@@ -109,6 +129,10 @@ export function useWebRTCCall({
   const outgoingIceQueueRef = useRef<RTCIceCandidateInit[]>([]);
   const outgoingIceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isIceRestartingRef = useRef<boolean>(false);
+  const activeContextRef = useRef<CallContext>({});
+
+  const peerChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const peerIdRef = useRef<string | null>(null);
 
   const onLogCallRef = useRef(onLogCall);
   const endCallRef = useRef<(explicitReason?: 'COMPLETED' | 'MISSED' | 'REJECTED') => void>(() => {});
@@ -119,6 +143,37 @@ export function useWebRTCCall({
     callDurationRef.current = callDuration;
     onLogCallRef.current = onLogCall;
   }, [callStatus, callDuration, onLogCall]);
+
+  // Peer (outgoing) channel management
+  const removePeerChannel = useCallback(() => {
+    if (peerChannelRef.current) {
+      supabase.removeChannel(peerChannelRef.current);
+      peerChannelRef.current = null;
+    }
+    peerIdRef.current = null;
+  }, []);
+
+  const ensurePeerChannel = useCallback(
+    async (peerId: string) => {
+      if (peerChannelRef.current && peerIdRef.current === peerId) return peerChannelRef.current;
+      removePeerChannel();
+      const channel = supabase.channel(getCallChannelName(peerId));
+      await channel.subscribe();
+      peerChannelRef.current = channel;
+      peerIdRef.current = peerId;
+      return channel;
+    },
+    [removePeerChannel]
+  );
+
+  const sendToPeer = useCallback(
+    async (peerId: string, event: string, payload: Record<string, unknown>) => {
+      if (!peerId) return;
+      const channel = await ensurePeerChannel(peerId);
+      channel.send({ type: 'broadcast', event, payload });
+    },
+    [ensurePeerChannel]
+  );
 
   // Clear timers, outgoing buffers, and streams
   const cleanupCall = useCallback(() => {
@@ -146,6 +201,7 @@ export function useWebRTCCall({
     outgoingIceQueueRef.current = [];
     isCallerRef.current = false;
     isIceRestartingRef.current = false;
+    activeContextRef.current = {};
 
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((track) => track.stop());
@@ -163,12 +219,13 @@ export function useWebRTCCall({
 
     pendingOfferRef.current = null;
     pendingCandidatesRef.current = [];
+    removePeerChannel();
     setRemoteStream(null);
     setIsMuted(false);
 
     // Reset the remote audio sink so the next call re-attaches a fresh stream.
     resetRemoteAudioSink(remoteAudioRef?.current);
-  }, [remoteAudioRef]);
+  }, [remoteAudioRef, removePeerChannel]);
 
   // Synchronously unlock audio for mobile browsers (iOS Safari & Chrome Android)
   const unlockAudioForMobile = useCallback(() => {
@@ -205,22 +262,16 @@ export function useWebRTCCall({
       }
 
       const candidate = outgoingIceQueueRef.current.shift();
-      if (candidate && channelRef.current) {
-        try {
-          channelRef.current.send({
-            type: 'broadcast',
-            event: 'webrtc-ice',
-            payload: {
-              fromUserId: currentUserId,
-              candidate,
-            },
-          });
-        } catch (err) {
-          console.warn('[WebRTC ICE]: Failed to broadcast queued candidate:', err);
-        }
+      const peerId = peerIdRef.current;
+      if (candidate && peerId) {
+        void sendToPeer(peerId, 'webrtc-ice', {
+          fromUserId: currentUserId,
+          toUserId: peerId,
+          candidate,
+        });
       }
     }, 50);
-  }, [currentUserId]);
+  }, [currentUserId, sendToPeer]);
 
   const queueOutgoingIceCandidate = useCallback((candidate: RTCIceCandidateInit) => {
     outgoingIceQueueRef.current.push(candidate);
@@ -259,6 +310,8 @@ export function useWebRTCCall({
   // ICE Restart trigger for network switching / reconnection (caller side)
   const triggerIceRestart = useCallback(async (pc: RTCPeerConnection) => {
     if (isIceRestartingRef.current) return;
+    const peerId = partnerInfo?.id;
+    if (!peerId) return;
     try {
       isIceRestartingRef.current = true;
       console.log('[WebRTC ICE]: Triggering ICE restart for re-routing...');
@@ -268,17 +321,13 @@ export function useWebRTCCall({
       const offer = await pc.createOffer({ iceRestart: true });
       await pc.setLocalDescription(offer);
 
-      channelRef.current?.send({
-        type: 'broadcast',
-        event: 'call-invite',
-        payload: {
-          fromUserId: currentUserId,
-          fromName: currentUserName,
-          fromRole: currentUserRole,
-          toUserId: partnerInfo?.id,
-          offer,
-          isIceRestart: true,
-        },
+      await sendToPeer(peerId, 'call-invite', {
+        fromUserId: currentUserId,
+        fromName: currentUserName,
+        fromRole: currentUserRole,
+        toUserId: peerId,
+        offer,
+        isIceRestart: true,
       });
 
       setTimeout(() => {
@@ -288,7 +337,7 @@ export function useWebRTCCall({
       console.warn('[WebRTC ICE]: Failed to trigger ICE restart:', err);
       isIceRestartingRef.current = false;
     }
-  }, [currentUserId, currentUserName, currentUserRole, partnerInfo]);
+  }, [currentUserId, currentUserName, currentUserRole, partnerInfo, sendToPeer]);
 
   // Initialize RTCPeerConnection
   const getOrCreatePeerConnection = useCallback(() => {
@@ -401,13 +450,19 @@ export function useWebRTCCall({
   };
 
   // Start outgoing call
-  const startCall = async (targetUserId: string, targetName: string, targetRole?: string) => {
+  const startCall = async (
+    targetUserId: string,
+    targetName: string,
+    targetRole?: string,
+    context?: CallContext
+  ) => {
     // 1. Synchronously unlock audio for mobile browsers on user click gesture
     unlockAudioForMobile();
     isCallerRef.current = true;
 
     try {
       setErrorMessage(null);
+      activeContextRef.current = context ?? {};
       setPartnerInfo({ id: targetUserId, name: targetName, role: targetRole });
       setCallStatus('calling');
       sounds.startRingback();
@@ -425,17 +480,18 @@ export function useWebRTCCall({
       });
       await pc.setLocalDescription(offer);
 
+      // Ensure the peer's inbox channel is joined before sending signaling
+      await ensurePeerChannel(targetUserId);
+
       // Send call invitation containing offer
-      channelRef.current?.send({
-        type: 'broadcast',
-        event: 'call-invite',
-        payload: {
-          fromUserId: currentUserId,
-          fromName: currentUserName,
-          fromRole: currentUserRole,
-          toUserId: targetUserId,
-          offer,
-        },
+      await sendToPeer(targetUserId, 'call-invite', {
+        fromUserId: currentUserId,
+        fromName: currentUserName,
+        fromRole: currentUserRole,
+        toUserId: targetUserId,
+        offer,
+        bookingId: context?.bookingId ?? null,
+        tripId: context?.tripId ?? null,
       });
 
       // Clear any prior ringing timer
@@ -450,24 +506,16 @@ export function useWebRTCCall({
           console.log('[WebRTC Call]: Outgoing call timed out after 30s with no answer');
 
           // 1. Broadcast timeout signal & call-end to recipient
-          channelRef.current?.send({
-            type: 'broadcast',
-            event: 'webrtc-timeout',
-            payload: {
-              fromUserId: currentUserId,
-              toUserId: targetUserId,
-              reason: 'MISSED',
-            },
+          void sendToPeer(targetUserId, 'webrtc-timeout', {
+            fromUserId: currentUserId,
+            toUserId: targetUserId,
+            reason: 'MISSED',
           });
 
-          channelRef.current?.send({
-            type: 'broadcast',
-            event: 'call-end',
-            payload: {
-              fromUserId: currentUserId,
-              toUserId: targetUserId,
-              reason: 'MISSED',
-            },
+          void sendToPeer(targetUserId, 'call-end', {
+            fromUserId: currentUserId,
+            toUserId: targetUserId,
+            reason: 'MISSED',
           });
 
           // 2. Stop audio ringback and play hangup
@@ -478,7 +526,11 @@ export function useWebRTCCall({
           setErrorMessage('Tidak ada jawaban');
 
           // 4. Log missed call event to chat history & database
-          onLogCallRef.current?.({ type: 'MISSED', durationSeconds: 0 }, targetUserId);
+          onLogCallRef.current?.(
+            { type: 'MISSED', durationSeconds: 0 },
+            targetUserId,
+            activeContextRef.current
+          );
 
           // 5. Cleanup connections
           cleanupCall();
@@ -525,20 +577,18 @@ export function useWebRTCCall({
         pc.addTrack(track, stream);
       });
 
+      await ensurePeerChannel(partnerInfo.id);
+
       if (pendingOfferRef.current) {
         await pc.setRemoteDescription(new RTCSessionDescription(pendingOfferRef.current));
         await drainPendingIceCandidates(pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
 
-        channelRef.current?.send({
-          type: 'broadcast',
-          event: 'call-accept',
-          payload: {
-            fromUserId: currentUserId,
-            toUserId: partnerInfo.id,
-            answer,
-          },
+        await sendToPeer(partnerInfo.id, 'call-accept', {
+          fromUserId: currentUserId,
+          toUserId: partnerInfo.id,
+          answer,
         });
       }
     } catch (err: unknown) {
@@ -558,16 +608,16 @@ export function useWebRTCCall({
     }
 
     if (partnerInfo) {
-      channelRef.current?.send({
-        type: 'broadcast',
-        event: 'call-reject',
-        payload: {
-          fromUserId: currentUserId,
-          toUserId: partnerInfo.id,
-        },
+      void sendToPeer(partnerInfo.id, 'call-reject', {
+        fromUserId: currentUserId,
+        toUserId: partnerInfo.id,
       });
 
-      onLogCallRef.current?.({ type: 'REJECTED', durationSeconds: 0 }, partnerInfo.id);
+      onLogCallRef.current?.(
+        { type: 'REJECTED', durationSeconds: 0 },
+        partnerInfo.id,
+        activeContextRef.current
+      );
     }
 
     cleanupCall();
@@ -590,20 +640,20 @@ export function useWebRTCCall({
     }
 
     if (partner) {
-      channelRef.current?.send({
-        type: 'broadcast',
-        event: 'call-end',
-        payload: {
-          fromUserId: currentUserId,
-          toUserId: partner.id,
-          reason: explicitReason,
-        },
+      void sendToPeer(partner.id, 'call-end', {
+        fromUserId: currentUserId,
+        toUserId: partner.id,
+        reason: explicitReason,
       });
 
       const entryType: 'COMPLETED' | 'MISSED' | 'REJECTED' =
         explicitReason ?? (finalStatus === 'connected' && finalDuration > 0 ? 'COMPLETED' : 'MISSED');
 
-      onLogCallRef.current?.({ type: entryType, durationSeconds: finalDuration }, partner.id);
+      onLogCallRef.current?.(
+        { type: entryType, durationSeconds: finalDuration },
+        partner.id,
+        activeContextRef.current
+      );
     }
 
     cleanupCall();
@@ -630,29 +680,24 @@ export function useWebRTCCall({
     }
   };
 
-  // Supabase Realtime Signaling Listener
+  // Supabase Realtime Signaling Listener (self inbox channel)
   useEffect(() => {
-    if (!channelId) return;
+    if (!currentUserId) return;
 
-    const channelName = `call:${channelId}`;
-
-    const existing = supabase
-      .getChannels()
-      .find((c) => c.topic === `realtime:${channelName}` || c.topic === channelName);
+    const existing = findExistingCallChannel(supabase.getChannels(), currentUserId);
     if (existing) {
       supabase.removeChannel(existing);
     }
 
-    const channel = supabase.channel(channelName);
+    const channel = supabase.channel(getCallChannelName(currentUserId));
     channelRef.current = channel;
 
     // Incoming call invite
     channel.on('broadcast', { event: 'call-invite' }, async ({ payload }) => {
-      if (payload.toUserId && payload.toUserId !== currentUserId) return;
-      if (payload.fromUserId === currentUserId) return;
-
       // Handle ICE restart during active connected call
       if (payload.isIceRestart && pcRef.current) {
+        if (payload.toUserId && payload.toUserId !== currentUserId) return;
+        if (payload.fromUserId === currentUserId) return;
         console.log('[WebRTC ICE]: Received ICE restart offer from caller');
         try {
           const pc = pcRef.current;
@@ -660,15 +705,11 @@ export function useWebRTCCall({
           await drainPendingIceCandidates(pc);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
-          channel.send({
-            type: 'broadcast',
-            event: 'call-accept',
-            payload: {
-              fromUserId: currentUserId,
-              toUserId: payload.fromUserId,
-              answer,
-              isIceRestart: true,
-            },
+          void sendToPeer(payload.fromUserId, 'call-accept', {
+            fromUserId: currentUserId,
+            toUserId: payload.fromUserId,
+            answer,
+            isIceRestart: true,
           });
         } catch (err) {
           console.warn('[WebRTC ICE]: Error answering ICE restart offer:', err);
@@ -676,23 +717,31 @@ export function useWebRTCCall({
         return;
       }
 
-      if (callStatusRef.current !== 'idle') {
+      const decision = evaluateIncomingInvite(payload, currentUserId, callStatusRef.current);
+      if (decision.kind === 'ignore') return;
+      if (decision.kind === 'busy') {
         // Line busy
-        channel.send({
-          type: 'broadcast',
-          event: 'call-busy',
-          payload: { fromUserId: currentUserId, toUserId: payload.fromUserId },
+        void sendToPeer(payload.fromUserId, 'call-busy', {
+          fromUserId: currentUserId,
+          toUserId: payload.fromUserId,
         });
         return;
       }
 
+      // decision.kind === 'ring'
       // Store offer for manual user acceptance
       pendingOfferRef.current = payload.offer;
+      activeContextRef.current = {
+        bookingId: payload.bookingId ?? null,
+        tripId: payload.tripId ?? null,
+      };
 
       setPartnerInfo({
         id: payload.fromUserId,
         name: payload.fromName || 'Pengguna',
         role: payload.fromRole,
+        bookingId: payload.bookingId ?? null,
+        tripId: payload.tripId ?? null,
       });
 
       setCallStatus('ringing');
@@ -832,6 +881,7 @@ export function useWebRTCCall({
 
     // ICE Candidate
     channel.on('broadcast', { event: 'webrtc-ice' }, async ({ payload }) => {
+      if (payload.toUserId && payload.toUserId !== currentUserId) return;
       if (payload.fromUserId === currentUserId) return;
       const candidates: RTCIceCandidateInit[] = payload.candidates
         ? payload.candidates
@@ -865,7 +915,7 @@ export function useWebRTCCall({
       channelRef.current = null;
       cleanupCall();
     };
-  }, [channelId, currentUserId, cleanupCall, startTimer]);
+  }, [currentUserId, cleanupCall, startTimer]);
 
   return {
     callStatus,

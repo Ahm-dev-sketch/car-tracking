@@ -410,10 +410,8 @@ export async function createRelocation(
             );
           }
 
-          const [fromLoc, toLoc] = await Promise.all([
-            tx.location.findUnique({ where: { id: fromLocationId } }),
-            tx.location.findUnique({ where: { id: input.toLocationId } }),
-          ]);
+          const fromLoc = await tx.location.findUnique({ where: { id: fromLocationId } });
+          const toLoc = await tx.location.findUnique({ where: { id: input.toLocationId } });
 
           if (!fromLoc) {
             throw new ApiError(404, 'LOCATION_NOT_FOUND', 'Origin hub not found');

@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { wrapClientSequentialQueries } from './pg-client-queue';
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -61,6 +62,23 @@ function createPrismaClient(): PrismaClient {
       connectionTimeoutMillis: 20000, // 20s timeout tolerance for serverless cold-starts & connection queues
       idleTimeoutMillis: 15000,
     });
+
+    // Ensure @prisma/adapter-pg transactions never fire concurrent client.query() on one pg.Client
+    // (which triggers pg DeprecationWarning in pg@8 / breaks in pg@9).
+    const originalConnect = pool.connect.bind(pool) as (
+      callback?: (err: Error | undefined, client: pg.PoolClient | undefined, done: (release?: unknown) => void) => void
+    ) => Promise<pg.PoolClient> | void;
+
+    pool.connect = ((
+      callback?: (err: Error | undefined, client: pg.PoolClient | undefined, done: (release?: unknown) => void) => void
+    ) => {
+      if (typeof callback === 'function') {
+        return originalConnect((err, client, done) => {
+          callback(err, client ? wrapClientSequentialQueries(client) : client, done);
+        });
+      }
+      return (originalConnect() as Promise<pg.PoolClient>).then(wrapClientSequentialQueries);
+    }) as typeof pool.connect;
 
     pool.on('error', (err) => {
       console.warn('[Prisma pg.Pool] Unexpected error on idle client:', err.message);

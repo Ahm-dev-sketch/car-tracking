@@ -90,7 +90,9 @@ export async function notifyAdmins(payload: NotificationPayload): Promise<void> 
       },
       select: { id: true },
     });
-    await Promise.all(admins.map((admin) => notify(admin.id, payload)));
+    for (const admin of admins) {
+      await notify(admin.id, payload);
+    }
   } catch (error) {
     logger.warn({ msg: 'Admin notification delivery failed', type: payload.type, error: error instanceof Error ? error.message : String(error) });
   }

@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { onExplicitLogout } from '@/lib/auth-lifecycle';
 import { getNavigation, isNavigationActive } from './navigation';
 
 describe('role-based navigation', () => {
@@ -33,5 +36,26 @@ describe('active navigation', () => {
     expect(isNavigationActive('/user/bookings-archive', '/user/bookings')).toBe(false);
     expect(isNavigationActive('/driver/history', '/driver/history')).toBe(true);
     expect(isNavigationActive('/user/vehicles', '/user/tracking')).toBe(false);
+  });
+});
+
+describe('logout preserves server-side driver session', () => {
+  it('NavBar sign-out handler does not call /api/driver/sessions/current/end', () => {
+    const navbarSource = fs.readFileSync(
+      path.resolve(import.meta.dirname, './NavBar.tsx'),
+      'utf8'
+    );
+    expect(navbarSource).not.toContain('/api/driver/sessions');
+  });
+
+  it('onExplicitLogout clears client state without making network calls', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      onExplicitLogout();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

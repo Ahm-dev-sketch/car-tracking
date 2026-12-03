@@ -72,4 +72,34 @@ describe('GET /api/tracking/config auth error handling', () => {
       expect.any(Error)
     );
   });
+
+  it('restores active driver online session and selected vehicle on re-login', async () => {
+    mocks.getSessionUser.mockResolvedValue({
+      id: 'user-drv-1',
+      name: 'Driver Demo',
+      email: 'driver1@demo.test',
+      role: 'DRIVER',
+    });
+    mocks.driverFindUnique.mockResolvedValue({ id: 'drv-1', userId: 'user-drv-1' });
+    mocks.tripFindFirst.mockResolvedValue(null);
+    mocks.driverSessionFindFirst.mockResolvedValue({
+      id: 'sess-1',
+      driverId: 'drv-1',
+      vehicleId: 'veh-1',
+      status: 'ACTIVE',
+      vehicle: { id: 'veh-1', plateNumber: 'B 1234 CD', brand: 'Toyota', model: 'Avanza' },
+    });
+
+    const res = await GET(new NextRequest('https://example.test/api/tracking/config'), undefined);
+    expect(res.status).toBe(200);
+
+    const json = await res.json();
+    expect(json.sessionState.activeSession).toEqual({
+      id: 'sess-1',
+      driverId: 'drv-1',
+      vehicleId: 'veh-1',
+      status: 'ACTIVE',
+      vehicle: { id: 'veh-1', plateNumber: 'B 1234 CD', brand: 'Toyota', model: 'Avanza' },
+    });
+  });
 });

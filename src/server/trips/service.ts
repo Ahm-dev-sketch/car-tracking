@@ -69,13 +69,13 @@ const committedBookingStatuses = [
 ];
 
 async function sendTripNotifications(tasks: Array<() => Promise<unknown>>) {
-  await Promise.all(tasks.map(async (send) => {
+  for (const send of tasks) {
     try {
       await send();
     } catch (error) {
       logger.warn({ msg: 'Trip committed but notification failed', error: error instanceof Error ? error.message : String(error) });
     }
-  }));
+  }
 }
 
 // The snapshot routes locks only; all authorization and state checks use the locked row.
@@ -234,31 +234,31 @@ export async function startTrip(
     });
   }, { maxWait: 15000, timeout: 20000 });
 
-  void Promise.resolve(
-    logAuditEvent({
+  try {
+    await logAuditEvent({
       actorUserId: ctx?.actorUserId ?? trip.driver.userId,
       action: 'trip.start', entityType: 'Trip', entityId: trip.id,
       newValue: { tripId: trip.id, vehicleId: trip.vehicleId, driverId, bookingId: trip.bookingId, startLat: input.startLat, startLng: input.startLng },
       ip: ctx?.ip, userAgent: ctx?.userAgent,
-    })
-  ).catch((err) => console.warn('[Audit Log Warning]:', err));
+    });
+  } catch (err) {
+    console.warn('[Audit Log Warning]:', err);
+  }
 
   if (trip.booking) {
     const booking = trip.booking;
-    void Promise.resolve(
-      sendTripNotifications([
-        () => notify(booking.userId, {
-          type: 'DRIVER_EN_ROUTE', title: 'Driver on the way',
-          body: `Your driver is on the way to pickup for booking ${booking.bookingNumber}`,
-          data: { tripId: trip.id, bookingId: booking.id },
-        }),
-        () => notifyAdmins({
-          type: 'BOOKING_IN_PROGRESS', title: 'Trip Started',
-          body: `Trip ${trip.id} started for booking ${booking.bookingNumber}`,
-          data: { tripId: trip.id, bookingId: booking.id },
-        }),
-      ])
-    ).catch((err) => console.warn('[Trip Notification Warning]:', err));
+    await sendTripNotifications([
+      () => notify(booking.userId, {
+        type: 'DRIVER_EN_ROUTE', title: 'Driver on the way',
+        body: `Your driver is on the way to pickup for booking ${booking.bookingNumber}`,
+        data: { tripId: trip.id, bookingId: booking.id },
+      }),
+      () => notifyAdmins({
+        type: 'BOOKING_IN_PROGRESS', title: 'Trip Started',
+        body: `Trip ${trip.id} started for booking ${booking.bookingNumber}`,
+        data: { tripId: trip.id, bookingId: booking.id },
+      }),
+    ]);
   }
   return trip;
 }
@@ -352,31 +352,31 @@ export async function endTrip(
     }
   }, TripStatus.COMPLETED, input);
 
-  void Promise.resolve(
-    logAuditEvent({
+  try {
+    await logAuditEvent({
       actorUserId: ctx?.actorUserId ?? updatedTrip.driver.userId,
       action: 'trip.end', entityType: 'Trip', entityId: tripId,
       newValue: { status: TripStatus.COMPLETED, endedAt: updatedTrip.endedAt?.toISOString(), distanceMeters: updatedTrip.distanceMeters },
       ip: ctx?.ip, userAgent: ctx?.userAgent,
-    })
-  ).catch((err) => console.warn('[Audit Log Warning]:', err));
+    });
+  } catch (err) {
+    console.warn('[Audit Log Warning]:', err);
+  }
 
   if (updatedTrip.booking) {
     const booking = updatedTrip.booking;
-    void Promise.resolve(
-      sendTripNotifications([
-        () => notify(booking.userId, {
-          type: 'BOOKING_PENDING_COMPLETION', title: 'Perjalanan Selesai',
-          body: `Perjalanan untuk booking ${booking.bookingNumber} telah selesai. Silakan lampirkan Nota Dinas untuk verifikasi admin.`,
-          data: { tripId: updatedTrip.id, bookingId: booking.id },
-        }),
-        () => notifyAdmins({
-          type: 'BOOKING_PENDING_COMPLETION', title: 'Trip Selesai - Butuh Approval',
-          body: `Trip ${updatedTrip.id} selesai untuk booking ${booking.bookingNumber}. Menunggu lampiran nota dinas & persetujuan admin.`,
-          data: { tripId: updatedTrip.id, bookingId: booking.id },
-        }),
-      ])
-    ).catch((err) => console.warn('[Trip Notification Warning]:', err));
+    await sendTripNotifications([
+      () => notify(booking.userId, {
+        type: 'BOOKING_PENDING_COMPLETION', title: 'Perjalanan Selesai',
+        body: `Perjalanan untuk booking ${booking.bookingNumber} telah selesai. Silakan lampirkan Nota Dinas untuk verifikasi admin.`,
+        data: { tripId: updatedTrip.id, bookingId: booking.id },
+      }),
+      () => notifyAdmins({
+        type: 'BOOKING_PENDING_COMPLETION', title: 'Trip Selesai - Butuh Approval',
+        body: `Trip ${updatedTrip.id} selesai untuk booking ${booking.bookingNumber}. Menunggu lampiran nota dinas & persetujuan admin.`,
+        data: { tripId: updatedTrip.id, bookingId: booking.id },
+      }),
+    ]);
   }
   return updatedTrip;
 }
@@ -393,14 +393,16 @@ export async function abortTrip(
       throw new ApiError(403, 'FORBIDDEN', 'Only assigned driver or admin can abort this trip');
     }
   }, TripStatus.ABORTED);
-  void Promise.resolve(
-    logAuditEvent({
+  try {
+    await logAuditEvent({
       actorUserId: ctx?.actorUserId ?? actor.id,
       action: 'trip.abort', entityType: 'Trip', entityId: tripId,
       newValue: { status: TripStatus.ABORTED, reason: input?.reason ?? null },
       ip: ctx?.ip, userAgent: ctx?.userAgent,
-    })
-  ).catch((err) => console.warn('[Audit Log Warning]:', err));
+    });
+  } catch (err) {
+    console.warn('[Audit Log Warning]:', err);
+  }
   return updatedTrip;
 }
 
@@ -436,21 +438,21 @@ export async function arriveTrip(
     return { trip: { ...trip, booking }, booking, changed: true };
   }, { maxWait: 15000, timeout: 20000 });
   if (result.changed) {
-    void Promise.resolve(
-      logAuditEvent({
+    try {
+      await logAuditEvent({
         actorUserId: ctx?.actorUserId ?? actor.id,
         action: 'trip.arrived', entityType: 'Trip', entityId: tripId,
         newValue: { status: BookingStatus.ARRIVED, tripId, bookingId: result.booking.id },
         ip: ctx?.ip, userAgent: ctx?.userAgent,
-      })
-    ).catch((err) => console.warn('[Audit Log Warning]:', err));
-    void Promise.resolve(
-      sendTripNotifications([() => notify(result.booking.userId, {
-        type: 'DRIVER_ARRIVED', title: 'Driver Arrived',
-        body: `Your driver has arrived at the pickup location for booking ${result.booking.bookingNumber}`,
-        data: { tripId, bookingId: result.booking.id },
-      })])
-    ).catch((err) => console.warn('[Trip Notification Warning]:', err));
+      });
+    } catch (err) {
+      console.warn('[Audit Log Warning]:', err);
+    }
+    await sendTripNotifications([() => notify(result.booking.userId, {
+      type: 'DRIVER_ARRIVED', title: 'Driver Arrived',
+      body: `Your driver has arrived at the pickup location for booking ${result.booking.bookingNumber}`,
+      data: { tripId, bookingId: result.booking.id },
+    })]);
   }
   return { trip: result.trip, booking: result.booking };
 }

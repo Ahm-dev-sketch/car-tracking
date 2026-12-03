@@ -10,6 +10,10 @@ const mocks = vi.hoisted(() => ({
   chatCreate: vi.fn(),
   chatFindMany: vi.fn(),
   chatUpdateMany: vi.fn(),
+  channel: vi.fn(),
+  httpSend: vi.fn(),
+  legacySend: vi.fn(),
+  removeChannel: vi.fn(),
 }));
 
 vi.mock('@/lib/prisma', () => ({
@@ -30,12 +34,11 @@ vi.mock('@/lib/auth-guard', () => ({
 }));
 
 vi.mock('@/lib/supabase', () => ({
-  isSupabaseConfigured: false,
+  isSupabaseConfigured: true,
   supabase: {
     from: vi.fn(),
-    channel: vi.fn().mockReturnValue({
-      send: vi.fn().mockResolvedValue({}),
-    }),
+    channel: mocks.channel,
+    removeChannel: mocks.removeChannel,
   },
 }));
 
@@ -50,6 +53,12 @@ const participantBooking = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.httpSend.mockResolvedValue({ success: true });
+  mocks.removeChannel.mockResolvedValue('ok');
+  mocks.channel.mockReturnValue({
+    send: mocks.legacySend,
+    httpSend: mocks.httpSend,
+  });
 });
 
 it('rejects GET /api/chat/messages when neither bookingId nor tripId is supplied', async () => {
@@ -437,4 +446,67 @@ it('derives senderRole from the session user, ignoring a client-supplied senderR
       data: expect.objectContaining({ senderRole: 'DRIVER' }),
     })
   );
+});
+
+it('broadcasts POST message via channel.httpSend() and cleans up channel', async () => {
+  mocks.user.mockResolvedValue({ id: 'user-1', name: 'John Doe', role: 'USER' });
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking());
+  mocks.tripFindFirst.mockResolvedValue(null);
+  mocks.driverFindFirst.mockResolvedValue(null);
+
+  const saved = {
+    id: 'msg-http-1',
+    bookingId: 'b-101',
+    tripId: null,
+    senderId: 'user-1',
+    senderName: 'John Doe',
+    senderRole: 'USER',
+    receiverId: 'driver-1',
+    message: 'Halo via REST',
+    isRead: false,
+    createdAt: new Date('2026-11-10T08:00:00Z'),
+  };
+  mocks.chatCreate.mockResolvedValue(saved);
+
+  const channelStub = { send: mocks.legacySend, httpSend: mocks.httpSend };
+  mocks.channel.mockReturnValue(channelStub);
+
+  const req = new NextRequest('https://example.test/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-101', message: 'Halo via REST' }),
+  });
+
+  const res = await POST(req, undefined);
+  expect(res.status).toBe(201);
+  expect(mocks.channel).toHaveBeenCalledWith('chat:booking-b-101');
+  expect(mocks.httpSend).toHaveBeenCalledWith('new-message', saved);
+  expect(mocks.legacySend).not.toHaveBeenCalled();
+  expect(mocks.removeChannel).toHaveBeenCalledWith(channelStub);
+});
+
+it('broadcasts PATCH read receipt via channel.httpSend() and cleans up channel', async () => {
+  mocks.user.mockResolvedValue({ id: 'user-1', name: 'John Doe', role: 'USER' });
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking());
+  mocks.chatUpdateMany.mockResolvedValue({ count: 2 });
+
+  const channelStub = { send: mocks.legacySend, httpSend: mocks.httpSend };
+  mocks.channel.mockReturnValue(channelStub);
+
+  const req = new NextRequest('https://example.test/api/chat/messages', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-101' }),
+  });
+
+  const res = await PATCH(req, undefined);
+  expect(res.status).toBe(200);
+  expect(mocks.channel).toHaveBeenCalledWith('chat:booking-b-101');
+  expect(mocks.httpSend).toHaveBeenCalledWith('messages-read', {
+    readerId: 'user-1',
+    bookingId: 'b-101',
+    tripId: undefined,
+  });
+  expect(mocks.legacySend).not.toHaveBeenCalled();
+  expect(mocks.removeChannel).toHaveBeenCalledWith(channelStub);
 });

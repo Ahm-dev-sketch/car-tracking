@@ -8,6 +8,12 @@ const mocks = vi.hoisted(() => ({
   tripFindFirst: vi.fn(),
   tripFindUnique: vi.fn(),
   bookingFindUnique: vi.fn(),
+  supabaseConfigured: false,
+  supabaseFrom: vi.fn(),
+  channel: vi.fn(),
+  httpSend: vi.fn(),
+  legacySend: vi.fn(),
+  removeChannel: vi.fn(),
 }));
 
 vi.mock('@/lib/prisma', () => ({
@@ -29,12 +35,13 @@ vi.mock('@/lib/auth-guard', () => ({
 }));
 
 vi.mock('@/lib/supabase', () => ({
-  isSupabaseConfigured: false,
+  get isSupabaseConfigured() {
+    return mocks.supabaseConfigured;
+  },
   supabase: {
-    from: vi.fn(),
-    channel: vi.fn().mockReturnValue({
-      send: vi.fn().mockResolvedValue({}),
-    }),
+    from: mocks.supabaseFrom,
+    channel: mocks.channel,
+    removeChannel: mocks.removeChannel,
   },
 }));
 
@@ -42,6 +49,13 @@ import { POST } from '@/app/api/call/log/route';
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.supabaseConfigured = false;
+  mocks.httpSend.mockResolvedValue({ success: true });
+  mocks.removeChannel.mockResolvedValue('ok');
+  mocks.channel.mockReturnValue({
+    send: mocks.legacySend,
+    httpSend: mocks.httpSend,
+  });
 });
 
 it('rejects unauthenticated requests with 401', async () => {
@@ -245,5 +259,49 @@ it('rejects a non-participant USER with 403', async () => {
   const res = await POST(req, undefined);
   expect(res.status).toBe(403);
   expect(mocks.executeRawUnsafe).not.toHaveBeenCalled();
+});
+
+it('broadcasts system call message via channel.httpSend() and removes channel', async () => {
+  mocks.supabaseConfigured = true;
+  mocks.user.mockResolvedValue({ id: 'user-1', name: 'John Doe', role: 'USER' });
+  mocks.bookingFindUnique.mockResolvedValue({ userId: 'user-1', driver: { userId: 'driver-1' } });
+  mocks.executeRawUnsafe.mockResolvedValue(1);
+
+  const savedRow = {
+    id: 'msg-system-4',
+    booking_id: 'b-101',
+    trip_id: null,
+    sender_id: 'user-1',
+    sender_name: 'Sistem',
+    sender_role: 'SYSTEM',
+    receiver_id: 'driver-1',
+    message: 'Panggilan suara tak terjawab (30 detik)',
+    is_read: false,
+    created_at: '2026-11-10T07:45:00Z',
+  };
+  const single = vi.fn().mockResolvedValue({ data: savedRow, error: null });
+  const select = vi.fn().mockReturnValue({ single });
+  const insert = vi.fn().mockReturnValue({ select });
+  mocks.supabaseFrom.mockReturnValue({ insert });
+
+  const channelStub = { send: mocks.legacySend, httpSend: mocks.httpSend };
+  mocks.channel.mockReturnValue(channelStub);
+
+  const req = new NextRequest('https://example.test/api/call/log', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      bookingId: 'b-101',
+      status: 'MISSED',
+      durationSeconds: 0,
+    }),
+  });
+
+  const res = await POST(req, undefined);
+  expect(res.status).toBe(201);
+  expect(mocks.channel).toHaveBeenCalledWith('chat:booking-b-101');
+  expect(mocks.httpSend).toHaveBeenCalledWith('new-message', savedRow);
+  expect(mocks.legacySend).not.toHaveBeenCalled();
+  expect(mocks.removeChannel).toHaveBeenCalledWith(channelStub);
 });
 

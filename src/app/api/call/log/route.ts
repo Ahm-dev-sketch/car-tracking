@@ -3,6 +3,7 @@ import { withErrorHandling, ApiError } from '@/lib/errors';
 import { getSessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { broadcastRealtimeEvent } from '@/server/realtime/supabase-broadcast';
 import { z } from 'zod';
 
 export const dynamic = 'force-dynamic';
@@ -187,16 +188,7 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
       : null;
 
   if (channelKey) {
-    try {
-      const channel = supabase.channel(`chat:${channelKey}`);
-      await channel.send({
-        type: 'broadcast',
-        event: 'new-message',
-        payload: savedMessage,
-      });
-    } catch {
-      // ignore broadcast error
-    }
+    await broadcastRealtimeEvent(`chat:${channelKey}`, 'new-message', savedMessage);
   }
 
   return NextResponse.json(

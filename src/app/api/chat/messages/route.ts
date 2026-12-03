@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling, ApiError } from '@/lib/errors';
 import { getSessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
-import { supabase } from '@/lib/supabase';
+import { broadcastRealtimeEvent } from '@/server/realtime/supabase-broadcast';
 import { z } from 'zod';
 
 export const dynamic = 'force-dynamic';
@@ -193,17 +193,7 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
   }
 
   // Best-effort broadcast (unreliable; persistence + delivered is source of truth)
-  const channelName = `chat:booking-${bid}`;
-  try {
-    const channel = supabase.channel(channelName);
-    await channel.send({
-      type: 'broadcast',
-      event: 'new-message',
-      payload: saved,
-    });
-  } catch {
-    // Ignore channel broadcast error
-  }
+  await broadcastRealtimeEvent(`chat:booking-${bid}`, 'new-message', saved);
 
   return NextResponse.json({ data: saved, delivered }, { status: 201 });
 });
@@ -229,17 +219,11 @@ export const PATCH = withErrorHandling(async (req: NextRequest) => {
   });
 
   // Best-effort broadcast read event
-  const channelName = `chat:booking-${bid}`;
-  try {
-    const channel = supabase.channel(channelName);
-    await channel.send({
-      type: 'broadcast',
-      event: 'messages-read',
-      payload: { readerId: user.id, bookingId: bid, tripId },
-    });
-  } catch {
-    // ignore
-  }
+  await broadcastRealtimeEvent(`chat:booking-${bid}`, 'messages-read', {
+    readerId: user.id,
+    bookingId: bid,
+    tripId,
+  });
 
   return NextResponse.json({ success: true });
 });

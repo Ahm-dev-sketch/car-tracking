@@ -1,11 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { DataTable, Column } from '@/components/ui/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Pagination } from '@/components/ui/Pagination';
 import { Drawer } from '@/components/ui/Drawer';
-import { Spinner } from '@/components/ui/Spinner';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Icon } from '@/components/ui/Icon';
 import { ExportReportModal } from '@/components/admin/ExportReportModal';
@@ -67,7 +66,7 @@ export default function AdminTripsPage() {
       .catch(() => {});
   }, []);
 
-  const fetchTrips = async (targetPage = 1) => {
+  const fetchTrips = useCallback(async (targetPage = 1) => {
     setIsLoading(true);
     setError(null);
     try {
@@ -94,11 +93,14 @@ export default function AdminTripsPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [statusFilter, t.adminPages.trips.failedLoad, t.adminPages.trips.networkLoadError]);
 
   useEffect(() => {
-    fetchTrips(1);
-  }, [statusFilter]);
+    const timer = setTimeout(() => {
+      void fetchTrips(1);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchTrips]);
 
   const columns: Column<AdminTrip>[] = [
     {
@@ -106,10 +108,20 @@ export default function AdminTripsPage() {
       cell: (trip) => (
         <div className="text-xs tabular-nums">
           <div className="font-medium text-slate-900">
-            {new Date(trip.startedAt).toLocaleDateString(dateLocale, { month: 'short', day: 'numeric', year: 'numeric' })}
+            {new Date(trip.startedAt).toLocaleDateString(dateLocale, {
+              timeZone: 'Asia/Jakarta',
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+            })}
           </div>
-          <div className="text-slate-500">
-            {new Date(trip.startedAt).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' })}
+          <div className="font-mono text-slate-500">
+            {new Date(trip.startedAt).toLocaleTimeString(dateLocale, {
+              timeZone: 'Asia/Jakarta',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+            })} WIB
           </div>
         </div>
       ),
@@ -137,11 +149,11 @@ export default function AdminTripsPage() {
       cell: (trip) =>
         trip.booking ? (
           <div className="text-xs">
-            <span className="font-medium tabular-nums text-slate-900">{trip.booking.bookingNumber}</span>
+            <span className="font-mono font-medium tabular-nums text-slate-900">{trip.booking.bookingNumber}</span>
             <span className="block max-w-[150px] truncate text-slate-500">{trip.booking.purpose}</span>
           </div>
         ) : (
-          <span className="text-xs italic text-slate-400">{t.adminPages.trips.adHocDispatch}</span>
+          <span className="text-xs italic text-slate-500">{t.adminPages.trips.adHocDispatch}</span>
         ),
     },
     {
@@ -151,7 +163,7 @@ export default function AdminTripsPage() {
         if (trip.endedAt) {
           const diffMs = new Date(trip.endedAt).getTime() - new Date(trip.startedAt).getTime();
           const mins = Math.round(diffMs / 60000);
-          durationText = `${mins} ${locale === 'id' ? 'menit' : 'mins'}`;
+          durationText = `${mins} ${t.common.minutesShort}`;
         }
         const distText =
           trip.distanceMeters !== null && trip.distanceMeters !== undefined
@@ -306,7 +318,7 @@ export default function AdminTripsPage() {
                 <span className="block text-[10px] font-medium uppercase tracking-wider text-slate-500">
                   {t.adminPages.trips.associatedBookingLabel}
                 </span>
-                <div className="font-semibold tabular-nums text-slate-900">{selectedTrip.booking.bookingNumber}</div>
+                <div className="font-mono font-semibold tabular-nums text-slate-900">{selectedTrip.booking.bookingNumber}</div>
                 <div className="text-slate-600">{selectedTrip.booking.purpose}</div>
               </div>
             )}

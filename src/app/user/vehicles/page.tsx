@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LocationBadge } from '@/components/ui/LocationBadge';
@@ -80,8 +80,11 @@ function UserVehiclesContent() {
     const raw = sessionStorage.getItem('kcic_share_destination');
     if (raw) {
       sessionStorage.removeItem('kcic_share_destination');
-      setSharedDestinationUrl(raw);
-      setIsBookingOpen(true);
+      const timer = setTimeout(() => {
+        setSharedDestinationUrl(raw);
+        setIsBookingOpen(true);
+      }, 0);
+      return () => clearTimeout(timer);
     }
   }, []);
 
@@ -101,24 +104,28 @@ function UserVehiclesContent() {
     fetchLocations();
   }, []);
 
-  const syncUrlParams = (newParams: Record<string, string>) => {
+  const searchRef = useRef('');
+  const syncUrlParams = useCallback((newParams: Record<string, string>) => {
     const params = new URLSearchParams(searchParams.toString());
     Object.entries(newParams).forEach(([k, v]) => {
       if (v) params.set(k, v);
       else params.delete(k);
     });
-    router.replace(`/user/vehicles?${params.toString()}`);
-  };
+    if (params.toString() !== searchParams.toString()) {
+      router.replace(`/user/vehicles?${params.toString()}`);
+    }
+  }, [router, searchParams]);
 
-  const fetchVehicles = async (targetPage = 1) => {
+  const fetchVehicles = useCallback(async (targetPage = 1, explicitSearch?: string) => {
     setIsLoading(true);
     setApiError(null);
     try {
+      const effectiveSearch = (explicitSearch ?? searchRef.current).trim();
       const params = new URLSearchParams({
         page: String(targetPage),
         limit: '12',
       });
-      if (search.trim()) params.set('search', search.trim());
+      if (effectiveSearch) params.set('search', effectiveSearch);
       if (seatsFilter) params.set('seats', seatsFilter);
       if (statusFilter) params.set('status', statusFilter);
       if (locationFilter) params.set('locationId', locationFilter);
@@ -140,21 +147,28 @@ function UserVehiclesContent() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [seatsFilter, statusFilter, locationFilter, t.userPages.vehicles.failedLoad, t.userPages.vehicles.networkError]);
 
   useEffect(() => {
-    fetchVehicles(1);
-    syncUrlParams({
-      search: search.trim(),
-      seats: seatsFilter,
-      status: statusFilter,
-      locationId: locationFilter,
-    });
-  }, [seatsFilter, statusFilter, locationFilter]);
+    searchRef.current = search;
+  }, [search]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void fetchVehicles(1);
+      syncUrlParams({
+        search: searchRef.current.trim(),
+        seats: seatsFilter,
+        status: statusFilter,
+        locationId: locationFilter,
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchVehicles, syncUrlParams, seatsFilter, statusFilter, locationFilter]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchVehicles(1);
+    void fetchVehicles(1, search);
     syncUrlParams({
       search: search.trim(),
       seats: seatsFilter,
@@ -347,7 +361,7 @@ function UserVehiclesContent() {
 
                   <div className="mt-auto grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-xs">
                     <div>
-                      <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                      <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
                         {t.userPages.vehicles.capacityLabel}
                       </span>
                       <span className="font-medium text-slate-700 tabular-nums">
@@ -355,7 +369,7 @@ function UserVehiclesContent() {
                       </span>
                     </div>
                     <div>
-                      <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                      <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
                         {t.userPages.vehicles.gearboxLabel}
                       </span>
                       <span className="font-medium text-slate-700">

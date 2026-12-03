@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -457,8 +457,8 @@ export default function FleetMap({
 
                       {v.activeRelocation && (
                         <div className="space-y-1 border-t border-slate-100 pt-1.5 text-[11px]">
-                          <div className="inline-flex items-center gap-1 rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-700">
-                            {t.map.relocationBadge} · {v.activeRelocation.relocationCode}
+                          <div className="inline-flex items-center gap-1 rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-700 dark:text-rose-300">
+                            {t.map.relocationBadge} · <span className="font-mono tabular-nums">{v.activeRelocation.relocationCode}</span>
                           </div>
                           <div className="font-semibold text-slate-700">
                             {v.activeRelocation.fromLocation.name} → {v.activeRelocation.toLocation.name}

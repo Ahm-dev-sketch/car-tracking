@@ -18,7 +18,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     user = await getSessionUser();
   } catch (authErr: unknown) {
     if (authErr instanceof ApiError && authErr.status === 401) throw authErr;
-    console.error('[Driver Data Fetch Error] /api/notifications auth lookup:', authErr);
+    console.error('[Notifications API] auth lookup:', authErr);
     return NextResponse.json({
       data: [],
       pagination: {
@@ -34,7 +34,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     const result = user ? await listNotifications(user.id, query) : { data: [], pagination: { page: 1, limit: 10, total: 0, totalPages: 1 } };
     return NextResponse.json(result);
   } catch (err: unknown) {
-    console.error('[Driver Data Fetch Error] /api/notifications GET:', err);
+    console.error('[Notifications API] GET:', err);
     return NextResponse.json({
       data: [],
       pagination: {

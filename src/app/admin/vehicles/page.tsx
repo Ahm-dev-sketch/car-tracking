@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { DataTable, Column } from '@/components/ui/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -204,24 +204,32 @@ function AdminVehiclesContent() {
     loadLocations();
   }, []);
 
-  const syncUrlParams = (newParams: Record<string, string>) => {
+  const searchRef = useRef(search);
+  useEffect(() => {
+    searchRef.current = search;
+  }, [search]);
+
+  const syncUrlParams = useCallback((newParams: Record<string, string>) => {
     const params = new URLSearchParams(searchParams.toString());
     Object.entries(newParams).forEach(([k, v]) => {
       if (v) params.set(k, v);
       else params.delete(k);
     });
-    router.replace(`/admin/vehicles?${params.toString()}`);
-  };
+    if (params.toString() !== searchParams.toString()) {
+      router.replace(`/admin/vehicles?${params.toString()}`);
+    }
+  }, [router, searchParams]);
 
-  const fetchVehicles = async (targetPage = 1, isSilent = false) => {
+  const fetchVehicles = useCallback(async (targetPage = 1, isSilent = false, explicitSearch?: string) => {
     if (!isSilent) setIsLoading(true);
     setApiError(null);
     try {
+      const effectiveSearch = (explicitSearch ?? searchRef.current).trim();
       const params = new URLSearchParams({
         page: String(targetPage),
         limit: '10',
       });
-      if (search.trim()) params.set('search', search.trim());
+      if (effectiveSearch) params.set('search', effectiveSearch);
       if (statusFilter) params.set('status', statusFilter);
       if (locationFilter) params.set('locationId', locationFilter);
 
@@ -244,19 +252,22 @@ function AdminVehiclesContent() {
     } finally {
       if (!isSilent) setIsLoading(false);
     }
-  };
+  }, [statusFilter, locationFilter, t.adminPages.vehicles.failedLoad, t.adminPages.vehicles.networkLoadError]);
 
   useEffect(() => {
-    fetchVehicles(1);
-    syncUrlParams({
-      search,
-      status: statusFilter,
-      locationId: locationFilter,
-      tab: activeTab === 'relocations' ? 'relocations' : '',
-    });
-  }, [statusFilter, locationFilter]);
+    const timer = setTimeout(() => {
+      void fetchVehicles(1);
+      syncUrlParams({
+        search: searchRef.current,
+        status: statusFilter,
+        locationId: locationFilter,
+        tab: activeTab === 'relocations' ? 'relocations' : '',
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchVehicles, syncUrlParams, statusFilter, locationFilter, activeTab]);
 
-  const fetchRelocations = async (targetPage = 1, isSilent = false) => {
+  const fetchRelocations = useCallback(async (targetPage = 1, isSilent = false) => {
     if (!isSilent) setIsRelocationsLoading(true);
     try {
       const params = new URLSearchParams({
@@ -282,11 +293,14 @@ function AdminVehiclesContent() {
     } finally {
       if (!isSilent) setIsRelocationsLoading(false);
     }
-  };
+  }, [relocationStatusFilter, relocationLocationFilter, t.adminPages.vehicles.failedLoad, t.adminPages.vehicles.networkLoadError]);
 
   useEffect(() => {
-    void fetchRelocations(1);
-  }, [relocationStatusFilter, relocationLocationFilter]);
+    const timer = setTimeout(() => {
+      void fetchRelocations(1);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchRelocations]);
 
   // Keep vehicle pool & relocations live without manual refresh
   useEffect(() => {
@@ -312,6 +326,8 @@ function AdminVehiclesContent() {
       clearInterval(interval);
     };
   }, [
+    fetchVehicles,
+    fetchRelocations,
     page,
     relocationPage,
     activeTab,
@@ -322,11 +338,6 @@ function AdminVehiclesContent() {
     startingRelocation,
     completingRelocation,
     cancellingRelocation,
-    search,
-    statusFilter,
-    locationFilter,
-    relocationStatusFilter,
-    relocationLocationFilter,
   ]);
 
   const handleOpenAdd = () => {
@@ -405,8 +416,8 @@ function AdminVehiclesContent() {
       if (json.data?.url) {
         setFormImageUrl(json.data.url);
       }
-    } catch (err: any) {
-      setUploadError(err.message || t.adminPages.vehicles.uploadFailedError);
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : t.adminPages.vehicles.uploadFailedError);
     } finally {
       setIsUploadingImage(false);
     }
@@ -417,7 +428,7 @@ function AdminVehiclesContent() {
     setFormSubmitting(true);
     setFormError(null);
 
-    const payload: any = {
+    const payload: Record<string, string | number | null> = {
       plateNumber: formPlate.trim().toUpperCase(),
       brand: formBrand.trim(),
       model: formModel.trim(),
@@ -1000,7 +1011,7 @@ function AdminVehiclesContent() {
           {relocationInTransitCount > 0 && (
             <span
               className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
-                activeTab === 'relocations' ? 'bg-white/20 text-white' : 'bg-brand-50 text-brand-700'
+                activeTab === 'relocations' ? 'bg-black/15 text-[#ffffff]' : 'bg-brand-50 text-brand-700'
               }`}
             >
               {relocationInTransitCount}
@@ -1010,7 +1021,7 @@ function AdminVehiclesContent() {
       </div>
 
       {actionNotice && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-success-200 bg-success-50 px-4 py-3 text-xs font-medium text-success-800">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-success-200 bg-success-50 px-4 py-3 text-xs font-medium text-success-700">
           <div className="flex items-center gap-2">
             <Icon name="check" className="size-4 shrink-0 text-success-600" />
             <span>{actionNotice}</span>

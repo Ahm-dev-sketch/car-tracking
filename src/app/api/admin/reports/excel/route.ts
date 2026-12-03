@@ -7,7 +7,7 @@ import ExcelJS from 'exceljs';
 import sharp from 'sharp';
 import fs from 'fs';
 import path from 'path';
-import { BookingStatus, ServiceType } from '@prisma/client';
+import { BookingStatus, Prisma, ServiceType } from '@prisma/client';
 import { getSignedStorageUrl } from '@/server/storage/service';
 
 export const dynamic = 'force-dynamic';
@@ -67,7 +67,7 @@ export const GET = withRateLimit(
   const startDate = startDateStr ? new Date(`${startDateStr}T00:00:00.000Z`) : startOfMonth;
   const endDate = endDateStr ? new Date(`${endDateStr}T23:59:59.999Z`) : endOfMonth;
 
-  const whereClause: any = {
+  const whereClause: Prisma.BookingWhereInput = {
     departureAt: {
       gte: startDate,
       lte: endDate,
@@ -147,7 +147,6 @@ export const GET = withRateLimit(
   const COLOR_WHITE = 'FFFFFF';
   const COLOR_ROW_ALT = 'FFF1F2'; // #fff1f2 Soft rose zebra
   const COLOR_BORDER = 'E4E4E7'; // zinc-200
-  const COLOR_CARD_BG = 'FAFAFA';
 
   // 1. Title Block
   worksheet.mergeCells('A1:R1');
@@ -398,7 +397,7 @@ export const GET = withRateLimit(
 
     rowData.forEach((val, colIdx) => {
       const cell = row.getCell(colIdx + 1);
-      cell.value = val as any;
+      cell.value = val as ExcelJS.CellValue;
       cell.font = { name: 'Calibri', size: 10, color: { argb: '18181B' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
       cell.border = {
@@ -454,13 +453,13 @@ export const GET = withRateLimit(
     // Embed photo directly inside the cell if available
     if (hasPhoto && photoData) {
       const imageId = workbook.addImage({
-        buffer: photoData.buffer as any,
+        buffer: photoData.buffer as unknown as ExcelJS.Buffer,
         extension: photoData.extension,
       });
 
       worksheet.addImage(imageId, {
-        tl: { col: 17 + 0.05, row: rowNumber - 1 + 0.05 } as any,
-        br: { col: 18 - 0.05, row: rowNumber - 0.05 } as any,
+        tl: { col: 17 + 0.05, row: rowNumber - 1 + 0.05 } as unknown as ExcelJS.Anchor,
+        br: { col: 18 - 0.05, row: rowNumber - 0.05 } as unknown as ExcelJS.Anchor,
         editAs: 'oneCell',
         hyperlinks: fullNotaUrl
           ? {

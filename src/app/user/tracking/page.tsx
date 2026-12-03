@@ -213,8 +213,6 @@ function UserTrackingContent() {
   [activeBookings, selectedVehicleId, selectedBookingId]);
 
   const selectedVehicle = mergedVehicles.find((v) => v.vehicleId === selectedVehicleId);
-  const rawPhone = selectedVehicle?.driverPhone ? selectedVehicle.driverPhone.replace(/\D/g, '') : '';
-  const waUrl = rawPhone ? `https://wa.me/${rawPhone}` : null;
 
   const routePoints = useMemo<RoutePoint[]>(() => {
     if (!selectedBooking) return [];
@@ -269,23 +267,28 @@ function UserTrackingContent() {
     return { km, text, proximity };
   }, [selectedVehicle, selectedBooking]);
 
-  const [driverCurrentAddress, setDriverCurrentAddress] = useState<string | null>(null);
+  const [resolvedAddressState, setResolvedAddressState] = useState<{ key: string; address: string } | null>(null);
+  const selectedCoordKey =
+    selectedVehicle?.lat !== undefined && selectedVehicle?.lng !== undefined
+      ? `${selectedVehicle.lat},${selectedVehicle.lng}`
+      : null;
+  const driverCurrentAddress =
+    selectedCoordKey && resolvedAddressState?.key === selectedCoordKey ? resolvedAddressState.address : null;
 
   useEffect(() => {
-    if (!selectedVehicle?.lat || !selectedVehicle?.lng) {
-      setDriverCurrentAddress(null);
+    if (!selectedVehicle?.lat || !selectedVehicle?.lng || !selectedCoordKey) {
       return;
     }
     let cancelled = false;
     reverseGeocodeWithCache(selectedVehicle.lat, selectedVehicle.lng)
       .then((addr) => {
-        if (!cancelled) setDriverCurrentAddress(addr);
+        if (!cancelled) setResolvedAddressState({ key: selectedCoordKey, address: addr });
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [selectedVehicle?.lat, selectedVehicle?.lng]);
+  }, [selectedVehicle?.lat, selectedVehicle?.lng, selectedCoordKey]);
 
   const bookingSummary = selectedBooking && (
     <section className="space-y-3" aria-label={t.userPages.tracking.activeBookingAria}>
@@ -479,7 +482,7 @@ function UserTrackingContent() {
                       <div className="border-t border-slate-100 pt-3">
                         <TripCommunicationWidget
                           bookingId={selectedBooking?.id}
-                          currentUserId={(session?.user as any)?.id || 'passenger-user'}
+                          currentUserId={(session?.user as { id?: string } | undefined)?.id || 'passenger-user'}
                           currentUserName={session?.user?.name || t.comms.passengerSubtitle}
                           currentUserRole="USER"
                           partnerId={selectedBooking?.driver?.user?.id || selectedBooking?.driver?.id}

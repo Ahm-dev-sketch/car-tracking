@@ -94,11 +94,13 @@ export function NavBar() {
   const isActionBadgeTarget = (href: string) =>
     (role === 'ADMIN' && href === '/admin/bookings') ||
     (role === 'USER' && href === '/user/bookings');
-  const badgeText = pendingActionCount > 99 ? '99+' : pendingActionCount;
+  const effectivePendingActionCount =
+    session?.user && (role === 'ADMIN' || role === 'USER') ? pendingActionCount : 0;
+  const badgeText = effectivePendingActionCount > 99 ? '99+' : effectivePendingActionCount;
   const badgeAriaLabel =
     role === 'ADMIN'
-      ? format(t.nav.adminActionAria, { count: pendingActionCount })
-      : format(t.nav.userActionAria, { count: pendingActionCount });
+      ? format(t.nav.adminActionAria, { count: effectivePendingActionCount })
+      : format(t.nav.userActionAria, { count: effectivePendingActionCount });
 
   useEffect(() => {
     const endpoint =
@@ -109,7 +111,6 @@ export function NavBar() {
         : null;
 
     if (!session?.user || !endpoint) {
-      setPendingActionCount(0);
       return;
     }
 
@@ -190,7 +191,7 @@ export function NavBar() {
           </Link>
           <nav className="hidden items-center gap-0.5 lg:flex" aria-label={t.nav.mainNavAria}>
             {links.map((link) => {
-              const showBadge = isActionBadgeTarget(link.href) && pendingActionCount > 0;
+              const showBadge = isActionBadgeTarget(link.href) && effectivePendingActionCount > 0;
               return (
                 <Link
                   key={link.href}
@@ -233,7 +234,7 @@ export function NavBar() {
       <nav className="mobile-dock" aria-label={t.nav.mobileNavAria}>
         {dockLinks.map((link) => {
           const isActive = isNavigationActive(pathname, link.href);
-          const showBadge = isActionBadgeTarget(link.href) && pendingActionCount > 0;
+          const showBadge = isActionBadgeTarget(link.href) && effectivePendingActionCount > 0;
           return (
             <Link
               key={link.href}
@@ -287,7 +288,7 @@ export function NavBar() {
         </div>
         <nav aria-label={t.nav.workspaceNavAria} className="space-y-0.5">
           {links.map((link) => {
-            const showBadge = isActionBadgeTarget(link.href) && pendingActionCount > 0;
+            const showBadge = isActionBadgeTarget(link.href) && effectivePendingActionCount > 0;
             const active = isNavigationActive(pathname, link.href);
             return (
               <Link
@@ -354,7 +355,7 @@ export function NavBar() {
             <li key={item.id}>
               <button type="button" onClick={() => !item.readAt && void markNotificationRead(item.id)} className={`w-full cursor-pointer rounded-xl border p-3.5 text-left transition-colors hover:border-slate-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${!item.readAt ? 'border-brand-200 bg-brand-50/40' : 'border-slate-200 bg-white'}`}>
                 <span className="flex items-start justify-between gap-3"><span className="text-sm font-semibold text-slate-900">{item.title}</span>{!item.readAt && <span className="relative mt-1.5 inline-flex size-2 shrink-0"><span className="inline-flex size-2 rounded-full bg-brand-500 status-ping" /><span className="sr-only">{t.nav.srUnread}</span></span>}</span>
-                <span className="mt-1 block text-xs leading-relaxed text-slate-600">{item.body}</span><RelativeTime date={item.createdAt} className="mt-2 block text-[11px] font-medium text-slate-400" />
+                <span className="mt-1 block text-xs leading-relaxed text-slate-600">{item.body}</span><RelativeTime date={item.createdAt} className="mt-2 block text-[11px] font-medium text-slate-500" />
               </button>
             </li>
           ))}</ul>

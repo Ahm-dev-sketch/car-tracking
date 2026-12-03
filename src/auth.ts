@@ -50,11 +50,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             password === 'Demo1234';
 
           if (isDemoPassword) {
-            const roleCode = email.startsWith('admin')
-              ? 'ADMIN'
-              : email.startsWith('driver')
-              ? 'DRIVER'
-              : 'USER';
+            const roleCode: 'ADMIN' | 'DRIVER' | 'USER' =
+              email === 'admin@demo.test'
+                ? 'ADMIN'
+                : email.startsWith('driver')
+                ? 'DRIVER'
+                : 'USER';
             const demoName =
               roleCode === 'ADMIN'
                 ? 'Admin Demo'
@@ -64,10 +65,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
             // Attempt to seed demo user into Supabase database
             try {
-              let role = await prisma.role.findFirst({ where: { code: roleCode as any } });
+              let role = await prisma.role.findFirst({ where: { code: roleCode } });
               if (!role) {
                 role = await prisma.role.create({
-                  data: { code: roleCode as any, name: roleCode },
+                  data: { code: roleCode, name: roleCode },
                 });
               }
 
@@ -136,7 +137,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           id: user.id,
           name: user.name,
           email: user.email,
-          role: (user as any).role?.code || 'USER',
+          role: user.role?.code || 'USER',
         };
       },
     }),

@@ -8,7 +8,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Spinner } from '@/components/ui/Spinner';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Icon } from '@/components/ui/Icon';
-import { DispatchProgress, formatEta } from './DispatchProgress';
+import { formatEta } from './DispatchProgress';
 import { findNearestHub } from '@/lib/operational-locations';
 import { reverseGeocodeWithCache } from '@/lib/client-geocode-cache';
 import { enqueueOfflineAction } from '@/lib/offline-sync';
@@ -35,10 +35,35 @@ export interface PreferredVehicle {
   currentLocationId?: string | null;
 }
 
+export interface BookingModalBooking {
+  id?: string;
+  bookingNumber?: string;
+  status: string;
+  serviceType?: string;
+  createdAt?: string | Date;
+  pickupLocation?: string;
+  destination?: string;
+  etaSeconds?: number | null;
+  etaEstimated?: boolean;
+  driver?: {
+    id?: string;
+    name?: string;
+    licenseNumber?: string | null;
+    user?: { name?: string | null; phone?: string | null } | null;
+  } | null;
+  vehicle?: {
+    id?: string;
+    plateNumber: string;
+    brand: string;
+    model: string;
+  } | null;
+  [key: string]: unknown;
+}
+
 export interface BookingModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess?: (booking: any) => void;
+  onSuccess?: (booking: BookingModalBooking) => void;
   initialVehiclePreference?: PreferredVehicle | null;
   initialLocationId?: string;
   initialDestinationUrl?: string | null;
@@ -102,6 +127,8 @@ export function BookingModal({
   const userManuallySelectedRef = useRef(false);
   const initialDestinationHandledRef = useRef(false);
 
+  const nearestHubNameRef = useRef<string | null>(null);
+
   const requestUserLocation = useCallback((locationList?: LocationOption[]) => {
     if (typeof window === 'undefined' || !navigator.geolocation) {
       setGeoStatus('unsupported');
@@ -118,12 +145,13 @@ export function BookingModal({
 
         // Reverse geocode with IndexedDB/LocalStorage client cache
         setIsResolvingAddress(true);
-        reverseGeocodeWithCache(lat, lng, nearestHubName || null)
+        const fallbackHub = nearestHubNameRef.current;
+        reverseGeocodeWithCache(lat, lng, fallbackHub)
           .then((addr) => {
             setResolvedAddress(addr);
           })
           .catch(() => {
-            setResolvedAddress(nearestHubName || null);
+            setResolvedAddress(fallbackHub);
           })
           .finally(() => {
             setIsResolvingAddress(false);
@@ -133,8 +161,10 @@ export function BookingModal({
         if (locationList && locationList.length > 0 && !initialVehiclePreference && !initialLocationId && !userManuallySelectedRef.current) {
           const nearest = findNearestHub(lat, lng, locationList);
           if (nearest) {
+            const hubLabel = `${nearest.location.name} (${nearest.location.code})`;
+            nearestHubNameRef.current = hubLabel;
             setOperationalLocationId(nearest.location.id);
-            setNearestHubName(`${nearest.location.name} (${nearest.location.code})`);
+            setNearestHubName(hubLabel);
           }
         }
       },
@@ -146,177 +176,11 @@ export function BookingModal({
   }, [initialVehiclePreference, initialLocationId]);
 
   // Dispatch progress / Result states
-  const [submittedBooking, setSubmittedBooking] = useState<any | null>(null);
+  const [submittedBooking, setSubmittedBooking] = useState<BookingModalBooking | null>(null);
   const [noDriverState, setNoDriverState] = useState<{
-    booking: any;
+    booking: BookingModalBooking;
     alternatives: Array<{ id: string; plateNumber: string; brand: string; model: string; seatingCapacity?: number }>;
   } | null>(null);
-
-  // Reset or initialize on open
-  useEffect(() => {
-    if (!isOpen) {
-      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-      locationsLoadedRef.current = false;
-      userManuallySelectedRef.current = false;
-      initialDestinationHandledRef.current = false;
-      setSubmittedBooking(null);
-      setNoDriverState(null);
-      setFormError(null);
-      setOfflineNotice(null);
-      setDestinationCoords(null);
-      setDestinationLinkError(null);
-      setDestination('');
-      return;
-    }
-
-    // Default dates: now + 1hr, return now + 4hr
-    const now = new Date();
-    now.setHours(now.getHours() + 1, 0, 0, 0);
-    const returnTime = new Date(now.getTime() + 4 * 60 * 60 * 1000);
-
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const toLocalISO = (d: Date) =>
-      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-
-    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-    const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-
-    setDepartureAt(toLocalISO(now));
-    setExpectedReturnAt(toLocalISO(returnTime));
-    setDropOffDate(todayStr);
-    setDropOffTime(timeStr);
-    setServiceType('DROP_OFF');
-    setPassengerCount(1);
-    setPurpose('');
-    setNotes('');
-    setFormError(null);
-    setOfflineNotice(null);
-    setSubmittedBooking(null);
-    setNoDriverState(null);
-    setNearestHubName(null);
-    setResolvedAddress(null);
-
-    // Initial vehicle preference
-    if (initialVehiclePreference) {
-      setPreferredVehicle(initialVehiclePreference);
-      if (initialVehiclePreference.currentLocationId) {
-        setOperationalLocationId(initialVehiclePreference.currentLocationId);
-      } else if (initialVehiclePreference.homeLocationId) {
-        setOperationalLocationId(initialVehiclePreference.homeLocationId);
-      }
-    } else {
-      setPreferredVehicle(null);
-    }
-
-    if (initialLocationId) {
-      setOperationalLocationId(initialLocationId);
-    }
-
-    // Proactively acquire user GPS location
-    requestUserLocation();
-
-    // Resolve an initial destination URL from a share-target flow (once per open).
-    if (initialDestinationUrl && !initialDestinationHandledRef.current) {
-      initialDestinationHandledRef.current = true;
-      void handleDestinationChange(initialDestinationUrl);
-    }
-
-    // Fetch operational locations
-    async function loadLocations() {
-      if (locations.length === 0) setLoadingLocations(true);
-      try {
-        const res = await fetch('/api/locations');
-        if (res.ok) {
-          const json = await res.json();
-          const list: LocationOption[] = json.data || [];
-          setLocations(list);
-          if (list.length > 0 && !operationalLocationId && !initialLocationId && !initialVehiclePreference && !userManuallySelectedRef.current) {
-            setOperationalLocationId(list[0].id);
-          }
-          // Re-evaluate nearest hub once location list is loaded
-          requestUserLocation(list);
-        }
-      } catch {
-        // ignore
-      } finally {
-        setLoadingLocations(false);
-      }
-    }
-
-    // Fetch operational locations (only once per open)
-    if (!locationsLoadedRef.current) {
-      locationsLoadedRef.current = true;
-      loadLocations();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- requestUserLocation is stable enough; including it causes an infinite fetch loop
-  }, [isOpen, initialVehiclePreference, initialLocationId]);
-
-  // Search vehicles when typing in vehicle preference search
-  useEffect(() => {
-    if (!vehicleSearchQuery.trim() || vehicleSearchQuery.trim().length < 2) {
-      setVehicleSearchResults([]);
-      return;
-    }
-
-    const timer = setTimeout(async () => {
-      setIsSearchingVehicles(true);
-      try {
-        const params = new URLSearchParams({
-          search: vehicleSearchQuery.trim(),
-          limit: '6',
-        });
-        if (operationalLocationId) {
-          params.set('locationId', operationalLocationId);
-        }
-        const res = await fetch(`/api/vehicles?${params.toString()}`);
-        if (res.ok) {
-          const json = await res.json();
-          const list = json.data || json.vehicles || [];
-          setVehicleSearchResults(list);
-        }
-      } catch {
-        // ignore
-      } finally {
-        setIsSearchingVehicles(false);
-      }
-    }, 250);
-
-    return () => clearTimeout(timer);
-  }, [vehicleSearchQuery, operationalLocationId]);
-
-  // Live polling for dispatch progress when booking submitted
-  useEffect(() => {
-    if (!submittedBooking || !submittedBooking.id) return;
-
-    const bookingId = submittedBooking.id;
-    const terminalStatuses = ['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_DRIVER_AVAILABLE'];
-
-    const poll = async () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      try {
-        const res = await fetch(`/api/bookings/${bookingId}`);
-        if (res.ok) {
-          const json = await res.json();
-          const updated = json.data || json.booking || json;
-          setSubmittedBooking((prev: any) => ({
-            ...prev,
-            ...updated,
-          }));
-
-          if (terminalStatuses.includes(updated.status)) {
-            if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-          }
-        }
-      } catch {
-        // ignore polling error
-      }
-    };
-
-    pollIntervalRef.current = setInterval(poll, 5000); // 5s interval with visibility protection
-    return () => {
-      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-    };
-  }, [submittedBooking?.id]);
 
   const handleDestinationChange = async (value: string) => {
     setDestination(value);
@@ -377,6 +241,182 @@ export function BookingModal({
       setIsResolvingLink(false);
     }
   };
+
+  // Reset or initialize on open
+  useEffect(() => {
+    if (!isOpen) {
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      locationsLoadedRef.current = false;
+      userManuallySelectedRef.current = false;
+      initialDestinationHandledRef.current = false;
+      const closeTimer = setTimeout(() => {
+        setSubmittedBooking(null);
+        setNoDriverState(null);
+        setFormError(null);
+        setOfflineNotice(null);
+        setDestinationCoords(null);
+        setDestinationLinkError(null);
+        setDestination('');
+      }, 0);
+      return () => clearTimeout(closeTimer);
+    }
+
+    let cancelled = false;
+    const initTimer = setTimeout(() => {
+      if (cancelled) return;
+      // Default dates: now + 1hr, return now + 4hr
+      const now = new Date();
+      now.setHours(now.getHours() + 1, 0, 0, 0);
+      const returnTime = new Date(now.getTime() + 4 * 60 * 60 * 1000);
+
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const toLocalISO = (d: Date) =>
+        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+      const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+      setDepartureAt(toLocalISO(now));
+      setExpectedReturnAt(toLocalISO(returnTime));
+      setDropOffDate(todayStr);
+      setDropOffTime(timeStr);
+      setServiceType('DROP_OFF');
+      setPassengerCount(1);
+      setPurpose('');
+      setNotes('');
+      setFormError(null);
+      setOfflineNotice(null);
+      setSubmittedBooking(null);
+      setNoDriverState(null);
+      nearestHubNameRef.current = null;
+      setNearestHubName(null);
+      setResolvedAddress(null);
+
+      // Initial vehicle preference
+      if (initialVehiclePreference) {
+        setPreferredVehicle(initialVehiclePreference);
+        if (initialVehiclePreference.currentLocationId) {
+          setOperationalLocationId(initialVehiclePreference.currentLocationId);
+        } else if (initialVehiclePreference.homeLocationId) {
+          setOperationalLocationId(initialVehiclePreference.homeLocationId);
+        }
+      } else {
+        setPreferredVehicle(null);
+      }
+
+      if (initialLocationId) {
+        setOperationalLocationId(initialLocationId);
+      }
+
+      // Proactively acquire user GPS location
+      requestUserLocation();
+
+      // Resolve an initial destination URL from a share-target flow (once per open).
+      if (initialDestinationUrl && !initialDestinationHandledRef.current) {
+        initialDestinationHandledRef.current = true;
+        void handleDestinationChange(initialDestinationUrl);
+      }
+    }, 0);
+
+    // Fetch operational locations
+    async function loadLocations() {
+      if (locations.length === 0) setLoadingLocations(true);
+      try {
+        const res = await fetch('/api/locations');
+        if (res.ok) {
+          const json = await res.json();
+          const list: LocationOption[] = json.data || [];
+          setLocations(list);
+          if (list.length > 0 && !operationalLocationId && !initialLocationId && !initialVehiclePreference && !userManuallySelectedRef.current) {
+            setOperationalLocationId(list[0].id);
+          }
+          // Re-evaluate nearest hub once location list is loaded
+          requestUserLocation(list);
+        }
+      } catch {
+        // ignore
+      } finally {
+        setLoadingLocations(false);
+      }
+    }
+
+    // Fetch operational locations (only once per open)
+    if (!locationsLoadedRef.current) {
+      locationsLoadedRef.current = true;
+      loadLocations();
+    }
+    return () => {
+      cancelled = true;
+      clearTimeout(initTimer);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- requestUserLocation and handleDestinationChange are intentionally excluded to avoid re-running on each open
+  }, [isOpen, initialVehiclePreference, initialLocationId]);
+
+  // Search vehicles when typing in vehicle preference search
+  useEffect(() => {
+    if (!vehicleSearchQuery.trim() || vehicleSearchQuery.trim().length < 2) {
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearchingVehicles(true);
+      try {
+        const params = new URLSearchParams({
+          search: vehicleSearchQuery.trim(),
+          limit: '6',
+        });
+        if (operationalLocationId) {
+          params.set('locationId', operationalLocationId);
+        }
+        const res = await fetch(`/api/vehicles?${params.toString()}`);
+        if (res.ok) {
+          const json = await res.json();
+          const list = json.data || json.vehicles || [];
+          setVehicleSearchResults(list);
+        }
+      } catch {
+        // ignore
+      } finally {
+        setIsSearchingVehicles(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [vehicleSearchQuery, operationalLocationId]);
+
+  // Live polling for dispatch progress when booking submitted
+  useEffect(() => {
+    if (!submittedBooking || !submittedBooking.id) return;
+
+    const bookingId = submittedBooking.id;
+    const terminalStatuses = ['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_DRIVER_AVAILABLE'];
+
+    const poll = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      try {
+        const res = await fetch(`/api/bookings/${bookingId}`);
+        if (res.ok) {
+          const json = await res.json();
+          const updated = json.data || json.booking || json;
+          setSubmittedBooking((prev) => ({
+            ...(prev ?? {}),
+            ...updated,
+          }));
+
+          if (terminalStatuses.includes(updated.status)) {
+            if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+          }
+        }
+      } catch {
+        // ignore polling error
+      }
+    };
+
+    pollIntervalRef.current = setInterval(poll, 5000); // 5s interval with visibility protection
+    return () => {
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+    };
+  }, [submittedBooking]);
 
   const handleSubmit = async (e?: React.FormEvent, overrideVehiclePreferenceId?: string) => {
     if (e) e.preventDefault();
@@ -692,7 +732,7 @@ export function BookingModal({
                 <span aria-hidden="true" className="absolute size-28 rounded-full border border-brand-200 bg-brand-100/60 animate-pulse motion-reduce:animate-none" />
                 <span aria-hidden="true" className="absolute size-20 rounded-full border border-brand-200 bg-brand-50" />
                 <div className="relative z-10 flex size-16 items-center justify-center rounded-2xl border border-brand-200 bg-brand-600">
-                  <Icon name="car" className="size-8 animate-bounce text-white motion-reduce:animate-none" />
+                  <Icon name="car" className="size-8 text-white motion-reduce:animate-none" />
                 </div>
               </div>
 
@@ -877,7 +917,7 @@ export function BookingModal({
                     type="button"
                     onClick={() => {
                       onClose();
-                      router.push(`/user/tracking?vehicleId=${submittedBooking.vehicle.id}`);
+                      router.push(`/user/tracking?vehicleId=${submittedBooking.vehicle?.id ?? ''}`);
                     }}
                     className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
                   >
@@ -1247,7 +1287,7 @@ export function BookingModal({
                 <Icon name="car" className="size-4 shrink-0" />
                 <div className="text-left">
                   <div className="font-semibold leading-tight">{t.bookingModal.dropOffShortTitle}</div>
-                  <div className={`text-[10px] leading-tight ${serviceType === 'DROP_OFF' ? 'text-white/80' : 'text-slate-500'}`}>{t.bookingModal.dropOffSubtitle}</div>
+                  <div className={`text-[10px] leading-tight ${serviceType === 'DROP_OFF' ? 'text-rose-100' : 'text-slate-500'}`}>{t.bookingModal.dropOffSubtitle}</div>
                 </div>
               </button>
               <button
@@ -1263,7 +1303,7 @@ export function BookingModal({
                 <Icon name="clock" className="size-4 shrink-0" />
                 <div className="text-left">
                   <div className="font-semibold leading-tight">{t.bookingModal.standbyShortTitle}</div>
-                  <div className={`text-[10px] leading-tight ${serviceType === 'STANDBY' ? 'text-white/80' : 'text-slate-500'}`}>{t.bookingModal.standbySubtitle}</div>
+                  <div className={`text-[10px] leading-tight ${serviceType === 'STANDBY' ? 'text-rose-100' : 'text-slate-500'}`}>{t.bookingModal.standbySubtitle}</div>
                 </div>
               </button>
             </div>
@@ -1441,7 +1481,7 @@ export function BookingModal({
                     <Spinner size="sm" /> {t.bookingModal.searchingVehicles}
                   </div>
                 )}
-                {vehicleSearchResults.length > 0 && (
+                {vehicleSearchQuery.trim().length >= 2 && vehicleSearchResults.length > 0 && (
                   <div className="max-h-40 divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200 bg-white">
                     {vehicleSearchResults.map((v) => (
                       <button

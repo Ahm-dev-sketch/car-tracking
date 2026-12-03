@@ -29,7 +29,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     user = await getSessionUser();
   } catch (authErr: unknown) {
     if (authErr instanceof ApiError && authErr.status === 401) throw authErr;
-    console.error('[Driver Data Fetch Error] /api/bookings auth lookup:', authErr);
+    console.error('[Bookings API] auth lookup:', authErr);
     return NextResponse.json({
       data: [],
       pagination: {
@@ -45,7 +45,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   try {
     await dispatchSweep({ throttled: true });
   } catch (err: unknown) {
-    console.error('[Driver Data Fetch Error] lazy dispatch sweep in bookings read:', err);
+    console.error('[Bookings API] lazy dispatch sweep:', err);
     logger.warn({
       msg: 'Lazy dispatch sweep failed in bookings read',
       error: err instanceof Error ? err.message : String(err),
@@ -57,7 +57,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     const result = await listBookings(user, { ...query, driverWorkflow: isDriverWorkflow });
     return NextResponse.json(result);
   } catch (err: unknown) {
-    console.error('[Driver Data Fetch Error] /api/bookings listBookings:', err);
+    console.error('[Bookings API] listBookings:', err);
     return NextResponse.json({
       data: [],
       pagination: {

@@ -21,6 +21,7 @@ interface ExportReportModalProps {
 }
 
 export function ExportReportModal({ isOpen, onClose, locations = [] }: ExportReportModalProps) {
+  type PeriodPreset = 'THIS_MONTH' | 'LAST_MONTH' | 'LAST_30_DAYS' | 'CUSTOM';
   const { locale, t } = useTranslation();
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -31,7 +32,7 @@ export function ExportReportModal({ isOpen, onClose, locations = [] }: ExportRep
   const firstDayThisMonth = toYMD(new Date(currentYear, currentMonth, 1));
   const lastDayThisMonth = toYMD(new Date(currentYear, currentMonth + 1, 0));
 
-  const [periodPreset, setPeriodPreset] = useState<'THIS_MONTH' | 'LAST_MONTH' | 'LAST_30_DAYS' | 'CUSTOM'>('THIS_MONTH');
+  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('THIS_MONTH');
   const [startDate, setStartDate] = useState(firstDayThisMonth);
   const [endDate, setEndDate] = useState(lastDayThisMonth);
   const [status, setStatus] = useState('ALL');
@@ -40,7 +41,7 @@ export function ExportReportModal({ isOpen, onClose, locations = [] }: ExportRep
   const [isDownloading, setIsDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSelectPreset = (preset: 'THIS_MONTH' | 'LAST_MONTH' | 'LAST_30_DAYS' | 'CUSTOM') => {
+  const handleSelectPreset = (preset: PeriodPreset) => {
     setPeriodPreset(preset);
     if (preset === 'THIS_MONTH') {
       setStartDate(firstDayThisMonth);
@@ -133,18 +134,20 @@ export function ExportReportModal({ isOpen, onClose, locations = [] }: ExportRep
             {t.admin.exportModal.quickPeriodLabel}
           </label>
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-            {[
-              { id: 'THIS_MONTH', label: t.admin.exportModal.presetThisMonth },
-              { id: 'LAST_MONTH', label: t.admin.exportModal.presetLastMonth },
-              { id: 'LAST_30_DAYS', label: t.admin.exportModal.presetLast30Days },
-              { id: 'CUSTOM', label: t.admin.exportModal.presetCustom },
-            ].map((p) => {
+            {(
+              [
+                { id: 'THIS_MONTH', label: t.admin.exportModal.presetThisMonth },
+                { id: 'LAST_MONTH', label: t.admin.exportModal.presetLastMonth },
+                { id: 'LAST_30_DAYS', label: t.admin.exportModal.presetLast30Days },
+                { id: 'CUSTOM', label: t.admin.exportModal.presetCustom },
+              ] satisfies Array<{ id: PeriodPreset; label: string }>
+            ).map((p) => {
               const active = periodPreset === p.id;
               return (
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => handleSelectPreset(p.id as any)}
+                  onClick={() => handleSelectPreset(p.id)}
                   aria-pressed={active}
                   className={`cursor-pointer rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
                     active

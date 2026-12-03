@@ -191,7 +191,6 @@ export async function ingestLocations(
   }
 
   if (accepted.length > 0) {
-    // Sort accepted points ascending by recordedAt
     accepted.sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime());
 
     // Validate the live session under locks before writing either history or snapshot.
@@ -211,23 +210,21 @@ export async function ingestLocations(
       if ((!currentTrip && !currentSession) || currentTrip?.id !== activeTrip?.id || currentVehicleId !== targetVehicleId || (!currentTrip && currentSession?.id !== activeSession?.id)) {
         throw new ApiError(409, 'TRACKING_SESSION_CHANGED', 'Tracking session changed during upload. Refresh the driver dashboard.');
       }
-      if (accepted.length > 0) {
-        const batchReceivedAt = new Date();
-        await tx.driverLocation.createMany({
-          data: accepted.map((p) => ({
-            driverId,
-            vehicleId: targetVehicleId,
-            tripId: activeTrip?.id ?? null,
-            lat: p.lat,
-            lng: p.lng,
-            accuracyM: p.accuracyM,
-            speedMps: p.speedMps ?? null,
-            headingDeg: p.headingDeg ?? null,
-            recordedAt: p.recordedAt,
-            receivedAt: batchReceivedAt,
-          })),
-        });
-      }
+      const batchReceivedAt = new Date();
+      await tx.driverLocation.createMany({
+        data: accepted.map((p) => ({
+          driverId,
+          vehicleId: targetVehicleId,
+          tripId: activeTrip?.id ?? null,
+          lat: p.lat,
+          lng: p.lng,
+          accuracyM: p.accuracyM,
+          speedMps: p.speedMps ?? null,
+          headingDeg: p.headingDeg ?? null,
+          recordedAt: p.recordedAt,
+          receivedAt: batchReceivedAt,
+        })),
+      });
       const prevLocation = await tx.vehicleLocation.findUnique({
         where: { vehicleId: targetVehicleId },
       });

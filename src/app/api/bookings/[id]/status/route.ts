@@ -23,14 +23,7 @@ export const PATCH = withErrorHandling(
     const validated = updateBookingStatusSchema.parse(body);
 
     const ctx = getClientContext(req, user.id);
-    const targetStatus =
-      validated.status === 'IN_PROGRESS'
-        ? BookingStatus.IN_PROGRESS
-        : validated.status === 'PENDING_COMPLETION'
-        ? BookingStatus.PENDING_COMPLETION
-        : BookingStatus.COMPLETED;
-
-    const updated = await transitionBooking(id, targetStatus, user, ctx);
+    const updated = await transitionBooking(id, validated.status as BookingStatus, user, ctx);
 
     return NextResponse.json({ data: updated });
   }

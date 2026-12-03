@@ -32,7 +32,7 @@ describe('GET /api/admin/reports/excel', () => {
     mocks.auth.mockResolvedValue(null);
 
     const req = new NextRequest('http://localhost:3000/api/admin/reports/excel');
-    const res = await GET(req, undefined as any);
+    const res = await GET(req, { params: Promise.resolve({}) });
 
     expect(res.status).toBe(401);
   });
@@ -48,7 +48,7 @@ describe('GET /api/admin/reports/excel', () => {
     });
 
     const req = new NextRequest('http://localhost:3000/api/admin/reports/excel');
-    const res = await GET(req, undefined as any);
+    const res = await GET(req, { params: Promise.resolve({}) });
 
     expect(res.status).toBe(403);
   });
@@ -144,7 +144,7 @@ describe('GET /api/admin/reports/excel', () => {
     const req = new NextRequest(
       'http://localhost:3000/api/admin/reports/excel?startDate=2026-03-01&endDate=2026-03-31&status=ALL&serviceType=ALL'
     );
-    const res = await GET(req, undefined as any);
+    const res = await GET(req, { params: Promise.resolve({}) });
 
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toContain('spreadsheetml.sheet');
@@ -224,7 +224,7 @@ describe('GET /api/admin/reports/excel', () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       arrayBuffer: () => Promise.resolve(mockPngBuffer.buffer),
-    } as any);
+    } as unknown as Response);
 
     try {
       mocks.bookingFindMany.mockResolvedValue([
@@ -261,7 +261,7 @@ describe('GET /api/admin/reports/excel', () => {
       );
 
       const req = new NextRequest('http://localhost:3000/api/admin/reports/excel');
-      const res = await GET(req, undefined as any);
+      const res = await GET(req, { params: Promise.resolve({}) });
 
       expect(res.status).toBe(200);
 

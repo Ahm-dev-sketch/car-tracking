@@ -86,14 +86,14 @@ export function ChatDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 p-0 backdrop-blur-xs animate-in fade-in duration-200 sm:items-center sm:p-5"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 p-0 sm:items-center sm:p-5"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={format(t.comms.chatDialogAria, { name: partnerName })}
     >
       <div
-        className="flex h-[86dvh] max-h-[640px] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white animate-in zoom-in-95 duration-200 sm:h-[620px] sm:rounded-2xl"
+        className="flex h-[86dvh] max-h-[640px] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white sm:h-[620px] sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

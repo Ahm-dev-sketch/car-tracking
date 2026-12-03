@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Spinner } from '@/components/ui/Spinner';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -61,7 +61,7 @@ export function InterventionQueue({ onAssigned }: { onAssigned?: () => void }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const fetchInterventions = async (isInitial = false) => {
+  const fetchInterventions = useCallback(async (isInitial = false) => {
     if (isInitial) setLoadingBookings(true);
     try {
       const res = await fetch('/api/bookings?status=ADMIN_INTERVENTION&limit=20');
@@ -69,9 +69,9 @@ export function InterventionQueue({ onAssigned }: { onAssigned?: () => void }) {
         const json = await res.json();
         const list: InterventionBooking[] = json.data || [];
         setBookings(list);
-        if (list.length > 0 && !selectedBookingId) {
-          setSelectedBookingId(list[0].id);
-        } else if (list.length === 0) {
+        if (list.length > 0) {
+          setSelectedBookingId((prev) => prev ?? list[0].id);
+        } else {
           setSelectedBookingId(null);
           setCandidates([]);
         }
@@ -81,22 +81,26 @@ export function InterventionQueue({ onAssigned }: { onAssigned?: () => void }) {
     } finally {
       if (isInitial) setLoadingBookings(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchInterventions(true);
+    const initTimer = setTimeout(() => {
+      void fetchInterventions(true);
+    }, 0);
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        fetchInterventions(false);
+        void fetchInterventions(false);
       }
     }, 20000);
-    return () => clearInterval(interval);
-  }, []);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
+  }, [fetchInterventions]);
 
   // Fetch candidates when a booking is selected
   useEffect(() => {
     if (!selectedBookingId) {
-      setCandidates([]);
       return;
     }
 
@@ -151,9 +155,10 @@ export function InterventionQueue({ onAssigned }: { onAssigned?: () => void }) {
   };
 
   const selectedBooking = bookings.find((b) => b.id === selectedBookingId);
+  const visibleCandidates = selectedBookingId ? candidates : [];
 
   // Map candidate locations into VehicleMarkerData for FleetMap
-  const candidateMarkers: VehicleMarkerData[] = candidates
+  const candidateMarkers: VehicleMarkerData[] = visibleCandidates
     .filter((c) => c.lat !== null && c.lat !== undefined && c.lng !== null && c.lng !== undefined)
     .map((c) => ({
       vehicleId: c.vehicleId || c.driverId,
@@ -204,7 +209,7 @@ export function InterventionQueue({ onAssigned }: { onAssigned?: () => void }) {
         <div className="flex items-center gap-2.5">
           <span className="relative inline-flex size-2 shrink-0 rounded-full bg-warning-600 status-ping" aria-hidden="true" />
           <h2 className="text-sm font-semibold tracking-tight text-slate-900">
-            {t.admin.interventionQueue.queueHeader} <span className="font-mono tabular-nums text-slate-400">({bookings.length})</span>
+            {t.admin.interventionQueue.queueHeader} <span className="font-mono tabular-nums text-slate-500">({bookings.length})</span>
           </h2>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-warning-200 bg-warning-50 px-2.5 py-0.5 text-[11px] font-medium text-warning-700">
@@ -379,7 +384,7 @@ export function InterventionQueue({ onAssigned }: { onAssigned?: () => void }) {
                             href={waUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 sm:min-h-9"
                           >
                             <Icon name="message" className="size-3.5 shrink-0" />
                             <span>{t.admin.interventionQueue.whatsappBtn}</span>

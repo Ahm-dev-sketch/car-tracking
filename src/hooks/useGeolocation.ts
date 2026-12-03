@@ -5,10 +5,9 @@ import {
   createLocationBuffer,
   getGeolocation,
   normalizeGeolocationError,
-  requestCurrentPosition,
   requestPositionWithFallback,
 } from '@/lib/geolocation';
-import { GpsJitterFilter, calculateConfidenceScore, haversineMeters } from '@/lib/gps-filter';
+import { GpsJitterFilter, haversineMeters } from '@/lib/gps-filter';
 
 export interface GeoPoint {
   lat: number;
@@ -157,7 +156,7 @@ export function useGeolocation({
       }
       throw err;
     }
-  }, []);
+  }, [maybeQueuePoint]);
 
   const flushBuffer = useCallback(() => bufferRef.current?.flush() ?? Promise.resolve(), []);
 
@@ -412,12 +411,21 @@ export function useGeolocation({
   useEffect(() => {
     if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
 
-    let wakeLockSentinel: any = null;
+    interface WakeLockSentinelLike {
+      release: () => Promise<void>;
+      addEventListener?: (type: 'release', listener: () => void) => void;
+    }
+    type NavigatorWithWakeLock = Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
+    };
+
+    let wakeLockSentinel: WakeLockSentinelLike | null = null;
+    const navWithWakeLock = navigator as NavigatorWithWakeLock;
 
     const requestWakeLock = async () => {
-      if ('wakeLock' in navigator && isTracking && wakeLockEnabled && document.visibilityState === 'visible') {
+      if (navWithWakeLock.wakeLock && isTracking && wakeLockEnabled && document.visibilityState === 'visible') {
         try {
-          wakeLockSentinel = await (navigator as any).wakeLock.request('screen');
+          wakeLockSentinel = await navWithWakeLock.wakeLock.request('screen');
           wakeLockSentinel?.addEventListener?.('release', () => {
             wakeLockSentinel = null;
           });

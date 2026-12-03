@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Spinner } from '@/components/ui/Spinner';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { IosInstallHint } from '@/components/providers/InstallPrompt';
 import { Icon as OverviewIcon } from '@/components/ui/Icon';
 import { GreetingClock } from '@/components/ui/GreetingClock';
@@ -55,11 +56,13 @@ export default function UserOverviewPage() {
   const [availableCount, setAvailableCount] = useState<number>(0);
   const { locale, t, format } = useTranslation();
   const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
   useEffect(() => {
     if (status !== 'authenticated') return;
     async function loadData() {
       setIsLoading(true);
+      setFetchError(null);
       try {
         const [bookingsRes, vehiclesRes] = await Promise.all([
           fetch('/api/bookings?limit=5'),
@@ -69,6 +72,8 @@ export default function UserOverviewPage() {
         if (bookingsRes.ok) {
           const bJson = await bookingsRes.json();
           setBookings(bJson.data || []);
+        } else {
+          setFetchError(t.userPages.bookings.failedLoad);
         }
 
         if (vehiclesRes.ok) {
@@ -76,13 +81,13 @@ export default function UserOverviewPage() {
           setAvailableCount(vJson.pagination?.total ?? 0);
         }
       } catch {
-        // ignore
+        setFetchError(t.common.networkError);
       } finally {
         setIsLoading(false);
       }
     }
     loadData();
-  }, [status]);
+  }, [status, t.common.networkError, t.userPages.bookings.failedLoad]);
 
   const activeBooking = bookings.find((b) =>
     [
@@ -124,13 +129,15 @@ export default function UserOverviewPage() {
         </div>
       </header>
 
+      {fetchError && <ErrorBanner message={fetchError} onDismiss={() => setFetchError(null)} />}
+
       <div className="grid min-w-0 grid-cols-1 items-stretch gap-3.5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-4">
         {/* Active booking */}
         <section aria-labelledby="active-booking-heading" aria-busy={isLoading} className="min-w-0">
           <div className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
                   {t.userPages.home.inFocusEyebrow}
                 </p>
                 <h2
@@ -173,7 +180,7 @@ export default function UserOverviewPage() {
                       aria-hidden="true"
                       className="absolute -left-7 top-1.5 size-2.5 rounded-full bg-slate-300 dark:bg-slate-500 ring-2 ring-white dark:ring-[#1e293b]"
                     />
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
                       {t.userPages.home.pickupLabel}
                     </p>
                     <p className="mt-1 wrap-anywhere text-sm font-medium leading-snug text-slate-600">
@@ -185,7 +192,7 @@ export default function UserOverviewPage() {
                       aria-hidden="true"
                       className="absolute -left-7 top-1.5 size-2.5 rounded-full bg-brand-600 ring-2 ring-white dark:ring-[#1e293b]"
                     />
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
                       {t.userPages.home.destinationLabel}
                     </p>
                     <p className="mt-1 wrap-anywhere text-lg font-semibold leading-snug tracking-tight text-slate-900 sm:text-xl">
@@ -222,7 +229,7 @@ export default function UserOverviewPage() {
                   <OverviewIcon name="calendar" className="size-4 shrink-0 text-slate-400" />
                   <span>
                     {t.userPages.home.departurePrefix}
-                    <time dateTime={activeBooking.departureAt} className="tabular-nums">
+                    <time dateTime={activeBooking.departureAt} className="font-mono tabular-nums">
                       {formatBookingDateTime(activeBooking.departureAt, locale)}
                     </time>
                   </span>
@@ -272,7 +279,7 @@ export default function UserOverviewPage() {
               <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
                 <h2
                   id="next-departure-heading"
-                  className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400"
+                  className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500"
                 >
                   {t.userPages.home.nextDepartureTitle}
                 </h2>
@@ -326,7 +333,7 @@ export default function UserOverviewPage() {
               <div className="flex items-center justify-between">
                 <h2
                   id="fleet-heading"
-                  className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400"
+                  className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500"
                 >
                   {t.userPages.home.availableFleetTitle}
                 </h2>
@@ -346,7 +353,7 @@ export default function UserOverviewPage() {
               <div className="flex items-center justify-between">
                 <h2
                   id="recent-count-heading"
-                  className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400"
+                  className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500"
                 >
                   {t.userPages.home.recentBookingsHeading}
                 </h2>

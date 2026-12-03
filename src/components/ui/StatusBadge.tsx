@@ -20,6 +20,7 @@ type StatusType =
   | 'APPROVED'
   | 'REJECTED'
   | 'CANCELLED'
+  | 'PENDING_COMPLETION'
   // Vehicle
   | 'AVAILABLE'
   | 'RESERVED'
@@ -29,12 +30,13 @@ type StatusType =
   // Driver
   | 'OFFLINE'
   | 'ONLINE'
-  | 'AVAILABLE'
   | 'BUSY'
   | 'ON_TRIP'
-  // Trip
+  // Trip & Relocation
   | 'ACTIVE'
   | 'ABORTED'
+  | 'SCHEDULED'
+  | 'IN_TRANSIT'
   | string;
 
 const success =

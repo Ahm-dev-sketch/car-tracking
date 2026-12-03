@@ -24,15 +24,14 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    errorParam === 'MissingCSRF' || errorParam === 'CSRFError' ? t.auth.csrfError : null
+  );
   const [showPassword, setShowPassword] = useState(false);
 
   // Clean up any stale ?error=... query param from browser bar on load
   React.useEffect(() => {
     if (errorParam) {
-      if (errorParam === 'MissingCSRF' || errorParam === 'CSRFError') {
-        setError(t.auth.csrfError);
-      }
       try {
         const cleanUrl = callbackUrl ? `/login?callbackUrl=${encodeURIComponent(callbackUrl)}` : '/login';
         window.history.replaceState({}, '', cleanUrl);
@@ -40,7 +39,7 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
         // ignore
       }
     }
-  }, [errorParam, callbackUrl, t.auth.csrfError]);
+  }, [errorParam, callbackUrl]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,7 +143,7 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
           />
           <span className="flex min-w-0 flex-col">
             <span className="text-base font-bold tracking-tight text-slate-900">KCIC Fleet</span>
-            <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">
+            <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-500">
               {t.auth.brandTagline}
             </span>
           </span>
@@ -239,8 +238,8 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
       {showDemoAccounts && (
         <div className="mt-8 border-t border-slate-100 pt-5">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{t.auth.demoHeader}</span>
-            <span className="font-mono text-[11px] tabular-nums text-slate-400">{t.auth.demoPasswordHint}</span>
+            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">{t.auth.demoHeader}</span>
+            <span className="font-mono text-[11px] tabular-nums text-slate-500">{t.auth.demoPasswordHint}</span>
           </div>
           <div className="grid grid-cols-3 gap-2">
             <button
@@ -327,7 +326,7 @@ export default function LoginClient({ showDemoAccounts }: LoginClientProps) {
             aria-hidden="true"
             className="size-2 rounded-full bg-[#C8102E] animate-pulse motion-reduce:animate-none"
           />
-          <span className="text-xs font-medium tracking-wide text-[#64748B]">{t.auth.asideStatus}</span>
+          <span className="text-xs font-medium tracking-wide text-[#94A3B8]">{t.auth.asideStatus}</span>
         </div>
 
         {/* center typographic focus */}
@@ -343,7 +342,7 @@ export default function LoginClient({ showDemoAccounts }: LoginClientProps) {
         </div>
 
         {/* bottom hairline telemetry strip */}
-        <div className="relative flex shrink-0 items-center justify-between gap-6 border-t border-white/10 pt-5 text-xs text-[#64748B]">
+        <div className="relative flex shrink-0 items-center justify-between gap-6 border-t border-white/10 pt-5 text-xs text-[#94A3B8]">
           <span className="min-w-0 leading-relaxed">{t.auth.corridorTag}</span>
           <span className="shrink-0 uppercase tracking-[0.14em] tabular-nums text-[#94A3B8]">{t.auth.fleetOpsTag}</span>
         </div>

@@ -40,7 +40,7 @@ describe('Client Geocode Cache (IndexedDB / LocalStorage / Memory)', () => {
         data: { address: 'Jl. Stasiun Padalarang No. 1, Bandung Barat' },
       }),
     };
-    (fetch as any).mockResolvedValueOnce(mockResponse);
+    vi.mocked(fetch).mockResolvedValueOnce(mockResponse as unknown as Response);
 
     const addr1 = await reverseGeocodeWithCache(-6.8361, 107.4721);
     expect(addr1).toBe('Jl. Stasiun Padalarang No. 1, Bandung Barat');
@@ -53,7 +53,7 @@ describe('Client Geocode Cache (IndexedDB / LocalStorage / Memory)', () => {
   });
 
   it('falls back to provided hub name on API failure', async () => {
-    (fetch as any).mockRejectedValueOnce(new Error('Network offline'));
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('Network offline'));
 
     const addr = await reverseGeocodeWithCache(-6.9880, 107.7120, 'Tegalluar Depo');
     expect(addr).toBe('Tegalluar Depo');

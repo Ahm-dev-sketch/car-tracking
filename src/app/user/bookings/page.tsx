@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
@@ -91,10 +91,13 @@ function UserBookingsContent() {
   // so the screen fills immediately; the background fetch below then revalidates.
   useEffect(() => {
     if (status !== 'authenticated') return;
-    const cachedLocations = getSnapshot<LocationOption[]>('locations_list');
-    if (cachedLocations && cachedLocations.length > 0) setLocations(cachedLocations);
-    const cachedBookings = getSnapshot<Booking[]>('user_bookings');
-    if (cachedBookings && cachedBookings.length > 0) setBookings(cachedBookings);
+    const timer = setTimeout(() => {
+      const cachedLocations = getSnapshot<LocationOption[]>('locations_list');
+      if (cachedLocations && cachedLocations.length > 0) setLocations(cachedLocations);
+      const cachedBookings = getSnapshot<Booking[]>('user_bookings');
+      if (cachedBookings && cachedBookings.length > 0) setBookings(cachedBookings);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [status]);
   const [totalRecords, setTotalRecords] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -130,13 +133,13 @@ function UserBookingsContent() {
   useEffect(() => {
     if (status !== 'authenticated') return;
     async function loadLocations() {
-      const useSnapshot = () => {
+      const applySnapshot = () => {
         const cached = getSnapshot<LocationOption[]>('locations_list');
         if (cached && cached.length > 0) setLocations(cached);
       };
 
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        useSnapshot();
+        applySnapshot();
         return;
       }
 
@@ -148,31 +151,33 @@ function UserBookingsContent() {
           setLocations(list);
           saveSnapshot('locations_list', list);
         } else {
-          useSnapshot();
+          applySnapshot();
         }
       } catch {
-        useSnapshot();
+        applySnapshot();
       }
     }
     loadLocations();
   }, [status]);
 
-  const syncUrlParams = (newParams: Record<string, string>) => {
+  const syncUrlParams = useCallback((newParams: Record<string, string>) => {
     const params = new URLSearchParams(searchParams.toString());
     Object.entries(newParams).forEach(([k, v]) => {
       if (v) params.set(k, v);
       else params.delete(k);
     });
-    router.replace(`/user/bookings?${params.toString()}`);
-  };
+    if (params.toString() !== searchParams.toString()) {
+      router.replace(`/user/bookings?${params.toString()}`);
+    }
+  }, [router, searchParams]);
 
-  const mergePendingOffline = (list: Booking[]): Booking[] => {
+  const mergePendingOffline = useCallback((list: Booking[]): Booking[] => {
     let pending: Booking[] = [];
     try {
       pending = getOfflineQueue()
         .filter((item) => item.type === 'USER_CREATE_BOOKING')
         .map((item) => {
-          const p = (item.payload ?? {}) as any;
+          const p = (item.payload ?? {}) as Partial<Booking>;
           const createdAt = item.createdAt
             ? new Date(item.createdAt).toISOString()
             : new Date().toISOString();
@@ -195,9 +200,10 @@ function UserBookingsContent() {
       pending = [];
     }
     return [...pending, ...list];
-  };
+  }, []);
 
-  const fetchBookings = async (targetPage = 1) => {
+  const currentUserId = session?.user?.id;
+  const fetchBookings = useCallback(async (targetPage = 1) => {
     setIsLoading(true);
     setApiError(null);
 
@@ -228,7 +234,7 @@ function UserBookingsContent() {
       if (res.ok) {
         const json = await res.json();
         const rawList: Booking[] = json.data || [];
-        const localSeenSet = new Set(session?.user?.id ? getSeenRejectedIds(session.user.id) : []);
+        const localSeenSet = new Set(currentUserId ? getSeenRejectedIds(currentUserId) : []);
         const list = rawList.map((b) =>
           b.status === 'REJECTED' && !b.rejectionSeenAt && localSeenSet.has(b.id)
             ? { ...b, rejectionSeenAt: new Date().toISOString() }
@@ -248,7 +254,7 @@ function UserBookingsContent() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [statusFilter, locationFilter, currentUserId, mergePendingOffline, t.userPages.bookings.failedLoad]);
 
   const acknowledgeRejectedBooking = async (booking: Booking) => {
     if (booking.status !== 'REJECTED' || booking.rejectionSeenAt) return;
@@ -298,12 +304,15 @@ function UserBookingsContent() {
   };
 
   useEffect(() => {
-    fetchBookings(1);
-    syncUrlParams({
-      status: statusFilter,
-      locationId: locationFilter,
-    });
-  }, [statusFilter, locationFilter]);
+    const timer = setTimeout(() => {
+      void fetchBookings(1);
+      syncUrlParams({
+        status: statusFilter,
+        locationId: locationFilter,
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchBookings, syncUrlParams, statusFilter, locationFilter]);
 
   // Re-sync when offline actions are flushed or the device comes back online
   useEffect(() => {
@@ -396,7 +405,7 @@ function UserBookingsContent() {
         body: formData,
       });
 
-      let json: any = null;
+      let json: { success?: boolean; message?: string; error?: { message?: string }; data?: Partial<Booking> & { id?: string } } | null = null;
       try {
         json = await res.json();
       } catch {
@@ -424,11 +433,12 @@ function UserBookingsContent() {
       }
 
       const updated = json?.data;
-      if (updated) {
+      if (updated?.id) {
+        const updatedId = updated.id;
         setBookings((prev) =>
-          prev.map((b) => (b.id === updated.id ? { ...b, ...updated } : b))
+          prev.map((b) => (b.id === updatedId ? { ...b, ...updated } : b))
         );
-        if (selectedBooking && selectedBooking.id === updated.id) {
+        if (selectedBooking && selectedBooking.id === updatedId) {
           setSelectedBooking((prev) => (prev ? { ...prev, ...updated } : null));
         }
       } else {
@@ -437,9 +447,9 @@ function UserBookingsContent() {
       window.dispatchEvent(new Event('bookings:changed'));
       setUploadBooking(null);
       setUploadFile(null);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[Upload Nota Dinas UI Error]:', err);
-      setUploadError(err?.message || t.userPages.bookings.uploadNetworkError);
+      setUploadError(err instanceof Error ? err.message : t.userPages.bookings.uploadNetworkError);
     } finally {
       setIsUploading(false);
     }
@@ -451,7 +461,7 @@ function UserBookingsContent() {
       accessorKey: 'bookingNumber',
       cell: (b) => (
         <div>
-          <span className="text-sm font-semibold tabular-nums text-slate-900">{b.bookingNumber}</span>
+          <span className="font-mono text-sm font-semibold tabular-nums text-slate-900">{b.bookingNumber}</span>
           <div className="mt-1 flex flex-wrap items-center gap-1">
             <span
               className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${

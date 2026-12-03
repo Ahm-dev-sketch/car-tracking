@@ -170,7 +170,8 @@ export async function getDriverById(id: string) {
   }
 
   const activeAssignment = driver.assignments?.[0];
-  const { assignments: _omitted, ...cleanDriver } = driver;
+  const cleanDriver = { ...driver, assignments: undefined };
+  delete cleanDriver.assignments;
 
   return {
     ...cleanDriver,
@@ -475,7 +476,8 @@ export async function listDrivers(filters: DriverQueryFilters) {
 
   const data = drivers.map((d) => {
     const active = d.assignments?.[0];
-    const { assignments: _omitted, ...cleanDriver } = d;
+    const cleanDriver = { ...d, assignments: undefined };
+    delete cleanDriver.assignments;
     return {
       ...cleanDriver,
       activeAssignmentId: active ? active.id.toString() : null,

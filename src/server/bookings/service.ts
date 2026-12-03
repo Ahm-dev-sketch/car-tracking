@@ -599,50 +599,19 @@ export async function transitionBooking(
       });
     }
 
-    if (to === BookingStatus.SEARCHING_DRIVER) {
-      return tx.booking.update({
-        where: { id: bookingId },
-        data: { status: BookingStatus.SEARCHING_DRIVER },
-        include: bookingMutationInclude,
-      });
-    }
+    const simpleTransitions = new Set<BookingStatus>([
+      BookingStatus.SEARCHING_DRIVER,
+      BookingStatus.DRIVER_NOTIFIED,
+      BookingStatus.DRIVER_EN_ROUTE,
+      BookingStatus.ARRIVED,
+      BookingStatus.NO_DRIVER_AVAILABLE,
+      BookingStatus.ADMIN_INTERVENTION,
+    ]);
 
-    if (to === BookingStatus.DRIVER_NOTIFIED) {
+    if (simpleTransitions.has(to)) {
       return tx.booking.update({
         where: { id: bookingId },
-        data: { status: BookingStatus.DRIVER_NOTIFIED },
-        include: bookingMutationInclude,
-      });
-    }
-
-    if (to === BookingStatus.DRIVER_EN_ROUTE) {
-      return tx.booking.update({
-        where: { id: bookingId },
-        data: { status: BookingStatus.DRIVER_EN_ROUTE },
-        include: bookingMutationInclude,
-      });
-    }
-
-    if (to === BookingStatus.ARRIVED) {
-      return tx.booking.update({
-        where: { id: bookingId },
-        data: { status: BookingStatus.ARRIVED },
-        include: bookingMutationInclude,
-      });
-    }
-
-    if (to === BookingStatus.NO_DRIVER_AVAILABLE) {
-      return tx.booking.update({
-        where: { id: bookingId },
-        data: { status: BookingStatus.NO_DRIVER_AVAILABLE },
-        include: bookingMutationInclude,
-      });
-    }
-
-    if (to === BookingStatus.ADMIN_INTERVENTION) {
-      return tx.booking.update({
-        where: { id: bookingId },
-        data: { status: BookingStatus.ADMIN_INTERVENTION },
+        data: { status: to },
         include: bookingMutationInclude,
       });
     }
@@ -655,10 +624,6 @@ export async function transitionBooking(
       const { driver, vehicleId: targetVehicleId } = await lockAssignmentDriver(
         tx, payload.driverId, payload.vehicleId ?? booking.vehicleId ?? booking.vehiclePreferenceId
       );
-
-      if (!driver) {
-        throw new ApiError(404, 'DRIVER_NOT_FOUND', 'Driver not found');
-      }
 
       if (!driver.user.isActive || driver.status !== DriverStatus.AVAILABLE) {
         throw new ApiError(
@@ -700,44 +665,41 @@ export async function transitionBooking(
         throw new ApiError(409, 'NO_VEHICLE_ASSIGNED', 'No vehicle assigned to driver or booking');
       }
 
-      // Check vehicle availability and active assignment conflict
-      if (targetVehicleId) {
-        await assertVehicleAvailableForWindow(
-          tx,
-          targetVehicleId,
-          booking.departureAt,
-          booking.expectedReturnAt,
-          booking.id,
-          false
-        );
+      await assertVehicleAvailableForWindow(
+        tx,
+        targetVehicleId,
+        booking.departureAt,
+        booking.expectedReturnAt,
+        booking.id,
+        false
+      );
 
-        const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: targetVehicleId } });
-        if (vehicle.seatingCapacity < booking.passengerCount) {
-          throw new ApiError(409, 'INSUFFICIENT_CAPACITY', 'Vehicle has insufficient passenger capacity');
-        }
-        if (vehicle.currentDriverId && vehicle.currentDriverId !== driver.id) {
-          throw new ApiError(409, 'VEHICLE_ALREADY_ASSIGNED', 'Vehicle is assigned to another driver');
-        }
-        const openVehicleAssignment = await tx.vehicleAssignment.findFirst({
-          where: { vehicleId: targetVehicleId, unassignedAt: null },
-        });
-
-        if (
-          openVehicleAssignment &&
-          openVehicleAssignment.driverId !== payload.driverId
-        ) {
-          throw new ApiError(
-            409,
-            'VEHICLE_ALREADY_ASSIGNED',
-            'Vehicle already actively assigned to another driver'
-          );
-        }
-
-        await tx.vehicle.update({
-          where: { id: targetVehicleId },
-          data: { status: VehicleStatus.RESERVED },
-        });
+      const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: targetVehicleId } });
+      if (vehicle.seatingCapacity < booking.passengerCount) {
+        throw new ApiError(409, 'INSUFFICIENT_CAPACITY', 'Vehicle has insufficient passenger capacity');
       }
+      if (vehicle.currentDriverId && vehicle.currentDriverId !== driver.id) {
+        throw new ApiError(409, 'VEHICLE_ALREADY_ASSIGNED', 'Vehicle is assigned to another driver');
+      }
+      const openVehicleAssignment = await tx.vehicleAssignment.findFirst({
+        where: { vehicleId: targetVehicleId, unassignedAt: null },
+      });
+
+      if (
+        openVehicleAssignment &&
+        openVehicleAssignment.driverId !== payload.driverId
+      ) {
+        throw new ApiError(
+          409,
+          'VEHICLE_ALREADY_ASSIGNED',
+          'Vehicle already actively assigned to another driver'
+        );
+      }
+
+      await tx.vehicle.update({
+        where: { id: targetVehicleId },
+        data: { status: VehicleStatus.RESERVED },
+      });
 
       await tx.bookingOffer.updateMany({
         where: { bookingId, status: OfferStatus.SENT },
@@ -748,7 +710,7 @@ export async function transitionBooking(
         data: {
           status: BookingStatus.DRIVER_ASSIGNED,
           driverId: payload.driverId,
-          ...(targetVehicleId ? { vehicleId: targetVehicleId } : {}),
+          vehicleId: targetVehicleId,
         },
         include: bookingMutationInclude,
       });
@@ -938,6 +900,40 @@ export async function transitionBooking(
   return updated;
 }
 
+const DRIVER_PHONE_VISIBLE_STATUSES = new Set<BookingStatus>([
+  BookingStatus.APPROVED,
+  BookingStatus.DRIVER_ASSIGNED,
+  BookingStatus.DRIVER_EN_ROUTE,
+  BookingStatus.ARRIVED,
+  BookingStatus.IN_PROGRESS,
+]);
+
+function redactBookingDriverPhone<
+  T extends {
+    userId: string;
+    status: BookingStatus;
+    driver?: { user?: { phone: string | null } | null } | null;
+  }
+>(booking: T, actor: AuthenticatedUser): T {
+  const isOwnerActive = booking.userId === actor.id && DRIVER_PHONE_VISIBLE_STATUSES.has(booking.status);
+  const canSeeDriverPhone = actor.role === 'ADMIN' || isOwnerActive;
+
+  if (booking.driver?.user && !canSeeDriverPhone) {
+    return {
+      ...booking,
+      driver: {
+        ...booking.driver,
+        user: {
+          ...booking.driver.user,
+          phone: 'REDACTED',
+        },
+      },
+    };
+  }
+
+  return booking;
+}
+
 export async function listBookings(
   actor: AuthenticatedUser,
   filters: BookingQueryFilters
@@ -1012,32 +1008,7 @@ export async function listBookings(
     }),
   ]);
 
-  // Redact driver phone if not active booking or not admin
-  const data = rows.map((b) => {
-    const isOwnerActive =
-      b.userId === actor.id &&
-      (b.status === BookingStatus.APPROVED ||
-        b.status === BookingStatus.DRIVER_ASSIGNED ||
-        b.status === BookingStatus.DRIVER_EN_ROUTE ||
-        b.status === BookingStatus.ARRIVED ||
-        b.status === BookingStatus.IN_PROGRESS);
-    const canSeeDriverPhone = actor.role === 'ADMIN' || isOwnerActive;
-
-    if (b.driver?.user && !canSeeDriverPhone) {
-      return {
-        ...b,
-        driver: {
-          ...b.driver,
-          user: {
-            ...b.driver.user,
-            phone: 'REDACTED',
-          },
-        },
-      };
-    }
-
-    return b;
-  });
+  const data = rows.map((b) => redactBookingDriverPhone(b, actor));
 
   return {
     data,
@@ -1075,35 +1046,11 @@ export async function getBookingById(
 
   const isOwner = booking.userId === actor.id;
   const isAdmin = actor.role === 'ADMIN';
-  const isDriver = booking.driver?.userId === actor.id || booking.driver?.id === actor.id;
+  const isDriver = booking.driver?.userId === actor.id;
 
   if (!isOwner && !isAdmin && !isDriver) {
     throw new ApiError(403, 'FORBIDDEN', 'Access denied to this booking');
   }
 
-  // Driver info panel gating: phone exposed only to owner of active booking or admin
-  const isOwnerActive =
-    isOwner &&
-    (booking.status === BookingStatus.APPROVED ||
-      booking.status === BookingStatus.DRIVER_ASSIGNED ||
-      booking.status === BookingStatus.DRIVER_EN_ROUTE ||
-      booking.status === BookingStatus.ARRIVED ||
-      booking.status === BookingStatus.IN_PROGRESS);
-
-  const canSeeDriverPhone = isAdmin || isOwnerActive;
-
-  if (booking.driver?.user && !canSeeDriverPhone) {
-    return {
-      ...booking,
-      driver: {
-        ...booking.driver,
-        user: {
-          ...booking.driver.user,
-          phone: 'REDACTED',
-        },
-      },
-    };
-  }
-
-  return booking;
+  return redactBookingDriverPhone(booking, actor);
 }

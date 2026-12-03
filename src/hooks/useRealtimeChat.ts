@@ -18,6 +18,44 @@ export interface ChatMessage {
   delivered?: boolean;
 }
 
+interface RawChatMessage {
+  id?: string | number;
+  booking_id?: string | null;
+  bookingId?: string | null;
+  trip_id?: string | null;
+  tripId?: string | null;
+  sender_id?: string;
+  senderId?: string;
+  sender_name?: string | null;
+  senderName?: string | null;
+  sender_role?: string;
+  senderRole?: string;
+  receiver_id?: string | null;
+  receiverId?: string | null;
+  message?: string;
+  is_read?: boolean;
+  isRead?: boolean;
+  created_at?: string;
+  createdAt?: string;
+  delivered?: boolean;
+}
+
+function normalizeChatMessage(m: RawChatMessage): ChatMessage {
+  return {
+    id: String(m.id ?? `local-${Date.now()}-${Math.random()}`),
+    booking_id: m.booking_id ?? m.bookingId,
+    trip_id: m.trip_id ?? m.tripId,
+    sender_id: m.sender_id ?? m.senderId ?? '',
+    sender_name: m.sender_name ?? m.senderName,
+    sender_role: m.sender_role ?? m.senderRole,
+    receiver_id: m.receiver_id ?? m.receiverId,
+    message: m.message ?? '',
+    is_read: m.is_read ?? m.isRead ?? false,
+    created_at: m.created_at ?? m.createdAt ?? new Date().toISOString(),
+    delivered: m.delivered,
+  };
+}
+
 interface UseRealtimeChatProps {
   bookingId?: string | null;
   tripId?: string | null;
@@ -43,7 +81,9 @@ export function useRealtimeChat({
 
   const channelKey = bookingId ? `booking-${bookingId}` : tripId ? `trip-${tripId}` : null;
   const isOpenRef = useRef(isOpen);
-  isOpenRef.current = isOpen;
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
 
   const markAsRead = useCallback(async () => {
     if (!bookingId && !tripId) return;
@@ -60,10 +100,12 @@ export function useRealtimeChat({
 
   // Clear unread & mark messages as read when chat opens
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) return;
+    const timer = setTimeout(() => {
       setUnreadCount(0);
       void markAsRead();
-    }
+    }, 0);
+    return () => clearTimeout(timer);
   }, [isOpen, markAsRead]);
 
   // Load message history from API
@@ -71,7 +113,9 @@ export function useRealtimeChat({
     if (!channelKey) return;
 
     let isMounted = true;
-    setIsLoading(true);
+    const loadingTimer = setTimeout(() => {
+      if (isMounted) setIsLoading(true);
+    }, 0);
 
     const fetchHistory = async () => {
       try {
@@ -83,21 +127,8 @@ export function useRealtimeChat({
         if (res.ok) {
           const json = await res.json();
           if (isMounted) {
-            const rawList = json.data || [];
-            // Normalize field names
-            const normalized: ChatMessage[] = rawList.map((m: any) => ({
-              id: m.id || m.id?.toString(),
-              booking_id: m.booking_id ?? m.bookingId,
-              trip_id: m.trip_id ?? m.tripId,
-              sender_id: m.sender_id ?? m.senderId,
-              sender_name: m.sender_name ?? m.senderName,
-              sender_role: m.sender_role ?? m.senderRole,
-              receiver_id: m.receiver_id ?? m.receiverId,
-              message: m.message,
-              is_read: m.is_read ?? m.isRead ?? false,
-              created_at: m.created_at ?? m.createdAt ?? new Date().toISOString(),
-              delivered: m.delivered,
-            }));
+            const rawList: RawChatMessage[] = json.data || [];
+            const normalized: ChatMessage[] = rawList.map(normalizeChatMessage);
             setMessages(normalized);
 
             // Compute unread count from fetched history if chat is closed
@@ -120,27 +151,16 @@ export function useRealtimeChat({
       }
     };
 
-    fetchHistory();
+    void fetchHistory();
     return () => {
       isMounted = false;
+      clearTimeout(loadingTimer);
     };
-  }, [channelKey, bookingId, tripId]);
+  }, [channelKey, bookingId, tripId, currentUserId]);
 
   // Handle incoming message deduplication
-  const appendMessage = useCallback((msg: any) => {
-    const normalized: ChatMessage = {
-      id: msg.id || `local-${Date.now()}-${Math.random()}`,
-      booking_id: msg.booking_id ?? msg.bookingId,
-      trip_id: msg.trip_id ?? msg.tripId,
-      sender_id: msg.sender_id ?? msg.senderId,
-      sender_name: msg.sender_name ?? msg.senderName,
-      sender_role: msg.sender_role ?? msg.senderRole,
-      receiver_id: msg.receiver_id ?? msg.receiverId,
-      message: msg.message,
-      is_read: msg.is_read ?? msg.isRead ?? false,
-      created_at: msg.created_at ?? msg.createdAt ?? new Date().toISOString(),
-      delivered: msg.delivered,
-    };
+  const appendMessage = useCallback((msg: RawChatMessage) => {
+    const normalized = normalizeChatMessage(msg);
 
     setMessages((prev) => {
       if (prev.some((m) => m.id === normalized.id)) {
@@ -201,7 +221,7 @@ export function useRealtimeChat({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [channelKey, bookingId, tripId, appendMessage]);
+  }, [channelKey, bookingId, tripId, currentUserId, appendMessage]);
 
   // Send message
   const sendMessage = async (text: string, receiverId?: string | null) => {

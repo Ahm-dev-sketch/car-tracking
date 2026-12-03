@@ -1,6 +1,5 @@
 import { ApiError } from '@/lib/errors';
 import {
-  TRUSTED_GOOGLE_HOSTS,
   isShortLink,
   looksLikeGoogleMapsUrl,
   parseGoogleMapsUrl,
@@ -9,16 +8,6 @@ import type { ResolvedLocation } from '@/lib/google-maps-url';
 
 const SHORT_LINK_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 const NOMINATIM_USER_AGENT = 'KCIC-FleetTrack/1.0';
-
-function isTrustedGoogleHost(hostname: string): boolean {
-  if (TRUSTED_GOOGLE_HOSTS.has(hostname)) return true;
-  return (
-    hostname === 'google.com' ||
-    hostname.endsWith('.google.com') ||
-    hostname === 'goo.gl' ||
-    hostname.endsWith('.goo.gl')
-  );
-}
 
 function extractTextQuery(url: string): string | null {
   try {
@@ -104,16 +93,6 @@ export async function resolveMapsLink(
   fetchImpl: typeof fetch
 ): Promise<ResolvedLocation> {
   if (!looksLikeGoogleMapsUrl(url)) {
-    throw new ApiError(400, 'INVALID_URL', 'Only Google Maps URLs are supported');
-  }
-
-  let hostname: string;
-  try {
-    hostname = new URL(url).hostname.toLowerCase();
-  } catch {
-    throw new ApiError(400, 'INVALID_URL', 'Only Google Maps URLs are supported');
-  }
-  if (!isTrustedGoogleHost(hostname)) {
     throw new ApiError(400, 'INVALID_URL', 'Only Google Maps URLs are supported');
   }
 

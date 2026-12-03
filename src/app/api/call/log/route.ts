@@ -117,7 +117,7 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
   }
 
   // 3. Persist system notification into fleet_chat_messages
-  let savedMessage: any = null;
+  let savedMessage: Record<string, unknown> | null = null;
   const createdAt = new Date().toISOString();
 
   if (isSupabaseConfigured) {
@@ -147,7 +147,7 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
 
   if (!savedMessage) {
     try {
-      const rows = await prisma.$queryRawUnsafe<any[]>(
+      const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
         `INSERT INTO fleet_chat_messages (
             booking_id, trip_id, sender_id, sender_name, sender_role, receiver_id, message, is_read
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, false)

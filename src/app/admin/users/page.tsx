@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { DataTable, Column } from '@/components/ui/DataTable';
 import { Pagination } from '@/components/ui/Pagination';
 import { Modal } from '@/components/ui/Modal';
@@ -63,15 +63,21 @@ export default function AdminUsersPage() {
   const [togglingUser, setTogglingUser] = useState<UserItem | null>(null);
   const [isToggling, setIsToggling] = useState(false);
 
-  const fetchUsers = async (targetPage = 1) => {
+  const searchRef = useRef('');
+  useEffect(() => {
+    searchRef.current = search;
+  }, [search]);
+
+  const fetchUsers = useCallback(async (targetPage = 1, explicitSearch?: string) => {
     setIsLoading(true);
     setApiError(null);
     try {
+      const effectiveSearch = (explicitSearch ?? searchRef.current).trim();
       const params = new URLSearchParams({
         page: String(targetPage),
         limit: '10',
       });
-      if (search.trim()) params.set('search', search.trim());
+      if (effectiveSearch) params.set('search', effectiveSearch);
 
       const res = await fetch(`/api/admin/users?${params.toString()}`);
       if (res.ok) {
@@ -90,9 +96,9 @@ export default function AdminUsersPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [t.adminPages.users.failedLoad, t.adminPages.users.networkLoadError]);
 
-  const fetchRoles = async () => {
+  const fetchRoles = useCallback(async () => {
     try {
       const res = await fetch('/api/roles');
       if (res.ok) {
@@ -102,12 +108,15 @@ export default function AdminUsersPage() {
     } catch {
       // fallback
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchUsers(1);
-    fetchRoles();
-  }, []);
+    const timer = setTimeout(() => {
+      void fetchUsers(1);
+      void fetchRoles();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchUsers, fetchRoles]);
 
   const handleOpenCreate = () => {
     setFormName('');

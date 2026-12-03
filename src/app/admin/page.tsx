@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { Spinner } from '@/components/ui/Spinner';
@@ -52,14 +52,14 @@ interface ActiveTripPreview {
 }
 
 export default function AdminOverviewPage() {
-  const { locale, t, format } = useTranslation();
+  const { t, format } = useTranslation();
   const { data: session, status } = useSession();
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [activeTripsList, setActiveTripsList] = useState<ActiveTripPreview[]>([]);
   const [selectedLocationId, setSelectedLocationId] = useState<string>('');
   const [isLoading, setIsLoading] = useState(true);
 
-  const loadStats = async (isInitial = false) => {
+  const loadStats = useCallback(async (isInitial = false) => {
     if (isInitial) setIsLoading(true);
     try {
       const [statsRes, tripsRes] = await Promise.all([
@@ -86,11 +86,13 @@ export default function AdminOverviewPage() {
     } finally {
       if (isInitial) setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (status !== 'authenticated') return;
-    loadStats(true);
+    const initTimer = setTimeout(() => {
+      void loadStats(true);
+    }, 0);
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
         void loadStats(false);
@@ -98,9 +100,10 @@ export default function AdminOverviewPage() {
     }, 20000);
 
     return () => {
+      clearTimeout(initTimer);
       clearInterval(interval);
     };
-  }, [status]);
+  }, [status, loadStats]);
 
   const selectedLoc = stats?.byLocation.find((l) => l.locationId === selectedLocationId);
 
@@ -122,10 +125,6 @@ export default function AdminOverviewPage() {
   const activeTripsCount = selectedLoc
     ? selectedLoc.bookings
     : stats?.bookings.active;
-
-  const onlineDriversCount = selectedLoc
-    ? selectedLoc.drivers
-    : stats?.drivers.online;
 
   const maxCapacityCount = selectedLoc
     ? selectedLoc.maxCapacity ?? selectedLoc.vehicles
@@ -165,8 +164,8 @@ export default function AdminOverviewPage() {
               <Icon name="pin" className="size-3" />
             </span>
             <span className="text-xs font-medium text-slate-600">
-              {locale === 'id' ? 'Menampilkan data terfilter untuk Hub:' : 'Showing filtered data for Hub:'}{' '}
-              <strong className="font-semibold text-brand-700">{selectedLoc.name} ({selectedLoc.code})</strong>
+              {t.adminPages.dashboard.filteredHubPrefix}{' '}
+              <strong className="font-semibold text-brand-700 dark:text-rose-300">{selectedLoc.name} ({selectedLoc.code})</strong>
             </span>
           </div>
           <button
@@ -304,7 +303,7 @@ export default function AdminOverviewPage() {
                 <h2 id="active-trips-heading" className="section-title mt-2 flex items-center gap-2">
                   {t.adminPages.dashboard.activeTripsTitle}
                   <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-medium normal-case tracking-normal tabular-nums text-slate-500">
-                    {filteredTrips.length} {locale === 'id' ? 'ditampilkan' : 'shown'}
+                    {format(t.adminPages.dashboard.shownCount, { count: filteredTrips.length })}
                   </span>
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-slate-500">
@@ -369,7 +368,7 @@ export default function AdminOverviewPage() {
                 <p className="mt-2 text-sm leading-relaxed text-slate-500">{t.adminPages.dashboard.locationsDesc}</p>
               </div>
               <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-slate-500">
-                {stats?.byLocation.length || 0} {locale === 'id' ? 'hub operasional' : 'operational hubs'}
+                {format(t.adminPages.dashboard.operationalHubsCount, { count: stats?.byLocation.length || 0 })}
               </span>
             </div>
   

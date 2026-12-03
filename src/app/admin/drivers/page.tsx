@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { DataTable, Column } from '@/components/ui/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -121,24 +121,32 @@ function AdminDriversContent() {
     loadLocations();
   }, []);
 
-  const syncUrlParams = (newParams: Record<string, string>) => {
+  const searchRef = useRef(search);
+  useEffect(() => {
+    searchRef.current = search;
+  }, [search]);
+
+  const syncUrlParams = useCallback((newParams: Record<string, string>) => {
     const params = new URLSearchParams(searchParams.toString());
     Object.entries(newParams).forEach(([k, v]) => {
       if (v) params.set(k, v);
       else params.delete(k);
     });
-    router.replace(`/admin/drivers?${params.toString()}`);
-  };
+    if (params.toString() !== searchParams.toString()) {
+      router.replace(`/admin/drivers?${params.toString()}`);
+    }
+  }, [router, searchParams]);
 
-  const fetchDrivers = async (targetPage = 1, isSilent = false) => {
+  const fetchDrivers = useCallback(async (targetPage = 1, isSilent = false, explicitSearch?: string) => {
     if (!isSilent) setIsLoading(true);
     setApiError(null);
     try {
+      const effectiveSearch = (explicitSearch ?? searchRef.current).trim();
       const params = new URLSearchParams({
         page: String(targetPage),
         limit: '10',
       });
-      if (search.trim()) params.set('search', search.trim());
+      if (effectiveSearch) params.set('search', effectiveSearch);
       if (statusFilter) params.set('status', statusFilter);
       if (locationFilter) params.set('locationId', locationFilter);
 
@@ -161,16 +169,19 @@ function AdminDriversContent() {
     } finally {
       if (!isSilent) setIsLoading(false);
     }
-  };
+  }, [statusFilter, locationFilter, t.adminPages.drivers.failedLoad, t.adminPages.drivers.networkLoadError]);
 
   useEffect(() => {
-    fetchDrivers(1);
-    syncUrlParams({
-      search,
-      status: statusFilter,
-      locationId: locationFilter,
-    });
-  }, [statusFilter, locationFilter]);
+    const timer = setTimeout(() => {
+      void fetchDrivers(1);
+      syncUrlParams({
+        search: searchRef.current,
+        status: statusFilter,
+        locationId: locationFilter,
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchDrivers, syncUrlParams, statusFilter, locationFilter]);
 
   // Keep driver statuses, assigned vehicles, and availability live without manual page refresh
   useEffect(() => {
@@ -184,7 +195,7 @@ function AdminDriversContent() {
     return () => {
       clearInterval(interval);
     };
-  }, [page, isAddOpen, editingDriver, assigningDriver, unassigningDriver, deactivatingDriver, search, statusFilter, locationFilter]);
+  }, [fetchDrivers, page, isAddOpen, editingDriver, assigningDriver, unassigningDriver, deactivatingDriver]);
 
   const handleCreateDriver = async (e: React.FormEvent) => {
     e.preventDefault();

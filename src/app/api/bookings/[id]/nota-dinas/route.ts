@@ -31,13 +31,14 @@ async function handleNotaDinasPost(
     let user;
     try {
       user = await getSessionUser();
-    } catch (authErr: any) {
+    } catch (authErr: unknown) {
+      const authMessage = authErr instanceof Error ? authErr.message : 'Authentication required';
       console.error('[Upload Nota Dinas Error]: Authentication required', authErr);
       return NextResponse.json(
         {
           success: false,
           message: 'Sesi login telah berakhir. Silakan login kembali.',
-          error: { code: 'UNAUTHORIZED', message: authErr?.message || 'Authentication required' },
+          error: { code: 'UNAUTHORIZED', message: authMessage },
         },
         { status: 401 }
       );
@@ -286,15 +287,16 @@ async function handleNotaDinasPost(
       url: storedRef,
       data: updated,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Internal server error';
     console.error('[Upload Nota Dinas Error]:', error);
     return NextResponse.json(
       {
         success: false,
-        message: error?.message || 'Terjadi kesalahan internal server saat memproses Nota Dinas',
+        message: error instanceof Error ? error.message : 'Terjadi kesalahan internal server saat memproses Nota Dinas',
         error: {
           code: 'INTERNAL_ERROR',
-          message: error?.message || 'Internal server error',
+          message,
         },
       },
       { status: 500 }

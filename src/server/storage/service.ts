@@ -45,6 +45,20 @@ export function getStorageSupabaseClient(): SupabaseClient | null {
  * Uploads a file to Supabase Storage with graceful auto-bucket creation,
  * local filesystem fallback in non-serverless environments, and detailed error messages.
  */
+async function saveLocally(bucket: string, finalFilename: string, buffer: Buffer): Promise<StorageUploadResult> {
+  const targetDir = path.join(process.cwd(), 'public', 'uploads', bucket);
+  await mkdir(targetDir, { recursive: true });
+  await writeFile(path.join(targetDir, finalFilename), buffer);
+  const localPath = `/uploads/${bucket}/${finalFilename}`;
+  return {
+    success: true,
+    publicUrl: localPath,
+    storagePath: localPath,
+    storageProvider: 'local',
+    filename: finalFilename,
+  };
+}
+
 export async function uploadFileToStorage(
   options: UploadFileOptions
 ): Promise<StorageUploadResult> {
@@ -129,18 +143,7 @@ export async function uploadFileToStorage(
       // In non-serverless environments (local dev), try local filesystem fallback
       if (!process.env.VERCEL) {
         try {
-          const targetDir = path.join(process.cwd(), 'public', 'uploads', bucket);
-          await mkdir(targetDir, { recursive: true });
-          const filePath = path.join(targetDir, finalFilename);
-          await writeFile(filePath, buffer);
-
-          return {
-            success: true,
-            publicUrl: `/uploads/${bucket}/${finalFilename}`,
-            storagePath: `/uploads/${bucket}/${finalFilename}`,
-            storageProvider: 'local',
-            filename: finalFilename,
-          };
+          return await saveLocally(bucket, finalFilename, buffer);
         } catch (localErr) {
           console.error('[Storage Service] Local fallback failed:', localErr);
         }
@@ -158,7 +161,7 @@ export async function uploadFileToStorage(
         filename: finalFilename,
         error: errorMessage,
       };
-    } catch (supabaseEx: any) {
+    } catch (supabaseEx: unknown) {
       console.error('[Storage Service] Unexpected Supabase Storage exception:', supabaseEx);
     }
   }
@@ -166,26 +169,16 @@ export async function uploadFileToStorage(
   // Fallback to local filesystem if Supabase client could not be initialized
   if (!process.env.VERCEL) {
     try {
-      const targetDir = path.join(process.cwd(), 'public', 'uploads', bucket);
-      await mkdir(targetDir, { recursive: true });
-      const filePath = path.join(targetDir, finalFilename);
-      await writeFile(filePath, buffer);
-
-      return {
-        success: true,
-        publicUrl: `/uploads/${bucket}/${finalFilename}`,
-        storagePath: `/uploads/${bucket}/${finalFilename}`,
-        storageProvider: 'local',
-        filename: finalFilename,
-      };
-    } catch (fsErr: any) {
+      return await saveLocally(bucket, finalFilename, buffer);
+    } catch (fsErr: unknown) {
+      const msg = fsErr instanceof Error ? fsErr.message : 'Unknown filesystem error';
       return {
         success: false,
         publicUrl: '',
         storagePath: '',
         storageProvider: 'local',
         filename: finalFilename,
-        error: `Sistem penyimpanan lokal gagal (${fsErr.message}) dan Supabase Storage belum dikonfigurasi.`,
+        error: `Sistem penyimpanan lokal gagal (${msg}) dan Supabase Storage belum dikonfigurasi.`,
       };
     }
   }

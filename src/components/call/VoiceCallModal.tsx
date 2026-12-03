@@ -1,6 +1,11 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+
+const subscribeNoop = () => () => {};
+const getSinkIdSupported = () =>
+  typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+const getSinkIdSupportedServer = () => true;
 import { Icon } from '@/components/ui/Icon';
 import { CallStatus } from '@/hooks/useWebRTCCall';
 import { useTranslation } from '@/components/providers/LanguageProvider';
@@ -44,16 +49,17 @@ export function VoiceCallModal({
   const internalAudioRef = useRef<HTMLAudioElement | null>(null);
   const audioRef = externalAudioRef || internalAudioRef;
   const [isSpeakerOn, setIsSpeakerOn] = useState(false);
-  const [isSinkIdSupported, setIsSinkIdSupported] = useState(true);
-
-  useEffect(() => {
-    setIsSinkIdSupported('setSinkId' in HTMLMediaElement.prototype);
-  }, []);
+  const isSinkIdSupported = useSyncExternalStore(
+    subscribeNoop,
+    getSinkIdSupported,
+    getSinkIdSupportedServer
+  );
 
   // Reset speaker state when call terminates
   useEffect(() => {
     if (callStatus === 'idle' || callStatus === 'ended') {
-      setIsSpeakerOn(false);
+      const timer = setTimeout(() => setIsSpeakerOn(false), 0);
+      return () => clearTimeout(timer);
     }
   }, [callStatus]);
 
@@ -93,7 +99,7 @@ export function VoiceCallModal({
         track.removeEventListener('unmute', onTrackEvent);
       });
     };
-  }, [remoteStream, callStatus]);
+  }, [remoteStream, callStatus, audioRef]);
 
   // Toggle speakerphone / loudspeaker output
   const toggleSpeaker = async () => {
@@ -111,7 +117,10 @@ export function VoiceCallModal({
           ? audioOutputs.find((d) => d.label.toLowerCase().includes('speaker'))?.deviceId ||
             audioOutputs[1].deviceId
           : '';
-      await (audioRef.current as any).setSinkId(targetDeviceId);
+      const audioEl = audioRef.current as HTMLAudioElement & {
+        setSinkId: (deviceId: string) => Promise<void>;
+      };
+      await audioEl.setSinkId(targetDeviceId);
       setIsSpeakerOn(!isSpeakerOn);
     } catch (error) {
       console.error('[Speaker Toggle Error]:', error);
@@ -127,7 +136,9 @@ export function VoiceCallModal({
     }
     if (typeof window !== 'undefined') {
       try {
-        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (AudioCtx) {
           const ctx = new AudioCtx();
           if (ctx.state === 'suspended') {
@@ -158,11 +169,11 @@ export function VoiceCallModal({
   const controlLabel = 'text-[11px] font-medium text-slate-500';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4">
       {/* Hidden audio element for WebRTC audio playback */}
       <audio ref={audioRef} autoPlay playsInline muted={false} />
 
-      <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white text-center animate-in fade-in zoom-in-95 duration-150">
+      <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white text-center">
         {/* Crimson state rule: the only brand colour on this surface */}
         <div
           aria-hidden="true"

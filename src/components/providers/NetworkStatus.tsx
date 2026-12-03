@@ -23,8 +23,10 @@ export function NetworkStatus() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    setIsOnline(navigator.onLine);
-    refreshPending();
+    setTimeout(() => {
+      setIsOnline(navigator.onLine);
+      refreshPending();
+    }, 0);
 
     const handleOnline = () => {
       setIsOnline(true);

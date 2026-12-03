@@ -1,5 +1,3 @@
-export const TERMINAL_BOOKING_STATUSES = ['COMPLETED', 'CANCELLED', 'REJECTED'] as const;
-
 export interface UserBadgeBookingLike {
   id: string;
   status: string;

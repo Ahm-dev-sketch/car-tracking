@@ -75,8 +75,8 @@ vi.mock('@/lib/prisma', () => {
   return {
     prisma: {
       ...db,
-      $transaction: (fn: any) =>
-        typeof fn === 'function' ? fn(db) : mocks.transaction(fn),
+      $transaction: (fn: unknown) =>
+        typeof fn === 'function' ? (fn as (tx: typeof db) => unknown)(db) : mocks.transaction(fn),
     },
   };
 });
@@ -135,7 +135,7 @@ describe('Option 1: Manual Admin Booking & Assignment Workflow', () => {
       body: JSON.stringify(body),
     });
 
-    const res = await createBookingRoute(req, undefined as any);
+    const res = await createBookingRoute(req, { params: Promise.resolve({}) });
     expect(res.status).toBe(201);
     const json = await res.json();
     expect(json.data.status).toBe(BookingStatus.PENDING);

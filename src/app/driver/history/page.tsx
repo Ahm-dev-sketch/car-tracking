@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { DataTable, Column } from '@/components/ui/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Pagination } from '@/components/ui/Pagination';
-import { Spinner } from '@/components/ui/Spinner';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Drawer } from '@/components/ui/Drawer';
 import { useTranslation } from '@/components/providers/LanguageProvider';
+import { formatBookingDateTime } from '@/lib/booking-time';
 
 interface TripItem {
   id: string;
@@ -44,7 +44,7 @@ export default function DriverTripHistoryPage() {
 
   const [selectedTrip, setSelectedTrip] = useState<TripItem | null>(null);
 
-  const fetchTrips = async (targetPage = 1) => {
+  const fetchTrips = useCallback(async (targetPage = 1) => {
     setIsLoading(true);
     setError(null);
     try {
@@ -65,11 +65,14 @@ export default function DriverTripHistoryPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [t.driverPages.history.failedLoad, t.driverPages.history.networkError]);
 
   useEffect(() => {
-    fetchTrips(1);
-  }, []);
+    const timer = setTimeout(() => {
+      void fetchTrips(1);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchTrips]);
 
   const columns: Column<TripItem>[] = [
     {
@@ -78,13 +81,19 @@ export default function DriverTripHistoryPage() {
         <div className="text-xs">
           <div className="font-semibold text-slate-900 tabular-nums">
             {new Date(trip.startedAt).toLocaleDateString(dateLocale, {
+              timeZone: 'Asia/Jakarta',
               month: 'short',
               day: 'numeric',
               year: 'numeric',
             })}
           </div>
-          <div className="text-slate-500 tabular-nums">
-            {new Date(trip.startedAt).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' })}
+          <div className="font-mono text-slate-500 tabular-nums">
+            {new Date(trip.startedAt).toLocaleTimeString(dateLocale, {
+              timeZone: 'Asia/Jakarta',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+            })} WIB
           </div>
         </div>
       ),
@@ -105,11 +114,11 @@ export default function DriverTripHistoryPage() {
       cell: (trip) =>
         trip.booking ? (
           <div className="text-xs">
-            <span className="font-semibold text-slate-800 tabular-nums">{trip.booking.bookingNumber}</span>
+            <span className="font-mono font-semibold text-slate-800 tabular-nums">{trip.booking.bookingNumber}</span>
             <span className="block max-w-[150px] truncate text-slate-500">{trip.booking.purpose}</span>
           </div>
         ) : (
-          <span className="text-xs italic text-slate-400">{t.driverPages.history.adHocTrip}</span>
+          <span className="text-xs italic text-slate-500">{t.driverPages.history.adHocTrip}</span>
         ),
     },
     {
@@ -127,7 +136,7 @@ export default function DriverTripHistoryPage() {
           );
         const diffMs = new Date(trip.endedAt).getTime() - new Date(trip.startedAt).getTime();
         const mins = Math.round(diffMs / 60000);
-        return <span className="text-xs text-slate-700 tabular-nums">{mins} {locale === 'id' ? 'menit' : 'mins'}</span>;
+        return <span className="font-mono text-xs text-slate-700 tabular-nums">{mins} {t.common.minutesShort}</span>;
       },
     },
     {
@@ -209,15 +218,15 @@ export default function DriverTripHistoryPage() {
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <span className="block text-[10px] text-slate-400">{t.driverPages.history.startedLabel}</span>
-                  <span className="font-medium text-slate-800 tabular-nums">
-                    {new Date(selectedTrip.startedAt).toLocaleString(dateLocale)}
+                  <span className="block text-[10px] text-slate-500">{t.driverPages.history.startedLabel}</span>
+                  <span className="font-mono font-medium text-slate-800 tabular-nums">
+                    {formatBookingDateTime(selectedTrip.startedAt, locale)}
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10px] text-slate-400">{t.driverPages.history.endedLabel}</span>
-                  <span className="font-medium text-slate-800 tabular-nums">
-                    {selectedTrip.endedAt ? new Date(selectedTrip.endedAt).toLocaleString(dateLocale) : t.driverPages.history.inProgressLabel}
+                  <span className="block text-[10px] text-slate-500">{t.driverPages.history.endedLabel}</span>
+                  <span className="font-mono font-medium text-slate-800 tabular-nums">
+                    {selectedTrip.endedAt ? formatBookingDateTime(selectedTrip.endedAt, locale) : t.driverPages.history.inProgressLabel}
                   </span>
                 </div>
               </div>

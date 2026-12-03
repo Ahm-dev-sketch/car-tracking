@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { DataTable, Column } from '@/components/ui/DataTable';
@@ -151,22 +151,52 @@ function AdminBookingsContent() {
   const [isRejecting, setIsRejecting] = useState(false);
   const [rejectError, setRejectError] = useState<string | null>(null);
 
+interface HubLocationRef {
+  id?: string | null;
+  code?: string | null;
+  name?: string | null;
+}
+
+interface AvailableVehicleOption {
+  id: string;
+  plateNumber: string;
+  brand: string;
+  model: string;
+  homeLocation?: HubLocationRef | null;
+  currentOperationalLocation?: HubLocationRef | null;
+}
+
+interface FleetDriverOption {
+  id: string;
+  status: string;
+  licenseNumber?: string | null;
+  user?: {
+    name?: string | null;
+    phone?: string | null;
+    isActive?: boolean;
+  } | null;
+  currentVehicle?: AvailableVehicleOption | null;
+}
+
   // Fleet Drivers & Available Vehicles for Assignment
-  const [fleetDrivers, setFleetDrivers] = useState<any[]>([]);
-  const [availableVehicles, setAvailableVehicles] = useState<any[]>([]);
+  const [fleetDrivers, setFleetDrivers] = useState<FleetDriverOption[]>([]);
+  const [availableVehicles, setAvailableVehicles] = useState<AvailableVehicleOption[]>([]);
 
   // Instant render (stale-while-revalidate): seed from last-known snapshots on mount
   // so the table fills immediately; background fetches below revalidate.
   useEffect(() => {
     if (status !== 'authenticated') return;
-    const cachedBookings = getSnapshot<AdminBooking[]>('admin_bookings');
-    if (cachedBookings && cachedBookings.length > 0) setBookings(cachedBookings);
-    const cachedLocations = getSnapshot<LocationOption[]>('locations_list');
-    if (cachedLocations && cachedLocations.length > 0) setLocations(cachedLocations);
-    const cachedDrivers = getSnapshot<any[]>('driver_list');
-    if (cachedDrivers && cachedDrivers.length > 0) setFleetDrivers(cachedDrivers);
-    const cachedVehicles = getSnapshot<any[]>('vehicle_list');
-    if (cachedVehicles && cachedVehicles.length > 0) setAvailableVehicles(cachedVehicles);
+    const timer = setTimeout(() => {
+      const cachedBookings = getSnapshot<AdminBooking[]>('admin_bookings');
+      if (cachedBookings && cachedBookings.length > 0) setBookings(cachedBookings);
+      const cachedLocations = getSnapshot<LocationOption[]>('locations_list');
+      if (cachedLocations && cachedLocations.length > 0) setLocations(cachedLocations);
+      const cachedDrivers = getSnapshot<FleetDriverOption[]>('driver_list');
+      if (cachedDrivers && cachedDrivers.length > 0) setFleetDrivers(cachedDrivers);
+      const cachedVehicles = getSnapshot<AvailableVehicleOption[]>('vehicle_list');
+      if (cachedVehicles && cachedVehicles.length > 0) setAvailableVehicles(cachedVehicles);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [status]);
   const [vehicleLocationFilter, setVehicleLocationFilter] = useState('');
   const [isLoadingVehicles, setIsLoadingVehicles] = useState(false);
@@ -207,16 +237,18 @@ function AdminBookingsContent() {
     loadLocations();
   }, []);
 
-  const syncUrlParams = (newParams: Record<string, string>) => {
+  const syncUrlParams = useCallback((newParams: Record<string, string>) => {
     const params = new URLSearchParams(searchParams.toString());
     Object.entries(newParams).forEach(([k, v]) => {
       if (v) params.set(k, v);
       else params.delete(k);
     });
-    router.replace(`/admin/bookings?${params.toString()}`);
-  };
+    if (params.toString() !== searchParams.toString()) {
+      router.replace(`/admin/bookings?${params.toString()}`);
+    }
+  }, [router, searchParams]);
 
-  const fetchBookings = async (targetPage = 1) => {
+  const fetchBookings = useCallback(async (targetPage = 1) => {
     setIsLoading(true);
     setApiError(null);
     try {
@@ -255,21 +287,24 @@ function AdminBookingsContent() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [statusFilter, locationFilter, t.adminPages.bookings.failedLoad, t.adminPages.bookings.networkLoadError, t.common.offlineFallback]);
 
   useEffect(() => {
-    fetchBookings(1);
-    syncUrlParams({
-      status: statusFilter,
-      locationId: locationFilter,
-    });
-  }, [statusFilter, locationFilter]);
+    const timer = setTimeout(() => {
+      void fetchBookings(1);
+      syncUrlParams({
+        status: statusFilter,
+        locationId: locationFilter,
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchBookings, syncUrlParams, statusFilter, locationFilter]);
 
   // Re-sync offline queue when connection returns or another tab signals completion
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncAndRefetch = () => {
-      processOfflineQueue().then(() => fetchBookings(page));
+      processOfflineQueue().then(() => void fetchBookings(page));
     };
     window.addEventListener('offline-sync:complete', syncAndRefetch);
     window.addEventListener('online', syncAndRefetch);
@@ -277,7 +312,7 @@ function AdminBookingsContent() {
       window.removeEventListener('offline-sync:complete', syncAndRefetch);
       window.removeEventListener('online', syncAndRefetch);
     };
-  }, [page]);
+  }, [fetchBookings, page]);
 
   const fetchAvailableVehicles = async (locId?: string) => {
     setIsLoadingVehicles(true);
@@ -291,7 +326,7 @@ function AdminBookingsContent() {
         await saveSnapshot('vehicle_list', data);
       }
     } catch {
-      const cached = await getSnapshot<any[]>('vehicle_list');
+      const cached = await getSnapshot<AvailableVehicleOption[]>('vehicle_list');
       if (cached?.length) {
         setAvailableVehicles(cached);
       }
@@ -358,11 +393,11 @@ function AdminBookingsContent() {
       if (cached?.length) setCandidates(cached);
     }
     if (!driversLoaded) {
-      const cached = await getSnapshot<any[]>('driver_list');
+      const cached = await getSnapshot<FleetDriverOption[]>('driver_list');
       if (cached?.length) setFleetDrivers(cached);
     }
     if (!vehiclesLoaded) {
-      const cached = await getSnapshot<any[]>('vehicle_list');
+      const cached = await getSnapshot<AvailableVehicleOption[]>('vehicle_list');
       if (cached?.length) setAvailableVehicles(cached);
     }
 
@@ -716,7 +751,7 @@ function AdminBookingsContent() {
           )}
           {b.etaSeconds !== undefined && b.etaSeconds !== null && (
             <div className="text-[10px] tabular-nums text-slate-500">
-              {t.adminPages.bookings.etaPrefix} {formatEta(b.etaSeconds, b.etaEstimated)}
+              {t.adminPages.bookings.etaPrefix} {formatEta(b.etaSeconds, b.etaEstimated, locale)}
             </div>
           )}
         </div>
@@ -1476,7 +1511,7 @@ function AdminBookingsContent() {
                         const cleanPhone = c.phone ? c.phone.replace(/\D/g, '') : '';
                         const waUrl = cleanPhone ? `https://wa.me/${cleanPhone}` : null;
                         const isAssigning = assigningCandidateId === c.driverId;
-                        const etaText = formatEta(c.etaSeconds, c.etaEstimated);
+                        const etaText = formatEta(c.etaSeconds, c.etaEstimated, locale);
 
                         return (
                           <div
@@ -1652,12 +1687,12 @@ function AdminBookingsContent() {
                                   </span>
                                   {isDriverLocationMismatch && (
                                     <span className="rounded border border-danger-200 bg-danger-50 px-1.5 py-0.5 text-[10px] font-medium text-danger-700">
-                                      {format(t.adminPages.bookings.driverMismatchTag, { hub: driverHubName })}
+                                      {format(t.adminPages.bookings.driverMismatchTag, { hub: driverHubName || '' })}
                                     </span>
                                   )}
                                   {isChosenVehicleMismatch && (
                                     <span className="rounded border border-danger-200 bg-danger-50 px-1.5 py-0.5 text-[10px] font-medium text-danger-700">
-                                      {format(t.adminPages.bookings.vehicleMismatchTag, { hub: chosenHubName })}
+                                      {format(t.adminPages.bookings.vehicleMismatchTag, { hub: chosenHubName || '' })}
                                     </span>
                                   )}
                                 </div>
@@ -1665,7 +1700,7 @@ function AdminBookingsContent() {
                                   {d.user?.phone || t.adminPages.bookings.noPhone}
                                 </div>
 
-                                {hasVehicle ? (
+                                {d.currentVehicle ? (
                                   <div className="flex items-center gap-1.5 pt-0.5">
                                     <span className="rounded border border-slate-300 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-slate-900">
                                       {d.currentVehicle.plateNumber}

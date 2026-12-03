@@ -46,14 +46,9 @@ export const POST = withErrorHandling(
       );
     }
 
-    let reason: string | undefined;
-    try {
-      const body = await req.json();
-      const validated = cancelBookingSchema.parse(body);
-      reason = validated.reason;
-    } catch {
-      // Reason is optional
-    }
+    const rawBody = await req.json().catch(() => ({}));
+    const validated = cancelBookingSchema.parse(rawBody ?? {});
+    const reason = validated.reason;
 
     const ctx = getClientContext(req, user.id);
     const updated = await transitionBooking(

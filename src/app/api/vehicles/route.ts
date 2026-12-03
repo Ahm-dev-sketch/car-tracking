@@ -28,7 +28,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     isAdmin = user.role === 'ADMIN';
   } catch (authErr: unknown) {
     if (authErr instanceof ApiError && authErr.status === 401) throw authErr;
-    console.error('[Driver Data Fetch Error] /api/vehicles auth lookup:', authErr);
+    console.error('[Vehicles API] auth lookup:', authErr);
     return NextResponse.json({
       data: [],
       pagination: {
@@ -44,7 +44,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     const result = user ? await listVehicles({ ...query, isAdmin, actor: user }) : { data: [], pagination: { page: 1, limit: 10, total: 0, totalPages: 1 } };
     return NextResponse.json(result);
   } catch (err: unknown) {
-    console.error('[Driver Data Fetch Error] /api/vehicles GET:', err);
+    console.error('[Vehicles API] GET:', err);
     return NextResponse.json({
       data: [],
       pagination: {

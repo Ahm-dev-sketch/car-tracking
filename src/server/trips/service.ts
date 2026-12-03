@@ -316,7 +316,6 @@ async function closeTrip(
       });
     } else {
       // No active session: release vehicle and driver back to pool
-      // No active session: release vehicle and driver back to pool
       await tx.vehicleAssignment.updateMany({
         where: { unassignedAt: null, OR: [{ driverId: trip.driverId }, { vehicleId: trip.vehicleId }] },
         data: { unassignedAt: endedAt, reason: 'Trip closed; returned to pool' },

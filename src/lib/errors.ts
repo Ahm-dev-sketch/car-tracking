@@ -17,12 +17,12 @@ export class ApiError extends Error {
   }
 }
 
-export type RouteHandler<T = any> = (
+export type RouteHandler<T = unknown> = (
   req: NextRequest,
   ctx: T
 ) => Promise<Response> | Response;
 
-export function withErrorHandling<T = any>(
+export function withErrorHandling<T = unknown>(
   handler: (req: NextRequest, ctx: T) => Promise<Response> | Response
 ): (req: NextRequest, ctx: T) => Promise<Response> {
   return async (req: NextRequest, ctx: T): Promise<Response> => {
@@ -59,7 +59,6 @@ export function withErrorHandling<T = any>(
       }
 
       const message = err instanceof Error ? err.message : 'Internal server error';
-      console.error('[Driver Data Fetch Error]:', err);
       logger.error({
         msg: 'Unhandled error in API route',
         error: message,

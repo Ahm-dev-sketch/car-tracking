@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { withErrorHandling } from '@/lib/errors';
 import { getSessionUser, requireRole } from '@/lib/auth-guard';
-import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
+import { withRateLimit, RATE_LIMIT_CONFIG, getClientIp } from '@/lib/rate-limit';
 import { locationIngestSchema, locationPointSchema } from '@/lib/validation';
 import { ingestLocations, LocationPointInput } from '@/server/tracking/service';
 import { prisma } from '@/lib/prisma';
@@ -26,9 +26,7 @@ async function trackingLocationKeyGenerator(req: NextRequest): Promise<string> {
       // Fallback to client IP bucket when JWT cookie cannot be decoded
     }
   }
-  const forwarded = req.headers.get('x-forwarded-for');
-  const ip = forwarded ? forwarded.split(',')[0].trim() : (req.headers.get('x-real-ip') ?? '127.0.0.1');
-  return `loc:ip:${ip}`;
+  return `loc:ip:${getClientIp(req)}`;
 }
 
 export const POST = withRateLimit(

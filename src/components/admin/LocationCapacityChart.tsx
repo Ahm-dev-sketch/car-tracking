@@ -237,10 +237,10 @@ export function LocationCapacityChart({
               const baseY = chartHeight - paddingBottom;
 
               const bars = [
-                { value: maxCap, height: hMax, offset: 0, fill: SERIES.maxCapacity, textFill: '#9f1239' },
-                { value: avail, height: hAvail, offset: barW + 2, fill: SERIES.available, textFill: '#15803d' },
-                { value: inUse, height: hInUse, offset: (barW + 2) * 2, fill: SERIES.inUse, textFill: '#b45309' },
-                { value: reqs, height: hReqs, offset: (barW + 2) * 3, fill: SERIES.requests, textFill: '#075985' },
+                { value: maxCap, height: hMax, offset: 0, fill: SERIES.maxCapacity, textFillClass: 'fill-brand-700 dark:fill-rose-300' },
+                { value: avail, height: hAvail, offset: barW + 2, fill: SERIES.available, textFillClass: 'fill-success-700 dark:fill-emerald-300' },
+                { value: inUse, height: hInUse, offset: (barW + 2) * 2, fill: SERIES.inUse, textFillClass: 'fill-warning-700 dark:fill-amber-300' },
+                { value: reqs, height: hReqs, offset: (barW + 2) * 3, fill: SERIES.requests, textFillClass: 'fill-sky-700 dark:fill-sky-300' },
               ];
 
               return (
@@ -260,8 +260,7 @@ export function LocationCapacityChart({
                       width={barW * 4 + 22}
                       height={usableHeight + 20}
                       rx="8"
-                      fill={isSelected ? '#FEF2F3' : '#F1F5F9'}
-                      stroke={isSelected ? '#FBC9CE' : GRID}
+                      className={isSelected ? 'fill-brand-50 stroke-brand-200' : 'fill-slate-100 stroke-slate-200'}
                       strokeWidth="1"
                     />
                   )}
@@ -280,8 +279,7 @@ export function LocationCapacityChart({
                         x={groupX + bar.offset + barW / 2}
                         y={baseY - bar.height - 5}
                         textAnchor="middle"
-                        className="font-mono text-[9px] font-semibold tabular-nums"
-                        fill={bar.textFill}
+                        className={`font-mono text-[9px] font-semibold tabular-nums ${bar.textFillClass}`}
                       >
                         {bar.value}
                       </text>
@@ -293,8 +291,7 @@ export function LocationCapacityChart({
                     x={groupX + (barW * 4 + 6) / 2}
                     y={chartHeight - paddingBottom + 18}
                     textAnchor="middle"
-                    className="text-[11px] font-semibold"
-                    fill="#0f172a"
+                    className="fill-slate-900 text-[11px] font-semibold"
                   >
                     {loc.name.length > 10 ? `${loc.name.substring(0, 9)}…` : loc.name}
                   </text>
@@ -403,7 +400,7 @@ export function LocationCapacityChart({
                     {t.admin.locationChart.metricRequests}
                   </dt>
                   <dd className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-slate-900">
-                    {reqs} <span className="text-[11px] font-medium text-slate-400">{t.common.tripCount.replace('{count} ', '')}</span>
+                    {reqs} <span className="text-[11px] font-medium text-slate-500">{t.common.tripUnit}</span>
                   </dd>
                 </div>
               </dl>

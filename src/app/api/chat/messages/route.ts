@@ -110,7 +110,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     });
     return NextResponse.json({ data: messages });
   } catch (err: unknown) {
-    console.error('[Driver Data Fetch Error] /api/chat/messages GET:', err);
+    console.error('[Chat Messages API] GET:', err);
     throw new ApiError(503, 'CHAT_UNAVAILABLE', 'Pesan tidak dapat dimuat. Coba lagi.');
   }
 });
@@ -188,7 +188,7 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
       },
     });
   } catch (err: unknown) {
-    console.error('[Driver Data Fetch Error] /api/chat/messages POST:', err);
+    console.error('[Chat Messages API] POST:', err);
     throw new ApiError(503, 'CHAT_UNAVAILABLE', 'Pesan tidak dapat disimpan. Coba lagi.');
   }
 

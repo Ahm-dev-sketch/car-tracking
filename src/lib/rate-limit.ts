@@ -145,7 +145,7 @@ export interface WithRateLimitConfig {
   keyGenerator?: (req: NextRequest) => Promise<string> | string;
 }
 
-export function withRateLimit<T = any>(
+export function withRateLimit<T = unknown>(
   handler: RouteHandler<T>,
   config: WithRateLimitConfig
 ): (req: NextRequest, ctx: T) => Promise<Response> {

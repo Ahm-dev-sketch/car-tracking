@@ -183,7 +183,8 @@ export async function listVehicles(filters: VehicleQueryFilters) {
       };
     }
 
-    const { assignments: _omittedAssignments, ...vehicleFields } = v;
+    const vehicleFields = { ...v, assignments: undefined };
+    delete vehicleFields.assignments;
     return {
       ...vehicleFields,
       currentDriver: redactDriver(v.currentDriver, filters.actor, isAdmin || bookedVehicleIds.has(v.id)),
@@ -244,7 +245,8 @@ export async function getVehicleById(id: string, actor?: AuthenticatedUser) {
   const assignedDriver = activeAssignment
     ? redactDriver(activeAssignment.driver, actor, canViewVehicleDriver)
     : null;
-  const { assignments: _omitted, ...cleanVehicle } = vehicle;
+  const cleanVehicle = { ...vehicle, assignments: undefined };
+  delete cleanVehicle.assignments;
 
   return {
     ...cleanVehicle,

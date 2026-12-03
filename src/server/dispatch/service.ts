@@ -1423,9 +1423,6 @@ export async function startDriverSession(
   const session = await prisma.$transaction(
     async (tx) => {
       const { driver, vehicleId } = await lockAssignmentDriver(tx, driverId, input.vehicleId);
-      if (!driver) {
-        throw new ApiError(404, 'DRIVER_NOT_FOUND', 'Driver not found');
-      }
       if (!driver.user.isActive) {
         throw new ApiError(403, 'FORBIDDEN', 'Driver account is inactive');
       }
@@ -1449,18 +1446,16 @@ export async function startDriverSession(
       if (otherSession) {
         throw new ApiError(409, 'VEHICLE_ALREADY_ASSIGNED', 'Another driver is already online with this vehicle.');
       }
-      if (vehicleId) {
-        const locked = await tx.$queryRawUnsafe<Array<{ id: string; status: VehicleStatus }>>(
-          'SELECT id, status FROM vehicles WHERE id = $1 FOR UPDATE', vehicleId
-        );
-        if (!locked.length) {
-          throw new ApiError(404, 'VEHICLE_NOT_FOUND', 'Vehicle not found');
-        }
-        if (locked[0].status !== VehicleStatus.AVAILABLE && locked[0].status !== VehicleStatus.RESERVED) {
-          throw new ApiError(409, 'VEHICLE_UNAVAILABLE', 'Vehicle is unavailable');
-        }
-        await assertAssignmentVehicle(tx, vehicleId, driverId, 0);
+      const locked = await tx.$queryRawUnsafe<Array<{ id: string; status: VehicleStatus }>>(
+        'SELECT id, status FROM vehicles WHERE id = $1 FOR UPDATE', vehicleId
+      );
+      if (!locked.length) {
+        throw new ApiError(404, 'VEHICLE_NOT_FOUND', 'Vehicle not found');
       }
+      if (locked[0].status !== VehicleStatus.AVAILABLE && locked[0].status !== VehicleStatus.RESERVED) {
+        throw new ApiError(409, 'VEHICLE_UNAVAILABLE', 'Vehicle is unavailable');
+      }
+      await assertAssignmentVehicle(tx, vehicleId, driverId, 0);
 
       await ensureVehicleAssignment(tx, driverId, vehicleId);
       await tx.vehicle.updateMany({ where: { currentDriverId: driverId, id: { not: vehicleId } }, data: { currentDriverId: null } });

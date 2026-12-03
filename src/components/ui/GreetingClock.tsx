@@ -41,18 +41,21 @@ export function GreetingClock({
   const [now, setNow] = useState<Date | null>(null);
 
   useEffect(() => {
-    setNow(new Date());
-    const timer = setInterval(() => {
+    const init = window.setTimeout(() => setNow(new Date()), 0);
+    const timer = window.setInterval(() => {
       setNow(new Date());
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      window.clearTimeout(init);
+      window.clearInterval(timer);
+    };
   }, []);
 
   // SSR fallback
   if (!now) {
     if (variant === 'navbar') {
       return (
-        <div className={`hidden xl:flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-400 ${className}`}>
+        <div className={`hidden xl:flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-500 ${className}`}>
           <Icon name="clock" className="size-3.5" />
           <span className="tabular-nums">{t.greeting.loadingTime}</span>
         </div>

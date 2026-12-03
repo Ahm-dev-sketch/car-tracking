@@ -99,8 +99,8 @@ export function useWebRTCCall({
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const ringingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const disconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const channelRef = useRef<any>(null);
-  const pendingOfferRef = useRef<any>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const pendingOfferRef = useRef<RTCSessionDescriptionInit | null>(null);
   const callDurationRef = useRef<number>(0);
   const callStatusRef = useRef<CallStatus>('idle');
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
@@ -109,12 +109,15 @@ export function useWebRTCCall({
   const outgoingIceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isIceRestartingRef = useRef<boolean>(false);
 
-  // Keep ref synchronized
-  callStatusRef.current = callStatus;
-  callDurationRef.current = callDuration;
-
   const onLogCallRef = useRef(onLogCall);
-  onLogCallRef.current = onLogCall;
+  const endCallRef = useRef<(explicitReason?: 'COMPLETED' | 'MISSED' | 'REJECTED') => void>(() => {});
+
+  // Keep refs synchronized outside render
+  useEffect(() => {
+    callStatusRef.current = callStatus;
+    callDurationRef.current = callDuration;
+    onLogCallRef.current = onLogCall;
+  }, [callStatus, callDuration, onLogCall]);
 
   // Clear timers, outgoing buffers, and streams
   const cleanupCall = useCallback(() => {
@@ -171,7 +174,9 @@ export function useWebRTCCall({
     }
     if (typeof window !== 'undefined') {
       try {
-        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (AudioCtx) {
           const ctx = new AudioCtx();
           if (ctx.state === 'suspended') {
@@ -279,7 +284,7 @@ export function useWebRTCCall({
       console.warn('[WebRTC ICE]: Failed to trigger ICE restart:', err);
       isIceRestartingRef.current = false;
     }
-  }, [currentUserId, currentUserName, currentUserRole, partnerInfo?.id]);
+  }, [currentUserId, currentUserName, currentUserRole, partnerInfo]);
 
   // Initialize RTCPeerConnection
   const getOrCreatePeerConnection = useCallback(() => {
@@ -306,7 +311,7 @@ export function useWebRTCCall({
       console.warn('[WebRTC]: Connection temporarily disconnected, granting 10s grace period for re-routing...');
       disconnectTimeoutRef.current = setTimeout(() => {
         console.warn('[WebRTC]: Connection failed to reconnect within 10s grace period. Ending call.');
-        endCall();
+        endCallRef.current();
       }, 10000);
     };
 
@@ -332,7 +337,7 @@ export function useWebRTCCall({
         } else {
           clearDisconnectGracePeriod();
           console.warn('[WebRTC Audio]: ICE connection permanently failed in production');
-          endCall();
+          endCallRef.current();
         }
       }
     };
@@ -369,13 +374,13 @@ export function useWebRTCCall({
       } else if (pc.connectionState === 'failed') {
         clearDisconnectGracePeriod();
         console.warn('[WebRTC]: PeerConnection permanently failed');
-        endCall();
+        endCallRef.current();
       }
     };
 
     pcRef.current = pc;
     return pc;
-  }, [currentUserId, queueOutgoingIceCandidate, remoteAudioRef, startTimer, triggerIceRestart]);
+  }, [queueOutgoingIceCandidate, remoteAudioRef, startTimer, triggerIceRestart]);
 
   // Acquire microphone stream
   const getLocalAudioStream = async () => {
@@ -612,6 +617,10 @@ export function useWebRTCCall({
       setCallDuration(0);
     }, 1500);
   };
+
+  useEffect(() => {
+    endCallRef.current = endCall;
+  });
 
   // Toggle Mute
   const toggleMute = () => {

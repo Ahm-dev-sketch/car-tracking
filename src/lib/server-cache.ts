@@ -30,7 +30,3 @@ export function getCached<T>(key: string): T | undefined {
 export function setCached<T>(key: string, value: T, ttlMs: number): void {
   getStore().set(key, { value, expiresAt: Date.now() + ttlMs });
 }
-
-export function invalidateCache(key: string): void {
-  getStore().delete(key);
-}

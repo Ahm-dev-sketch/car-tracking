@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FleetMap, VehicleMarkerData, getVehicleConditionVisual } from '@/components/map';
 import { useRealtime } from '@/hooks/useRealtime';
@@ -17,7 +17,6 @@ import {
   getHubMapCenter,
   getHubCoordinates,
   DEFAULT_OPS_CENTER,
-  DEFAULT_OPS_ZOOM,
   ALL_HUBS_CORRIDOR_CENTER,
   ALL_HUBS_CORRIDOR_ZOOM,
 } from '@/lib/operational-locations';
@@ -41,8 +40,6 @@ function AdminFleetMapContent() {
 
   const [vehicles, setVehicles] = useState<VehicleMarkerData[]>([]);
   const [locations, setLocations] = useState<OperationalLocation[]>([]);
-  const locationsRef = useRef<OperationalLocation[]>([]);
-  locationsRef.current = locations;
   const [locationFilter, setLocationFilter] = useState(
     searchParams.get('locationId') || searchParams.get('location_id') || ''
   );
@@ -71,7 +68,9 @@ function AdminFleetMapContent() {
       if (v) params.set(k, v);
       else params.delete(k);
     });
-    router.replace(`/admin/fleet?${params.toString()}`);
+    if (params.toString() !== searchParams.toString()) {
+      router.replace(`/admin/fleet?${params.toString()}`);
+    }
   };
 
   const fetchLiveFleet = useCallback(async (signal: AbortSignal) => {
@@ -312,18 +311,21 @@ function AdminFleetMapContent() {
           </h1>
           <p className="mt-2 text-xs leading-relaxed text-slate-500">
             {selectedLocation
-              ? locale === 'id'
-                ? `Peta hub operasional ${selectedLocation.name}. Unit armada: ${mergedVehicles.length}, Bergerak: ${movingCount}`
-                : `Operational hub map for ${selectedLocation.name}. Fleet units: ${mergedVehicles.length}, Moving: ${movingCount}`
-              : locale === 'id'
-              ? `Peta GPS langsung seluruh operasi armada (${mergedVehicles.length} terpantau, ${movingCount} bergerak)`
-              : `Realtime GPS map of entire corporate vehicle operations (${mergedVehicles.length} reporting, ${movingCount} moving)`}
+              ? format(t.adminPages.fleet.subtitleHub, {
+                  name: selectedLocation.name,
+                  total: mergedVehicles.length,
+                  moving: movingCount,
+                })
+              : format(t.adminPages.fleet.subtitleAll, {
+                  total: mergedVehicles.length,
+                  moving: movingCount,
+                })}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <div className="flex items-center gap-1.5">
-            <label htmlFor="fleet-hub-filter" className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <label htmlFor="fleet-hub-filter" className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               {t.adminPages.fleet.hubLabel}
             </label>
             <select
@@ -427,8 +429,8 @@ function AdminFleetMapContent() {
             ) : (
               <div>
                 <div className="mb-3 border-b border-slate-200 pb-3">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    {locale === 'id' ? 'Unit Armada' : 'Fleet Units'}{' '}
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    {t.adminPages.fleet.fleetUnitsLabel}{' '}
                     <span className="font-mono tabular-nums">({mergedVehicles.length})</span>{' '}
                     {selectedLocation ? `— ${selectedLocation.name}` : ''}
                   </span>

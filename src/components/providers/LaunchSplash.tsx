@@ -22,10 +22,11 @@ export function LaunchSplash() {
 
   useEffect(() => {
     if (!isStandalone()) return;
-    setPhase('in');
+    const enter = window.setTimeout(() => setPhase('in'), 0);
     const fadeOut = window.setTimeout(() => setPhase('out'), 900);
     const unmount = window.setTimeout(() => setPhase('hidden'), 1500);
     return () => {
+      window.clearTimeout(enter);
       window.clearTimeout(fadeOut);
       window.clearTimeout(unmount);
     };

@@ -35,7 +35,7 @@ describe('POST /api/upload', () => {
       body: formData,
     });
 
-    const res = await POST(req, undefined as any);
+    const res = await POST(req, { params: Promise.resolve({}) });
     expect(res.status).toBe(401);
   });
 
@@ -55,7 +55,7 @@ describe('POST /api/upload', () => {
       body: formData,
     });
 
-    const res = await POST(req, undefined as any);
+    const res = await POST(req, { params: Promise.resolve({}) });
     expect(res.status).toBe(403);
   });
 
@@ -75,7 +75,7 @@ describe('POST /api/upload', () => {
       body: formData,
     });
 
-    const res = await POST(req, undefined as any);
+    const res = await POST(req, { params: Promise.resolve({}) });
     expect(res.status).toBe(400);
     const json = await res.json();
     expect(json.error.code).toBe('FILE_REQUIRED');
@@ -103,7 +103,7 @@ describe('POST /api/upload', () => {
       body: formData,
     });
 
-    const res = await POST(req, undefined as any);
+    const res = await POST(req, { params: Promise.resolve({}) });
     expect(res.status).toBe(400);
     const json = await res.json();
     expect(json.error.code).toBe('FILE_TOO_LARGE');
@@ -130,7 +130,7 @@ describe('POST /api/upload', () => {
       body: formData,
     });
 
-    const res = await POST(req, undefined as any);
+    const res = await POST(req, { params: Promise.resolve({}) });
     expect(res.status).toBe(400);
     const json = await res.json();
     expect(json.error.code).toBe('INVALID_FILE_TYPE');
@@ -157,7 +157,7 @@ describe('POST /api/upload', () => {
       body: formData,
     });
 
-    const res = await POST(req, undefined as any);
+    const res = await POST(req, { params: Promise.resolve({}) });
     expect(res.status).toBe(201);
     const json = await res.json();
     expect(json.data.url).toMatch(/^\/uploads\/vehicles\/vehicle-\d+-[a-f0-9]+\.png$/);

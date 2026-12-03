@@ -227,7 +227,7 @@ export async function processOfflineQueue(opts?: { onSyncComplete?: () => void }
   try {
     const queue = readQueue();
     const map = readTripMap();
-    let i = 0;
+    const i = 0;
 
     while (i < queue.length) {
       const original = queue[i];

@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling } from '@/lib/errors';
 import { getSessionUser } from '@/lib/auth-guard';
 import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
+import { getCached, setCached } from '@/lib/server-cache';
 
 export const dynamic = 'force-dynamic';
 
-const cache = new Map<string, { address: string; timestamp: number }>();
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 export const GET = withRateLimit(
@@ -27,10 +27,10 @@ export const GET = withRateLimit(
     return NextResponse.json({ error: 'invalid coordinates' }, { status: 400 });
   }
 
-  const cacheKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-  const cached = cache.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
-    return NextResponse.json({ data: { address: cached.address, lat, lng } });
+  const cacheKey = `geocode:${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const cached = getCached<string>(cacheKey);
+  if (cached) {
+    return NextResponse.json({ data: { address: cached, lat, lng } });
   }
 
   try {
@@ -90,7 +90,7 @@ export const GET = withRateLimit(
       formatted = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
     }
 
-    cache.set(cacheKey, { address: formatted, timestamp: Date.now() });
+    setCached(cacheKey, formatted, CACHE_TTL_MS);
 
     return NextResponse.json({ data: { address: formatted, lat, lng } });
   } catch {

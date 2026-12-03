@@ -21,14 +21,9 @@ export const POST = withRateLimit(
         );
       }
 
-      let reason: string | undefined;
-      try {
-        const body = await req.json();
-        const validated = unassignVehicleSchema.parse(body);
-        reason = validated.reason;
-      } catch {
-        // Body is optional on unassign
-      }
+      const rawBody = await req.json().catch(() => ({}));
+      const validated = unassignVehicleSchema.parse(rawBody ?? {});
+      const reason = validated.reason;
 
       const ctx = getClientContext(req, user.id);
       const assignment = await unassignVehicle(driverId, reason, ctx);

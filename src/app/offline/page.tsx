@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import { getDictionary } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
@@ -21,9 +22,9 @@ export default async function OfflinePage() {
           {t.offline.description}
         </p>
 
-        <a href="/" className="button-primary w-full">
+        <Link href="/" className="button-primary w-full">
           {t.offline.retry}
-        </a>
+        </Link>
 
         <div className="mt-7 flex items-center justify-center gap-2 border-t border-slate-100 pt-5 text-[11px] font-medium text-slate-400">
           <Icon name="shield" className="size-3.5 shrink-0" />

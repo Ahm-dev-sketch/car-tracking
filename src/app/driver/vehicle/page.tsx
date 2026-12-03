@@ -42,9 +42,11 @@ interface LocationOption {
 function DriverVehicleContent() {
   const { locale, t, format } = useTranslation();
   const tRef = useRef(t);
-  tRef.current = t;
   const formatRef = useRef(format);
-  formatRef.current = format;
+  useEffect(() => {
+    tRef.current = t;
+    formatRef.current = format;
+  }, [t, format]);
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -405,7 +407,11 @@ function DriverVehicleContent() {
           </button>
         </div>
 
-        {searchResults.length > 0 && (
+        {!isSearching && searchResults.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-4 py-8 text-center text-xs font-medium text-slate-500">
+            {t.userPages.vehicles.emptyFilter}
+          </div>
+        ) : (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {searchResults.map((v) => {
               const currentLoc = v.currentLocation || v.currentOperationalLocation;
@@ -439,7 +445,7 @@ function DriverVehicleContent() {
                       />
                     )}
                   </div>
-                  <div className="border-t border-slate-200 pt-1.5 text-[11px] tabular-nums text-slate-400">
+                  <div className="border-t border-slate-200 pt-1.5 text-[11px] tabular-nums text-slate-500">
                     {format(t.driverPages.vehicle.seatsCount, { count: v.seatingCapacity })} &middot; {translateVehicleType(locale, v.vehicleType)}
                   </div>
                 </div>

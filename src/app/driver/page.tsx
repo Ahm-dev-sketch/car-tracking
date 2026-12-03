@@ -184,9 +184,10 @@ function TripRoute({ pickup, destination }: { pickup: string; destination: strin
 
 export default function DriverDashboardPage() {
   const { locale, t, format } = useTranslation();
-  const dateLocale = locale === 'id' ? 'id-ID' : 'en-US';
   const tRef = useRef(t);
-  tRef.current = t;
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
   const { data: session, status } = useSession();
   const [activeTrip, setActiveTrip] = useState<ActiveTrip | null>(null);
   const [assignedBookings, setAssignedBookings] = useState<AssignedBooking[]>([]);
@@ -222,20 +223,23 @@ export default function DriverDashboardPage() {
   // so an active trip / assignments never flash as empty; loadDashboardData revalidates.
   useEffect(() => {
     if (status !== 'authenticated') return;
-    const cachedTrip = getSnapshot<ActiveTrip>('driver_active_trip');
-    if (cachedTrip) setActiveTrip(cachedTrip);
-    const cachedSession = getSnapshot<DriverSession>('driver_session');
-    if (cachedSession) setActiveSession(cachedSession);
-    const cachedBookings = getSnapshot<AssignedBooking[]>('driver_bookings');
-    if (cachedBookings && cachedBookings.length > 0) setAssignedBookings(cachedBookings);
-    const cachedOffers = getSnapshot<DriverOffer[]>('driver_offers');
-    if (cachedOffers && cachedOffers.length > 0) setOffers(cachedOffers);
-    const cachedVehicles = getSnapshot<VehicleOption[]>('driver_vehicle');
-    if (cachedVehicles && cachedVehicles.length > 0) setPoolVehicles(cachedVehicles);
-    const cachedLocations = getSnapshot<LocationOption[]>('driver_locations');
-    if (cachedLocations && cachedLocations.length > 0) setLocations(cachedLocations);
-    const cachedRelocations = getSnapshot<DriverRelocation[]>('driver_relocations');
-    if (cachedRelocations && cachedRelocations.length > 0) setRelocations(cachedRelocations);
+    const seedTimer = setTimeout(() => {
+      const cachedTrip = getSnapshot<ActiveTrip>('driver_active_trip');
+      if (cachedTrip) setActiveTrip(cachedTrip);
+      const cachedSession = getSnapshot<DriverSession>('driver_session');
+      if (cachedSession) setActiveSession(cachedSession);
+      const cachedBookings = getSnapshot<AssignedBooking[]>('driver_bookings');
+      if (cachedBookings && cachedBookings.length > 0) setAssignedBookings(cachedBookings);
+      const cachedOffers = getSnapshot<DriverOffer[]>('driver_offers');
+      if (cachedOffers && cachedOffers.length > 0) setOffers(cachedOffers);
+      const cachedVehicles = getSnapshot<VehicleOption[]>('driver_vehicle');
+      if (cachedVehicles && cachedVehicles.length > 0) setPoolVehicles(cachedVehicles);
+      const cachedLocations = getSnapshot<LocationOption[]>('driver_locations');
+      if (cachedLocations && cachedLocations.length > 0) setLocations(cachedLocations);
+      const cachedRelocations = getSnapshot<DriverRelocation[]>('driver_relocations');
+      if (cachedRelocations && cachedRelocations.length > 0) setRelocations(cachedRelocations);
+    }, 0);
+    return () => clearTimeout(seedTimer);
   }, [status]);
   const [selectedLocationId, setSelectedLocationId] = useState<string>('');
   const [selectedVehicle, setSelectedVehicle] = useState<VehicleOption | null>(null);
@@ -243,6 +247,7 @@ export default function DriverDashboardPage() {
   const [startError, setStartError] = useState<string | null>(null);
   const [isAdvancingTrip, setIsAdvancingTrip] = useState(false);
   const actionInFlight = useRef(false);
+  const offlineTripSeqRef = useRef(0);
   const sessionEndingRef = useRef(false);
   const dashboardRequest = useRef(0);
   const vehicleSearchRequest = useRef(0);
@@ -378,7 +383,7 @@ export default function DriverDashboardPage() {
       pts.push({
         lat: booking.pickupLat,
         lng: booking.pickupLng,
-        label: `${tRef.current.driverPages.console.pickupLabel}: ${booking.pickupLocation}`,
+        label: `${t.driverPages.console.pickupLabel}: ${booking.pickupLocation}`,
         type: 'pickup',
       });
     }
@@ -393,12 +398,12 @@ export default function DriverDashboardPage() {
       pts.push({
         lat: destLat,
         lng: destLng,
-        label: `${tRef.current.driverPages.console.destinationLabel}: ${booking.destination}`,
+        label: `${t.driverPages.console.destinationLabel}: ${booking.destination}`,
         type: 'destination',
       });
     }
     return pts;
-  }, [activeTrip, assignedBookings, locale]);
+  }, [activeTrip, assignedBookings, t.driverPages.console.pickupLabel, t.driverPages.console.destinationLabel]);
 
   // Fetch driver offers (polling fallback)
   const fetchOffers = useCallback(async () => {
@@ -929,7 +934,7 @@ export default function DriverDashboardPage() {
       await loadDashboardData();
     } catch (error) {
       if (isOfflineError(error) && target.bookingId && coords) {
-        const tempTripId = `offline-trip-${Date.now()}`;
+        const tempTripId = `offline-trip-${++offlineTripSeqRef.current}`;
         const booking = assignedBookings.find((b) => b.id === target.bookingId);
         const vehicleSource = booking?.vehicle || selectedVehicle;
         const localTrip: ActiveTrip = {
@@ -1154,15 +1159,13 @@ export default function DriverDashboardPage() {
                 </div>
                 {isSignalLostOrStale ? (
                   <p className="mt-1 max-w-xl text-xs font-medium leading-relaxed text-warning-700">
-                    {locale === 'id'
-                      ? 'Pembaruan lokasi dijeda saat tab berada di latar belakang atau layar terkunci — buka kembali untuk melanjutkan'
-                      : 'Location updates pause when this tab is backgrounded or screen locks — reopen to resume'}
+                    {t.driverPages.console.telemetryPausedHint}
                   </p>
                 ) : (
                   <p className="mt-1 text-xs font-medium leading-relaxed text-slate-500">
-                    {locale === 'id'
-                      ? `Mengirim telemetri setiap ${activeTrip ? tripIntervalSec : idleIntervalSec} detik`
-                      : `Transmitting telemetry every ${activeTrip ? tripIntervalSec : idleIntervalSec} seconds`}
+                    {format(t.driverPages.console.transmittingEverySec, {
+                      sec: activeTrip ? tripIntervalSec : idleIntervalSec,
+                    })}
                   </p>
                 )}
               </div>
@@ -1208,7 +1211,7 @@ export default function DriverDashboardPage() {
                   >
                     <Icon name="shield" className="size-3" />
                     <span className="tabular-nums">
-                      {jumpyDiscardCount} {locale === 'id' ? 'jumpy difilter' : 'jumpy filtered'}
+                      {format(t.driverPages.console.jumpyFiltered, { count: jumpyDiscardCount })}
                     </span>
                   </span>
                 )}
@@ -1302,7 +1305,7 @@ export default function DriverDashboardPage() {
 
 
       {relocationNotice && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-success-200 bg-success-50 px-4 py-3 text-xs font-medium text-success-800">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-success-200 bg-success-50 px-4 py-3 text-xs font-medium text-success-700">
           <div className="flex items-center gap-2">
             <Icon name="check" className="size-4 shrink-0 text-success-600" />
             <span>{relocationNotice}</span>
@@ -1364,7 +1367,7 @@ export default function DriverDashboardPage() {
       )}
       {telemetryWarning && (
         <ErrorBanner
-          message={`${locale === 'id' ? 'Peringatan unggah GPS' : 'GPS upload warning'}: ${telemetryWarning}`}
+          message={`${t.driverPages.console.gpsUploadWarningPrefix}: ${telemetryWarning}`}
           className="rounded-xl! p-4!"
           onDismiss={() => setTelemetryWarning(null)}
         />
@@ -1376,7 +1379,7 @@ export default function DriverDashboardPage() {
           className="flex items-center gap-3 text-sm font-medium text-slate-600"
         >
           <Spinner size="sm" />
-          {startLabel} {locale === 'id' ? 'Izinkan akses lokasi saat diminta.' : 'Please allow location access when prompted.'}
+          {startLabel} {t.driverPages.console.allowLocationPrompt}
         </p>
       )}
 
@@ -1499,7 +1502,7 @@ export default function DriverDashboardPage() {
                     <TripCommunicationWidget
                       bookingId={activeTrip.booking?.id}
                       tripId={activeTrip.id}
-                      currentUserId={(session?.user as any)?.id || 'driver-user'}
+                      currentUserId={(session?.user as { id?: string } | undefined)?.id || 'driver-user'}
                       currentUserName={session?.user?.name || t.nav.roles.DRIVER}
                       currentUserRole="DRIVER"
                       partnerId={activeTrip.booking?.user?.id}
@@ -1517,8 +1520,8 @@ export default function DriverDashboardPage() {
               {/* Driver live navigation map */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-                    {locale === 'id' ? 'Navigasi & posisi langsung armada' : 'Live fleet navigation & position'}
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                    {t.driverPages.console.liveNavigationLabel}
                   </span>
                   <a
                     href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
@@ -1528,7 +1531,7 @@ export default function DriverDashboardPage() {
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 sm:min-h-9"
                   >
                     <span>{t.driverPages.console.openGoogleMaps}</span>
                     <Icon name="arrowUp" className="size-3.5" />
@@ -1611,9 +1614,7 @@ export default function DriverDashboardPage() {
               <div>
                 <span className="block font-semibold">{t.driverPages.console.gpsSignalPausedTitle}</span>
                 <p className="mt-0.5 text-xs font-medium leading-relaxed text-warning-700">
-                  {locale === 'id'
-                    ? 'Pembaruan lokasi dijeda saat tab ini berada di latar belakang atau layar terkunci — buka kembali untuk melanjutkan.'
-                    : 'Location updates pause when this tab is backgrounded or screen locks — reopen to resume.'}
+                  {t.driverPages.console.telemetryPausedHint}
                 </p>
               </div>
             </div>
@@ -1682,7 +1683,7 @@ export default function DriverDashboardPage() {
                     : `0 ${t.map.kmh}`}
                 </span>
                 <span>
-                  {locale === 'id' ? 'Arah:' : 'Heading:'}{' '}
+                  {t.driverPages.console.headingLabel}{' '}
                   {currentPosition.headingDeg !== null
                     ? `${Math.round(currentPosition.headingDeg)}°`
                     : t.common.noDataDash}
@@ -1858,13 +1859,8 @@ export default function DriverDashboardPage() {
 
                       <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-600">
                         {t.userPages.bookings.departureLabel}:{' '}
-                        <span className="tabular-nums">
-                          {new Date(b.departureAt).toLocaleDateString(dateLocale, {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                        <span className="font-mono tabular-nums">
+                          {formatBookingDateTime(b.departureAt, locale)}
                         </span>{' '}
                         &middot;{' '}
                         <span className="tabular-nums">
@@ -1876,7 +1872,7 @@ export default function DriverDashboardPage() {
                         <div className="wrap-anywhere flex items-center gap-1.5 border-t border-slate-100 pt-3 text-sm font-medium text-slate-600">
                           <Icon name="car" className="size-4 shrink-0 text-slate-400" />
                           <span>
-                            {b.vehicle.plateNumber} ({b.vehicle.brand} {b.vehicle.model})
+                            <span className="font-mono font-semibold tabular-nums text-slate-900">{b.vehicle.plateNumber}</span> ({b.vehicle.brand} {b.vehicle.model})
                           </span>
                         </div>
                       )}
@@ -1892,11 +1888,11 @@ export default function DriverDashboardPage() {
                       {isStartingTrip ? <Spinner size="sm" /> : <Icon name="arrow" />}
                       <span>{isStartingTrip ? startLabel : t.driverPages.console.startTripToPickupBtn}</span>
                     </button>
-                    {startError && <ErrorBanner message={startError} />}
                   </div>
                 ))}
               </div>
             )}
+            {startError && <ErrorBanner message={startError} onDismiss={() => setStartError(null)} />}
           </section>
 
           {/* Pool selection for going online */}
@@ -1987,9 +1983,7 @@ export default function DriverDashboardPage() {
                     ? format(t.driverPages.console.searchPlateLabel, {
                         hub: locations.find((l) => l.id === selectedLocationId)?.name || 'hub',
                       })
-                    : locale === 'id'
-                    ? 'Cari plat nomor'
-                    : 'Search license plate'}
+                    : t.driverPages.console.searchPlateGeneric}
                 </label>
                 <input
                   id="vehicle-plate"
@@ -2005,8 +1999,8 @@ export default function DriverDashboardPage() {
               {poolVehicles.length > 0 && !selectedVehicle && !manualPlate && (
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-                      {locale === 'id' ? 'Tersedia di pool' : 'Available in pool'} ({poolVehicles.length})
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      {t.driverPages.console.availableInPool} <span className="font-mono tabular-nums">({poolVehicles.length})</span>
                     </p>
                     {selectedLocationId && (
                       <span className="text-[11px] font-medium text-slate-500">
@@ -2057,7 +2051,7 @@ export default function DriverDashboardPage() {
                 <div className="rounded-xl border border-dashed border-slate-300 p-4 text-center">
                   <p className="text-xs font-medium text-slate-500">
                     {format(t.driverPages.console.noPoolVehicles, {
-                      hub: locations.find((l) => l.id === selectedLocationId)?.name || (locale === 'id' ? 'ini' : 'this hub'),
+                      hub: locations.find((l) => l.id === selectedLocationId)?.name || t.driverPages.console.thisHubFallback,
                     })}
                   </p>
                   <button
@@ -2254,7 +2248,7 @@ export default function DriverDashboardPage() {
                   {t.driverPages.console.summaryDurationLabel}
                 </span>
                 <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                  {completedTripSummary.durationMinutes} {locale === 'id' ? 'menit' : 'minutes'}
+                  {completedTripSummary.durationMinutes} {t.common.minutesFull}
                 </span>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">

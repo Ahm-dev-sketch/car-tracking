@@ -133,6 +133,7 @@ function AdminBookingsContent() {
 
   // Intervention / Candidates Modal
   const [interventionBooking, setInterventionBooking] = useState<AdminBooking | null>(null);
+  const [isReassign, setIsReassign] = useState(false);
   const [candidates, setCandidates] = useState<CandidateDriver[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [assigningCandidateId, setAssigningCandidateId] = useState<string | null>(null);
@@ -336,8 +337,9 @@ interface FleetDriverOption {
   };
 
   // Open manual assign / candidates modal
-  const handleOpenIntervention = async (b: AdminBooking) => {
+  const handleOpenIntervention = async (b: AdminBooking, reassign = false) => {
     setInterventionBooking(b);
+    setIsReassign(reassign);
     setCandidates([]);
     setFleetDrivers([]);
     setAvailableVehicles([]);
@@ -780,6 +782,15 @@ interface FleetDriverOption {
                 className="cursor-pointer rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
               >
                 {t.adminPages.bookings.assignDriverBtn}
+              </button>
+            )}
+            {b.status === 'DRIVER_ASSIGNED' && (
+              <button
+                type="button"
+                onClick={() => handleOpenIntervention(b, true)}
+                className="cursor-pointer rounded-lg border border-brand-200 bg-white px-2.5 py-1 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-50"
+              >
+                {t.adminPages.bookings.reassignBtn}
               </button>
             )}
             {b.status === 'PENDING' && (
@@ -1449,7 +1460,7 @@ interface FleetDriverOption {
         <Modal
           isOpen={Boolean(interventionBooking)}
           onClose={() => setInterventionBooking(null)}
-          title={t.adminPages.bookings.assignModalTitle}
+          title={isReassign ? t.adminPages.bookings.reassignTitle : t.adminPages.bookings.assignModalTitle}
           description={format(t.adminPages.bookings.assignModalDesc, {
             number: interventionBooking.bookingNumber,
             pickup: interventionBooking.pickupLocation,
@@ -1558,7 +1569,7 @@ interface FleetDriverOption {
                                 onClick={() => handleManualAssign(c.driverId)}
                                 className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
                               >
-                                {isAssigning ? <Spinner size="sm" className="text-white" /> : t.adminPages.bookings.assignDriverBtn}
+                                {isAssigning ? <Spinner size="sm" className="text-white" /> : isReassign ? t.adminPages.bookings.reassignBtn : t.adminPages.bookings.assignDriverBtn}
                               </button>
                             </div>
                           </div>
@@ -1779,7 +1790,7 @@ interface FleetDriverOption {
                                   }
                                   className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-40"
                                 >
-                                  {isAssigning ? <Spinner size="sm" className="text-white" /> : t.adminPages.bookings.assignDriverBtn}
+                                  {isAssigning ? <Spinner size="sm" className="text-white" /> : isReassign ? t.adminPages.bookings.reassignBtn : t.adminPages.bookings.assignDriverBtn}
                                 </button>
                               </div>
                             </div>

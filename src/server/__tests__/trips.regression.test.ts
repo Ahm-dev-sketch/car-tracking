@@ -319,6 +319,17 @@ describe('Trip start guards under booking, vehicle, then driver locks', () => {
     expect(tx.driverSession.create).toHaveBeenCalledOnce();
   });
 
+  it('starts an assigned trip while offline by auto-creating the session and advancing the booking', async () => {
+    state.driver.status = DriverStatus.OFFLINE;
+    state.booking.status = BookingStatus.DRIVER_ASSIGNED;
+    const result = await startTrip('driver-1', startInput);
+    expect(result.booking?.status).toBe(BookingStatus.DRIVER_EN_ROUTE);
+    expect(tx.driverSession.create).toHaveBeenCalledWith({ data: {
+      driverId: 'driver-1', vehicleId: 'vehicle-1', status: DriverSessionStatus.ACTIVE, startLat: 1, startLng: 2,
+    } });
+    expect(result.driver.status).toBe(DriverStatus.ON_TRIP);
+  });
+
   it('requires a booking or vehicle', async () => {
     await expect(startTrip('driver-1', { startLat: 1, startLng: 2 })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(db.$transaction).not.toHaveBeenCalled();

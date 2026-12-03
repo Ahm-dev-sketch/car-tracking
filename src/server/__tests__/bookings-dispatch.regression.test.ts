@@ -498,6 +498,107 @@ describe('Going offline', () => {
     await endDriverSession('driver-1');
     expect(db.booking.updateMany).not.toHaveBeenCalled();
   });
+
+  it('keeps the booking↔vehicle↔driver assignment intact when going offline with an assigned booking', async () => {
+    db.driverSession.findFirst.mockResolvedValue({
+      id: 'session-1', driverId: 'driver-1', vehicleId: vehicle.id,
+      driver: { userId: 'driver-user', currentVehicleId: vehicle.id },
+    });
+    db.booking.findMany.mockResolvedValue([{ vehicleId: vehicle.id }]);
+
+    await endDriverSession('driver-1');
+
+    expect(db.vehicleAssignment.updateMany).toHaveBeenCalledWith({
+      where: {
+        unassignedAt: null,
+        OR: [{ driverId: 'driver-1' }, { vehicleId: vehicle.id }],
+        vehicleId: { notIn: [vehicle.id] },
+      },
+      data: { unassignedAt: expect.any(Date), reason: 'Driver session ended; released to pool' },
+    });
+    expect(db.driver.update).toHaveBeenCalledWith({
+      where: { id: 'driver-1' },
+      data: { status: DriverStatus.OFFLINE, currentVehicleId: vehicle.id },
+    });
+    expect(db.vehicle.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('still releases an idle pool vehicle when no active booking protects it', async () => {
+    db.driverSession.findFirst.mockResolvedValue({
+      id: 'session-1', driverId: 'driver-1', vehicleId: vehicle.id,
+      driver: { userId: 'driver-user', currentVehicleId: vehicle.id },
+    });
+    db.booking.findMany.mockResolvedValue([]);
+
+    await endDriverSession('driver-1');
+
+    expect(db.vehicleAssignment.updateMany).toHaveBeenCalledWith({
+      where: { unassignedAt: null, OR: [{ driverId: 'driver-1' }, { vehicleId: vehicle.id }] },
+      data: { unassignedAt: expect.any(Date), reason: 'Driver session ended; released to pool' },
+    });
+    expect(db.vehicle.updateMany).toHaveBeenCalledWith({
+      where: { id: vehicle.id, currentDriverId: 'driver-1' },
+      data: { currentDriverId: null },
+    });
+    expect(db.driver.update).toHaveBeenCalledWith({
+      where: { id: 'driver-1' },
+      data: { status: DriverStatus.OFFLINE, currentVehicleId: null },
+    });
+  });
+});
+
+describe('Manual reassignment of an assigned booking', () => {
+  const reassignedBooking = {
+    ...booking(BookingStatus.DRIVER_ASSIGNED),
+    driverId: 'driver-old',
+    vehicleId: 'vehicle-old',
+  };
+
+  beforeEach(() => {
+    db.user.findUnique.mockResolvedValue({ role: { code: 'ADMIN' } });
+    db.booking.findUniqueOrThrow.mockResolvedValue(reassignedBooking);
+    db.$queryRawUnsafe.mockImplementation((sql: string) => {
+      if (String(sql).includes('FROM bookings')) {
+        return Promise.resolve([{ id: 'booking-1', status: BookingStatus.DRIVER_ASSIGNED }]);
+      }
+      if (String(sql).includes('FROM vehicles')) {
+        return Promise.resolve([{ id: 'vehicle-new', status: VehicleStatus.AVAILABLE }]);
+      }
+      return Promise.resolve([{ id: 'driver-new', status: DriverStatus.AVAILABLE }]);
+    });
+    db.driver.findUnique.mockResolvedValue({
+      id: 'driver-new', userId: 'driver-new-user', status: DriverStatus.AVAILABLE,
+      currentVehicleId: null, user: { isActive: true }, sessions: [],
+    });
+    db.vehicle.findUniqueOrThrow.mockResolvedValue({
+      id: 'vehicle-new', status: VehicleStatus.AVAILABLE, currentDriverId: null,
+      seatingCapacity: 4, homeLocationId: 'location-1', currentLocationId: 'location-1',
+    });
+  });
+
+  it('releases the old vehicle and driver and links the new assignment', async () => {
+    await manualAssignBooking('admin', 'booking-1', 'driver-new', undefined, 'vehicle-new');
+
+    expect(db.vehicleAssignment.updateMany).toHaveBeenCalledWith({
+      where: { unassignedAt: null, vehicleId: 'vehicle-old', driverId: 'driver-old' },
+      data: { unassignedAt: expect.any(Date), reason: 'Reassigned to another vehicle' },
+    });
+    expect(db.vehicle.updateMany).toHaveBeenCalledWith({
+      where: { id: 'vehicle-old', currentDriverId: 'driver-old' },
+      data: { status: VehicleStatus.AVAILABLE, currentDriverId: null },
+    });
+    expect(db.driver.updateMany).toHaveBeenCalledWith({
+      where: { id: 'driver-old', currentVehicleId: 'vehicle-old' },
+      data: { status: DriverStatus.AVAILABLE, currentVehicleId: null },
+    });
+    expect(db.booking.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        status: BookingStatus.DRIVER_ASSIGNED,
+        driverId: 'driver-new',
+        vehicleId: 'vehicle-new',
+      }),
+    }));
+  });
 });
 
 describe('Offer responses and stale sweep snapshots', () => {

@@ -58,10 +58,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 : 'USER';
             const demoName =
               roleCode === 'ADMIN'
-                ? 'Admin Demo'
+                ? 'Staf Operasional KCIC'
                 : roleCode === 'DRIVER'
-                ? 'Budi Santoso (Driver)'
-                : 'User Demo';
+                ? 'Dedi Kurniawan'
+                : 'Rizky Pratama';
 
             // Attempt to seed demo user into Supabase database
             try {

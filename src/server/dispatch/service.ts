@@ -1233,6 +1233,7 @@ export async function manualAssignBooking(
       BookingStatus.SEARCHING_DRIVER,
       BookingStatus.NO_DRIVER_AVAILABLE,
       BookingStatus.APPROVED,
+      BookingStatus.DRIVER_ASSIGNED,
     ];
 
     if (!allowedStatuses.includes(booking.status)) {
@@ -1241,6 +1242,21 @@ export async function manualAssignBooking(
         'INVALID_STATUS',
         `Cannot manually assign booking in status ${booking.status}`
       );
+    }
+
+    // Reassignment of an already-assigned booking must release the previous
+    // vehicle/driver so neither stays locked after the swap.
+    const isReassign = booking.status === BookingStatus.DRIVER_ASSIGNED;
+    const oldVehicleId = booking.vehicleId;
+    const oldDriverId = booking.driverId;
+
+    // Lock resources we may release (vehicle-first order) before acquiring the new
+    // assignment locks, matching the codebase's vehicle-then-driver lock ordering.
+    if (isReassign && oldVehicleId) {
+      await tx.$queryRawUnsafe('SELECT id FROM vehicles WHERE id = $1 FOR UPDATE', oldVehicleId);
+    }
+    if (isReassign && oldDriverId) {
+      await tx.$queryRawUnsafe('SELECT id FROM drivers WHERE id = $1 FOR UPDATE', oldDriverId);
     }
 
     const { driver, vehicleId: targetVehicleId } = await lockAssignmentDriver(
@@ -1314,6 +1330,31 @@ export async function manualAssignBooking(
           `Kendaraan/driver berada di ${vehicleLocationName}, berbeda dengan lokasi pesanan (${bookingLocationName}). Penugasan driver antar-stasiun tidak diizinkan.`
         );
       }
+    }
+
+    // Release the previous vehicle when reassigning to a different one (no-op when
+    // the target vehicle is unchanged).
+    if (isReassign && oldVehicleId && oldVehicleId !== targetVehicleId) {
+      await tx.vehicleAssignment.updateMany({
+        where: {
+          unassignedAt: null,
+          vehicleId: oldVehicleId,
+          ...(oldDriverId ? { driverId: oldDriverId } : {}),
+        },
+        data: { unassignedAt: new Date(), reason: 'Reassigned to another vehicle' },
+      });
+      await tx.vehicle.updateMany({
+        where: { id: oldVehicleId, ...(oldDriverId ? { currentDriverId: oldDriverId } : {}) },
+        data: { status: VehicleStatus.AVAILABLE, currentDriverId: null },
+      });
+    }
+
+    // Release the previous driver when reassigning to a different one.
+    if (isReassign && oldDriverId && oldDriverId !== driver.id) {
+      await tx.driver.updateMany({
+        where: { id: oldDriverId, ...(oldVehicleId ? { currentVehicleId: oldVehicleId } : {}) },
+        data: { status: DriverStatus.AVAILABLE, currentVehicleId: null },
+      });
     }
 
     await ensureVehicleAssignment(tx, driver.id, targetVehicleId);
@@ -1562,12 +1603,44 @@ export async function endDriverSession(
         where: { id: session.id },
         data: { status: DriverSessionStatus.ENDED, endedAt: new Date() },
       });
+      // Vehicles still committed to this driver's active (non-terminal) bookings must
+      // survive the offline transition: the booking↔vehicle↔driver assignment stays linked.
+      const committedBookings = await tx.booking.findMany({
+        where: {
+          driverId,
+          vehicleId: { not: null },
+          status: {
+            in: [
+              BookingStatus.DRIVER_ASSIGNED,
+              BookingStatus.DRIVER_EN_ROUTE,
+              BookingStatus.ARRIVED,
+              BookingStatus.IN_PROGRESS,
+            ],
+          },
+        },
+        select: { vehicleId: true },
+      });
+      const protectedVehicleIds = committedBookings
+        .map((b) => b.vehicleId)
+        .filter((id): id is string => Boolean(id));
+
       await tx.vehicleAssignment.updateMany({
-        where: { unassignedAt: null, OR: [{ driverId }, ...(session.vehicleId ? [{ vehicleId: session.vehicleId }] : [])] },
+        where: {
+          unassignedAt: null,
+          OR: [{ driverId }, ...(session.vehicleId ? [{ vehicleId: session.vehicleId }] : [])],
+          ...(protectedVehicleIds.length > 0 ? { vehicleId: { notIn: protectedVehicleIds } } : {}),
+        },
         data: { unassignedAt: new Date(), reason: 'Driver session ended; released to pool' },
       });
-      await tx.driver.update({ where: { id: driverId }, data: { status: DriverStatus.OFFLINE, currentVehicleId: null } });
-      if (session.vehicleId) {
+      const keepDriverVehicleId =
+        session.driver.currentVehicleId && protectedVehicleIds.includes(session.driver.currentVehicleId)
+          ? session.driver.currentVehicleId
+          : null;
+      await tx.driver.update({
+        where: { id: driverId },
+        data: { status: DriverStatus.OFFLINE, currentVehicleId: keepDriverVehicleId },
+      });
+      if (session.vehicleId && !protectedVehicleIds.includes(session.vehicleId)) {
         await tx.vehicle.updateMany({
           where: { id: session.vehicleId, currentDriverId: driverId },
           data: { currentDriverId: null },

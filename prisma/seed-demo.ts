@@ -56,7 +56,7 @@ async function main() {
     create: {
       email: 'admin@demo.test',
       passwordHash: hash,
-      name: 'Admin Demo',
+      name: 'Staf Operasional KCIC',
       phone: '081100000001',
       roleId: adminRole.id,
     },
@@ -69,7 +69,7 @@ async function main() {
     create: {
       email: 'user@demo.test',
       passwordHash: hash,
-      name: 'User Demo',
+      name: 'Rizky Pratama',
       phone: '081100000002',
       roleId: userRole.id,
     },

@@ -47,6 +47,8 @@ interface ActiveTrip {
     status?: string;
     notes?: string | null;
     passengerCount?: number;
+    passengerName?: string | null;
+    passengerPhone?: string | null;
     pickupLat?: number | null;
     pickupLng?: number | null;
     destinationLat?: number | null;
@@ -55,6 +57,7 @@ interface ActiveTrip {
       id: string;
       name: string;
       phone?: string | null;
+      department?: string | null;
     } | null;
   } | null;
 }
@@ -70,7 +73,15 @@ interface AssignedBooking {
   purpose: string;
   notes?: string | null;
   passengerCount: number;
+  passengerName?: string | null;
+  passengerPhone?: string | null;
   status: string;
+  user?: {
+    id: string;
+    name: string;
+    phone?: string | null;
+    department?: string | null;
+  } | null;
   vehicle?: {
     id: string;
     plateNumber: string;
@@ -1359,17 +1370,32 @@ export default function DriverDashboardPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-slate-900 font-mono text-sm font-semibold tracking-wide text-white">
-                      {(activeTrip.booking.user?.name || t.driverPages.console.passengersLabel).slice(0, 2).toUpperCase()}
+                      {(activeTrip.booking.passengerName || activeTrip.booking.user?.name || t.driverPages.console.passengersLabel).slice(0, 2).toUpperCase()}
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <h4 className="truncate text-sm font-semibold tracking-tight text-slate-900">
-                          {activeTrip.booking.user?.name || t.driverPages.console.passengersLabel}
+                          {activeTrip.booking.passengerName || activeTrip.booking.user?.name || t.driverPages.console.passengersLabel}
                         </h4>
                         <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-500">
-                          {t.driverPages.console.passengersLabel}
+                          {activeTrip.booking.passengerName
+                            ? t.driverPages.console.actualPassengerBadge
+                            : t.driverPages.console.passengersLabel}
                         </span>
                       </div>
+                      {activeTrip.booking.user?.department && (
+                        <p className="mt-0.5 text-[11px] font-medium text-slate-600">
+                          {format(t.driverPages.console.departmentViaPic, {
+                            dept: activeTrip.booking.user.department,
+                            pic: activeTrip.booking.user.name,
+                          })}
+                        </p>
+                      )}
+                      {activeTrip.booking.passengerPhone && (
+                        <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
+                          {t.driverPages.console.passengerContactLabel} {activeTrip.booking.passengerPhone}
+                        </p>
+                      )}
                       <p className="mt-0.5 text-xs font-medium text-slate-500">
                         {activeTrip.booking.passengerCount
                           ? format(t.driverPages.console.passengersCountLabel, { count: activeTrip.booking.passengerCount })
@@ -1759,6 +1785,29 @@ export default function DriverDashboardPage() {
                             </span>
                             <p className="mt-0.5 wrap-anywhere font-medium leading-snug">{b.notes}</p>
                           </div>
+                        </div>
+                      )}
+
+                      {(b.passengerName || b.user?.department) && (
+                        <div className="space-y-0.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs">
+                          {b.user?.department && (
+                            <p className="font-medium text-slate-600">
+                              {format(t.driverPages.console.departmentViaPic, {
+                                dept: b.user.department,
+                                pic: b.user.name,
+                              })}
+                            </p>
+                          )}
+                          {b.passengerName && (
+                            <p className="font-semibold text-slate-900">
+                              {t.driverPages.console.actualPassengerBadge}: {b.passengerName}
+                              {b.passengerPhone ? (
+                                <span className="ml-1.5 font-mono text-[11px] font-normal text-slate-500 tabular-nums">
+                                  ({b.passengerPhone})
+                                </span>
+                              ) : null}
+                            </p>
+                          )}
                         </div>
                       )}
 

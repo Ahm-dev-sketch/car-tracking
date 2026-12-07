@@ -32,6 +32,8 @@ export const POST = withRateLimit(
     const validated = createUserSchema.parse(body);
 
     const roleId = validated.role_id ?? validated.roleId;
+    const allowDuplicateDepartment =
+      validated.allowDuplicateDepartment ?? validated.allow_duplicate_department ?? false;
     const ctx = getClientContext(req, user.id);
     const created = await createUser(
       {
@@ -40,6 +42,8 @@ export const POST = withRateLimit(
         phone: validated.phone,
         password: validated.password,
         roleId: roleId!,
+        department: validated.department ?? null,
+        allowDuplicateDepartment,
       },
       ctx
     );

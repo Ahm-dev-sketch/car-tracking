@@ -9,9 +9,16 @@ import { broadcastRealtimeEvent } from '@/server/realtime/supabase-broadcast';
 import { haversineDistanceMeters } from '@/server/tracking/service';
 import { TRACKING_CONFIG } from '@/server/tracking/config';
 import { assertVehicleAvailableForWindow, lockAssignmentDriver } from '@/server/bookings/service';
+import {
+  assertDriverAttendanceAvailable,
+  getAttendanceMapForDate,
+  NON_WORKING_ATTENDANCE_STATUSES,
+} from '@/server/attendance/service';
+import { formatWibDateKey } from '@/lib/jakarta-time';
 import { DISPATCH_CONFIG, computeDriverCooldown } from './config';
 import {
   Prisma,
+  AttendanceStatus,
   BookingStatus,
   OfferStatus,
   DriverSessionStatus,
@@ -22,7 +29,17 @@ import {
 } from '@prisma/client';
 import type { DriverSession } from '@prisma/client';
 
-const publicUserSelect = { id: true, name: true, email: true, phone: true } satisfies Prisma.UserSelect;
+const publicUserSelect = {
+  id: true,
+  name: true,
+  email: true,
+  phone: true,
+} satisfies Prisma.UserSelect;
+
+const bookingUserSelect = {
+  ...publicUserSelect,
+  department: true,
+} satisfies Prisma.UserSelect;
 
 export interface DispatchMutationContext {
   actorUserId?: string | null;
@@ -885,7 +902,7 @@ export async function acceptOffer(
         vehicleId: targetVehicleId,
       },
       include: {
-        user: { select: publicUserSelect },
+        user: { select: bookingUserSelect },
         vehicle: true,
         driver: { include: { user: { select: publicUserSelect } } },
         operationalLocation: true,
@@ -1273,6 +1290,8 @@ export async function manualAssignBooking(
       throw new ApiError(409, 'DRIVER_UNAVAILABLE', 'Driver is on a trip or unavailable');
     }
 
+    await assertDriverAttendanceAvailable(tx, driverId, booking.departureAt);
+
     const driverConflict = await tx.booking.findFirst({
       where: {
         driverId,
@@ -1384,7 +1403,7 @@ export async function manualAssignBooking(
         vehicleId: targetVehicleId,
       },
       include: {
-        user: { select: publicUserSelect },
+        user: { select: bookingUserSelect },
         vehicle: true,
         driver: { include: { user: { select: publicUserSelect } } },
         operationalLocation: true,
@@ -1452,6 +1471,9 @@ export interface ManualAssignDriverOption {
   licenseNumber: string;
   status: DriverStatus;
   isOnline: boolean;
+  attendanceStatus: AttendanceStatus | null;
+  attendanceNotes: string | null;
+  attendanceDate: string;
   currentVehicle: {
     id: string;
     plateNumber: string;
@@ -1580,18 +1602,32 @@ export async function getManualAssignmentOptions(
     conflictedVehicleBookings.map((b) => b.vehicleId).filter((id): id is string => Boolean(id))
   );
 
+  const bookingDateKey = formatWibDateKey(booking.departureAt);
+  const attendanceMap = await getAttendanceMapForDate(bookingDateKey);
+
   const availableDrivers: ManualAssignDriverOption[] = driversRaw
     .filter((d) => !conflictedDriverIds.has(d.id))
-    .map((d) => ({
-      id: d.id,
-      userId: d.userId,
-      name: d.user.name,
-      phone: d.user.phone,
-      licenseNumber: d.licenseNumber,
-      status: d.status,
-      isOnline: d.sessions.length > 0,
-      currentVehicle: d.currentVehicle,
-    }));
+    .map((d) => {
+      const att = attendanceMap.get(d.id);
+      return {
+        id: d.id,
+        userId: d.userId,
+        name: d.user.name,
+        phone: d.user.phone,
+        licenseNumber: d.licenseNumber,
+        status: d.status,
+        isOnline: d.sessions.length > 0,
+        attendanceStatus: att?.status ?? null,
+        attendanceNotes: att?.notes ?? null,
+        attendanceDate: bookingDateKey,
+        currentVehicle: d.currentVehicle,
+      };
+    });
+
+  const workingCandidates = candidates.filter((c) => {
+    const att = attendanceMap.get(c.driverId);
+    return !att || !NON_WORKING_ATTENDANCE_STATUSES.has(att.status);
+  });
 
   const availableVehicles: ManualAssignVehicleOption[] = vehiclesRaw
     .filter((v) => !conflictedVehicleIds.has(v.id))
@@ -1607,7 +1643,7 @@ export async function getManualAssignmentOptions(
       currentOperationalLocation: v.currentOperationalLocation,
     }));
 
-  return { candidates, availableDrivers, availableVehicles };
+  return { candidates: workingCandidates, availableDrivers, availableVehicles };
 }
 
 export async function listCandidates(

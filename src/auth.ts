@@ -105,6 +105,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 name: demoName,
                 email,
                 role: roleCode,
+                phone: '081200000000',
+                department: roleCode === 'USER' ? 'Operation & Maintenance' : null,
               };
             }
           }
@@ -138,6 +140,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           name: user.name,
           email: user.email,
           role: user.role?.code || 'USER',
+          phone: user.phone,
+          department: user.department ?? null,
         };
       },
     }),
@@ -147,6 +151,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (user) {
         token.userId = user.id;
         token.role = (user as { role?: string }).role;
+        token.phone = (user as { phone?: string | null }).phone ?? null;
+        token.department = (user as { department?: string | null }).department ?? null;
       }
       return token;
     },
@@ -154,6 +160,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (token && session.user) {
         session.user.id = (token.userId as string) ?? (token.sub as string);
         session.user.role = token.role as string;
+        session.user.phone = (token.phone as string | null | undefined) ?? null;
+        session.user.department = (token.department as string | null | undefined) ?? null;
         const authSecret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
         if (authSecret) {
           try {

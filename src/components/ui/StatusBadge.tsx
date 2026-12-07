@@ -35,8 +35,15 @@ type StatusType =
   // Trip & Relocation
   | 'ACTIVE'
   | 'ABORTED'
+  // Relocation
   | 'SCHEDULED'
   | 'IN_TRANSIT'
+  // Attendance
+  | 'PRESENT'
+  | 'LEAVE'
+  | 'SICK'
+  | 'PERMISSION'
+  | 'ABSENT'
   | string;
 
 const success =
@@ -93,6 +100,13 @@ const statusStyles: Record<string, string> = {
   // Relocation
   SCHEDULED: warning,
   IN_TRANSIT: success,
+
+  // Attendance
+  PRESENT: success,
+  LEAVE: warning,
+  SICK: amber,
+  PERMISSION: sky,
+  ABSENT: danger,
 };
 
 /** States that represent a live, moving signal and earn the telemetry dot. */

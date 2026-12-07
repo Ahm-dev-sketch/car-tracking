@@ -95,6 +95,7 @@ export const GET = withRateLimit(
           name: true,
           email: true,
           phone: true,
+          department: true,
         },
       },
       driver: {
@@ -376,8 +377,10 @@ export const GET = withRateLimit(
       formatDate(b.createdAt), // 5. Waktu Pemesanan
       formatDate(b.departureAt), // 6. Waktu Berangkat
       formatDate(b.expectedReturnAt), // 7. Waktu Selesai
-      b.user.name, // 8. Nama Pemesan
-      b.user.phone || '-', // 9. Kontak
+      b.passengerName
+        ? `${b.passengerName}${b.user.department ? ` (${b.user.department} via ${b.user.name})` : ''}`
+        : `${b.user.name}${b.user.department ? ` (${b.user.department})` : ''}`, // 8. Nama Pemesan / Penumpang
+      b.passengerPhone || b.user.phone || '-', // 9. Kontak
       b.pickupLocation, // 10. Jemput
       b.destination, // 11. Tujuan
       [b.purpose, b.notes].filter(Boolean).join(' | '), // 12. Keperluan

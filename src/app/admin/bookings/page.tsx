@@ -39,6 +39,8 @@ interface AdminBooking {
   departureAt: string;
   expectedReturnAt: string;
   passengerCount: number;
+  passengerName?: string | null;
+  passengerPhone?: string | null;
   purpose: string;
   notes?: string | null;
   status: string;
@@ -59,6 +61,7 @@ interface AdminBooking {
     name: string;
     email: string;
     phone: string;
+    department?: string | null;
   };
   vehicle?: {
     id: string;
@@ -177,6 +180,9 @@ interface FleetDriverOption {
   phone?: string | null;
   status: string;
   isOnline?: boolean;
+  attendanceStatus?: string | null;
+  attendanceNotes?: string | null;
+  attendanceDate?: string | null;
   licenseNumber?: string | null;
   user?: {
     name?: string | null;
@@ -712,9 +718,27 @@ interface FleetDriverOption {
     {
       header: t.adminPages.bookings.colEmployee,
       cell: (b) => (
-        <div className="text-xs">
-          <div className="font-medium text-slate-900">{b.user?.name}</div>
-          <div className="text-[11px] tabular-nums text-slate-500">{b.user?.phone}</div>
+        <div className="space-y-0.5 text-xs">
+          {b.user?.department ? (
+            <>
+              <div className="font-semibold text-slate-900">{b.user.department}</div>
+              <div className="text-[11px] text-slate-500">
+                {t.adminPages.bookings.viaPicPrefix} {b.user.name}
+              </div>
+            </>
+          ) : (
+            <div className="font-medium text-slate-900">{b.user?.name}</div>
+          )}
+          {(b.passengerName || b.passengerPhone) && (
+            <div className="text-[11px] font-medium text-slate-700">
+              {t.adminPages.bookings.actualPassengerLabel}{' '}
+              <span className="font-semibold">{b.passengerName || b.user?.name}</span>
+              {b.passengerPhone ? ` (${b.passengerPhone})` : ''}
+            </div>
+          )}
+          {!b.passengerName && !b.passengerPhone && (
+            <div className="text-[11px] tabular-nums text-slate-500">{b.user?.phone}</div>
+          )}
         </div>
       ),
     },
@@ -1460,6 +1484,23 @@ interface FleetDriverOption {
               <div>
                 <span className="block text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.bookings.passengersLabel}</span>
                 <span className="font-medium tabular-nums text-slate-900">{format(t.common.personCount, { count: selectedBooking.passengerCount })}</span>
+                {(selectedBooking.passengerName || selectedBooking.user?.department) && (
+                  <div className="mt-1 space-y-0.5 text-[11px] text-slate-600">
+                    {selectedBooking.user?.department && (
+                      <div>
+                        <span className="font-semibold text-slate-800">{selectedBooking.user.department}</span>{' '}
+                        ({t.adminPages.bookings.viaPicPrefix} {selectedBooking.user.name})
+                      </div>
+                    )}
+                    {selectedBooking.passengerName && (
+                      <div>
+                        {t.adminPages.bookings.actualPassengerLabel}{' '}
+                        <span className="font-semibold text-slate-900">{selectedBooking.passengerName}</span>
+                        {selectedBooking.passengerPhone ? ` (${selectedBooking.passengerPhone})` : ''}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               <div>
                 <span className="block text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.bookings.purposeLabel}</span>
@@ -1555,6 +1596,11 @@ interface FleetDriverOption {
               <div className="space-y-4">
                 {/* 1. Independent Driver + Vehicle Selection */}
                 {(() => {
+                  const nonWorkingStatuses = new Set(['LEAVE', 'SICK', 'PERMISSION', 'ABSENT']);
+                  const selectedDriverObj = fleetDrivers.find((d) => d.id === selectedAssignDriverId);
+                  const selectedDriverBlocked =
+                    Boolean(selectedDriverObj?.attendanceStatus) &&
+                    nonWorkingStatuses.has(String(selectedDriverObj?.attendanceStatus));
                   const filteredVehicles = vehicleLocationFilter
                     ? availableVehicles.filter(
                         (v) =>
@@ -1605,17 +1651,43 @@ interface FleetDriverOption {
                             {fleetDrivers.map((d) => {
                               const dName = d.name || d.user?.name || t.adminPages.bookings.driverFallback;
                               const dPhone = d.phone || d.user?.phone;
+                              const isBlockedAttendance =
+                                Boolean(d.attendanceStatus) &&
+                                nonWorkingStatuses.has(String(d.attendanceStatus));
+                              const attTag = d.attendanceStatus
+                                ? translateStatus(locale, d.attendanceStatus)
+                                : t.adminPages.bookings.attendanceUnmarkedTag;
                               const statusTag = d.isOnline || d.status === 'AVAILABLE'
                                 ? t.adminPages.bookings.driverStatusOnlineTag
                                 : t.adminPages.bookings.driverStatusOfflineTag;
                               return (
-                                <option key={d.id} value={d.id}>
+                                <option
+                                  key={d.id}
+                                  value={d.id}
+                                  disabled={isBlockedAttendance}
+                                >
                                   {dName}
-                                  {dPhone ? ` (${dPhone})` : ''} — {statusTag}
+                                  {dPhone ? ` (${dPhone})` : ''} — {statusTag} · {attTag}
                                 </option>
                               );
                             })}
                           </select>
+                          {selectedDriverObj && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              {selectedDriverObj.attendanceStatus ? (
+                                <StatusBadge status={selectedDriverObj.attendanceStatus} />
+                              ) : (
+                                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                                  {t.adminPages.bookings.attendanceUnmarkedTag}
+                                </span>
+                              )}
+                              {selectedDriverObj.attendanceNotes && (
+                                <span className="text-[11px] text-slate-500">
+                                  ({selectedDriverObj.attendanceNotes})
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         <div>
@@ -1670,6 +1742,18 @@ interface FleetDriverOption {
                         </div>
                       </div>
 
+                      {selectedDriverBlocked && selectedDriverObj && (
+                        <div className="flex items-center gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-[11px] font-semibold text-danger-700">
+                          <Icon name="alert" className="size-4 shrink-0" />
+                          <span>
+                            {format(t.adminPages.bookings.attendanceBlockedNotice, {
+                              status: translateStatus(locale, String(selectedDriverObj.attendanceStatus)),
+                              date: selectedDriverObj.attendanceDate || '',
+                            })}
+                          </span>
+                        </div>
+                      )}
+
                       {showHubMismatchNotice && chosenHub && orderHub && (
                         <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
                           <Icon name="info" className="size-3.5 shrink-0" />
@@ -1696,7 +1780,8 @@ interface FleetDriverOption {
                           disabled={
                             Boolean(assigningCandidateId) ||
                             !selectedAssignDriverId ||
-                            !selectedAssignVehicleId
+                            !selectedAssignVehicleId ||
+                            selectedDriverBlocked
                           }
                           onClick={() => {
                             if (!selectedAssignDriverId || !selectedAssignVehicleId) {

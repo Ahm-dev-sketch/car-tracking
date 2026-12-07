@@ -62,18 +62,54 @@ async function main() {
     },
   });
 
-  // ---------- Regular user ----------
-  await prisma.user.upsert({
-    where: { email: 'user@demo.test' },
-    update: { passwordHash: hash, isActive: true },
-    create: {
+  // ---------- Department PIC accounts (1 PIC per department) ----------
+  const departmentPics = [
+    {
       email: 'user@demo.test',
-      passwordHash: hash,
-      name: 'Rizky Pratama',
+      name: 'PIC Operation & Maintenance',
+      department: 'Operation & Maintenance',
       phone: '081100000002',
-      roleId: userRole.id,
     },
-  });
+    {
+      email: 'pic.hc@demo.test',
+      name: 'PIC Human Capital',
+      department: 'Human Capital',
+      phone: '081100000003',
+    },
+    {
+      email: 'pic.finance@demo.test',
+      name: 'PIC Finance & Accounting',
+      department: 'Finance & Accounting',
+      phone: '081100000004',
+    },
+    {
+      email: 'pic.it@demo.test',
+      name: 'PIC IT & Digital',
+      department: 'IT & Digital',
+      phone: '081100000005',
+    },
+  ];
+
+  for (const pic of departmentPics) {
+    await prisma.user.upsert({
+      where: { email: pic.email },
+      update: {
+        passwordHash: hash,
+        isActive: true,
+        name: pic.name,
+        phone: pic.phone,
+        department: pic.department,
+      },
+      create: {
+        email: pic.email,
+        passwordHash: hash,
+        name: pic.name,
+        phone: pic.phone,
+        department: pic.department,
+        roleId: userRole.id,
+      },
+    });
+  }
 
   // ---------- Drivers (6 drivers across operational hubs) ----------
   const driversSpec = [

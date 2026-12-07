@@ -61,7 +61,13 @@ export interface TripQueryFilters {
   endDate?: Date;
 }
 
-const publicUserSelect = { id: true, name: true, email: true, phone: true } satisfies Prisma.UserSelect;
+const publicUserSelect = {
+  id: true,
+  name: true,
+  email: true,
+  phone: true,
+  department: true,
+} satisfies Prisma.UserSelect;
 const bookingMutationInclude = {
   user: { select: publicUserSelect },
   vehicle: true,

@@ -15,6 +15,7 @@ import { Icon } from '@/components/ui/Icon';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateStatus, translateTransmission, translateVehicleType } from '@/lib/i18n';
 import { formatBookingDateTime } from '@/lib/booking-time';
+import { FleetUtilizationPanel } from '@/components/admin/FleetUtilizationPanel';
 
 interface OperationalLocation {
   id: string;
@@ -109,8 +110,13 @@ function AdminVehiclesContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [activeTab, setActiveTab] = useState<'fleet' | 'relocations'>(
-    searchParams.get('tab') === 'relocations' ? 'relocations' : 'fleet'
+  const initialTabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<'fleet' | 'relocations' | 'utilization'>(
+    initialTabParam === 'relocations'
+      ? 'relocations'
+      : initialTabParam === 'utilization'
+      ? 'utilization'
+      : 'fleet'
   );
   const [vehicles, setVehicles] = useState<VehicleItem[]>([]);
   const [locations, setLocations] = useState<OperationalLocation[]>([]);
@@ -261,7 +267,7 @@ function AdminVehiclesContent() {
         search: searchRef.current,
         status: statusFilter,
         locationId: locationFilter,
-        tab: activeTab === 'relocations' ? 'relocations' : '',
+        tab: activeTab === 'fleet' ? '' : activeTab,
       });
     }, 0);
     return () => clearTimeout(timer);
@@ -526,17 +532,17 @@ function AdminVehiclesContent() {
     }
   };
 
-  const handleTabChange = (nextTab: 'fleet' | 'relocations') => {
+  const handleTabChange = (nextTab: 'fleet' | 'relocations' | 'utilization') => {
     setActiveTab(nextTab);
     syncUrlParams({
       search,
       status: statusFilter,
       locationId: locationFilter,
-      tab: nextTab === 'relocations' ? 'relocations' : '',
+      tab: nextTab === 'fleet' ? '' : nextTab,
     });
     if (nextTab === 'relocations') {
       void fetchRelocations(1);
-    } else {
+    } else if (nextTab === 'fleet') {
       void fetchVehicles(page);
     }
   };
@@ -1018,6 +1024,18 @@ function AdminVehiclesContent() {
             </span>
           )}
         </button>
+        <button
+          type="button"
+          onClick={() => handleTabChange('utilization')}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+            activeTab === 'utilization'
+              ? 'bg-[#991B1B] text-white'
+              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          }`}
+        >
+          <Icon name="barChart" className="size-3.5" />
+          <span>{t.adminPages.vehicles.tabUtilization}</span>
+        </button>
       </div>
 
       {actionNotice && (
@@ -1129,7 +1147,7 @@ function AdminVehiclesContent() {
             onPageChange={(p) => fetchVehicles(p)}
           />
         </>
-      ) : (
+      ) : activeTab === 'relocations' ? (
         <>
           {/* Relocations summary strip */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -1211,6 +1229,8 @@ function AdminVehiclesContent() {
             onPageChange={(p) => fetchRelocations(p)}
           />
         </>
+      ) : (
+        <FleetUtilizationPanel locations={locations} />
       )}
 
       {/* Add / Edit Modal */}

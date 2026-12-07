@@ -7,6 +7,7 @@ import { AuthenticatedUser } from '@/lib/auth-guard';
 import { publishEvent } from '@/server/realtime/hub';
 import { broadcastRealtimeEvent } from '@/server/realtime/supabase-broadcast';
 import { endTrip } from '@/server/trips/service';
+import { assertDriverAttendanceAvailable } from '@/server/attendance/service';
 
 export interface BookingMutationContext {
   actorUserId?: string | null;
@@ -27,6 +28,8 @@ export interface CreateBookingInput {
   departureAt: Date;
   expectedReturnAt: Date;
   passengerCount: number;
+  passengerName?: string | null;
+  passengerPhone?: string | null;
   purpose: string;
   notes?: string | null;
   serviceType?: 'DROP_OFF' | 'STANDBY';
@@ -203,6 +206,18 @@ export async function createBooking(
     }
   }
 
+  const actorInfo =
+    typeof prisma.user?.findUnique === 'function' &&
+    (!input.passengerName?.trim() || !input.passengerPhone?.trim())
+      ? await prisma.user.findUnique({
+          where: { id: userId },
+          select: { name: true, phone: true },
+        })
+      : null;
+
+  const resolvedPassengerName = input.passengerName?.trim() || actorInfo?.name || null;
+  const resolvedPassengerPhone = input.passengerPhone?.trim() || actorInfo?.phone || null;
+
   const year = input.departureAt.getFullYear();
   let retries = 3;
   let created = null;
@@ -240,13 +255,15 @@ export async function createBooking(
               departureAt: input.departureAt,
               expectedReturnAt: input.expectedReturnAt,
               passengerCount: input.passengerCount,
+              passengerName: resolvedPassengerName,
+              passengerPhone: resolvedPassengerPhone,
               purpose: input.purpose,
               notes: input.notes ?? null,
               serviceType: input.serviceType ?? 'DROP_OFF',
               status: input.status ?? BookingStatus.PENDING,
             },
             include: {
-              user: { select: { id: true, name: true, email: true, phone: true } },
+              user: { select: { id: true, name: true, email: true, phone: true, department: true } },
               vehicle: true,
               operationalLocation: true,
             },
@@ -308,7 +325,7 @@ export async function createBooking(
 }
 
 const bookingMutationInclude = {
-  user: { select: { id: true, name: true, email: true, phone: true } },
+  user: { select: { id: true, name: true, email: true, phone: true, department: true } },
   vehicle: true,
   driver: { include: { user: { select: { id: true, name: true, email: true, phone: true } } } },
   operationalLocation: true,
@@ -638,6 +655,8 @@ export async function transitionBooking(
           `Driver cannot be assigned in status ${driver.status}`
         );
       }
+
+      await assertDriverAttendanceAvailable(tx, payload.driverId, booking.departureAt);
 
       // Check overlapping driver assignments
       const driverConflict = await tx.booking.findFirst({
@@ -1008,7 +1027,7 @@ export async function listBookings(
       take: limit,
       orderBy: { createdAt: 'desc' },
       include: {
-        user: { select: { id: true, name: true, email: true, phone: true } },
+        user: { select: { id: true, name: true, email: true, phone: true, department: true } },
         vehicle: true,
         operationalLocation: { select: { id: true, name: true, code: true } },
         driver: {
@@ -1063,7 +1082,7 @@ export async function getBookingById(
   const booking = await prisma.booking.findUnique({
     where: { id },
     include: {
-      user: { select: { id: true, name: true, email: true, phone: true } },
+      user: { select: { id: true, name: true, email: true, phone: true, department: true } },
       vehicle: true,
       operationalLocation: { select: { id: true, name: true, code: true } },
       offers: { orderBy: { attemptNo: 'desc' } },

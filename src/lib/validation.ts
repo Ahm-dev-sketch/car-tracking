@@ -43,6 +43,9 @@ export const createUserSchema = z
     name: z.string().trim().min(1, 'Name is required'),
     phone: z.string().trim().min(1, 'Phone is required'),
     password: z.string().min(8, 'Password must be at least 8 characters'),
+    department: z.string().trim().max(120).optional().nullable(),
+    allow_duplicate_department: z.boolean().optional(),
+    allowDuplicateDepartment: z.boolean().optional(),
     role_id: z.string().min(1, 'role_id is required').optional(),
     roleId: z.string().min(1, 'roleId is required').optional(),
   })
@@ -52,6 +55,13 @@ export const createUserSchema = z
   });
 
 export const updateUserSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(120).optional(),
+  phone: z.string().trim().min(1, 'Phone is required').max(40).optional(),
+  department: z.string().trim().max(120).optional().nullable(),
+  role_id: z.string().min(1).optional(),
+  roleId: z.string().min(1).optional(),
+  allow_duplicate_department: z.boolean().optional(),
+  allowDuplicateDepartment: z.boolean().optional(),
   is_active: z.boolean().optional(),
   isActive: z.boolean().optional(),
   password: z
@@ -296,6 +306,10 @@ export const createBookingSchema = z
     expectedReturnAt: z.coerce.date().optional(),
     passenger_count: z.coerce.number().int().min(1, 'Passenger count must be at least 1').optional(),
     passengerCount: z.coerce.number().int().min(1, 'Passenger count must be at least 1').optional(),
+    passenger_name: z.string().trim().max(120).optional().nullable(),
+    passengerName: z.string().trim().max(120).optional().nullable(),
+    passenger_phone: z.string().trim().max(40).optional().nullable(),
+    passengerPhone: z.string().trim().max(40).optional().nullable(),
     purpose: z.string().trim().optional().nullable(),
     notes: z.string().trim().optional().nullable(),
     service_type: z.enum(['DROP_OFF', 'STANDBY']).optional(),
@@ -377,6 +391,10 @@ export const createBookingSchema = z
     const departureAt = (data.departure_at ?? data.departureAt)!;
     const expectedReturnAt = (data.expected_return_at ?? data.expectedReturnAt)!;
     const passengerCount = (data.passenger_count ?? data.passengerCount)!;
+    const passengerNameRaw = data.passenger_name ?? data.passengerName ?? null;
+    const passengerName = passengerNameRaw?.trim() ? passengerNameRaw.trim() : null;
+    const passengerPhoneRaw = data.passenger_phone ?? data.passengerPhone ?? null;
+    const passengerPhone = passengerPhoneRaw?.trim() ? passengerPhoneRaw.trim() : null;
     const serviceType = (data.service_type ?? data.serviceType ?? 'DROP_OFF') as 'DROP_OFF' | 'STANDBY';
     const purpose = (data.purpose?.trim()) || (serviceType === 'STANDBY' ? 'Layanan Standby' : 'Layanan Drop Off');
 
@@ -393,6 +411,8 @@ export const createBookingSchema = z
       departureAt,
       expectedReturnAt,
       passengerCount,
+      passengerName,
+      passengerPhone,
       purpose,
       notes: data.notes ?? null,
       serviceType,

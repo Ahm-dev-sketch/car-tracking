@@ -14,6 +14,7 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Icon } from '@/components/ui/Icon';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateStatus } from '@/lib/i18n';
+import { DriverAttendancePanel } from '@/components/admin/DriverAttendancePanel';
 
 interface OperationalLocation {
   id: string;
@@ -49,6 +50,9 @@ function AdminDriversContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
+  const [activeTab, setActiveTab] = useState<'drivers' | 'attendance'>(
+    searchParams.get('tab') === 'attendance' ? 'attendance' : 'drivers'
+  );
   const [drivers, setDrivers] = useState<DriverItem[]>([]);
   const [locations, setLocations] = useState<OperationalLocation[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
@@ -178,10 +182,11 @@ function AdminDriversContent() {
         search: searchRef.current,
         status: statusFilter,
         locationId: locationFilter,
+        tab: activeTab === 'attendance' ? 'attendance' : '',
       });
     }, 0);
     return () => clearTimeout(timer);
-  }, [fetchDrivers, syncUrlParams, statusFilter, locationFilter]);
+  }, [fetchDrivers, syncUrlParams, statusFilter, locationFilter, activeTab]);
 
   // Keep driver statuses, assigned vehicles, and availability live without manual page refresh
   useEffect(() => {
@@ -473,23 +478,63 @@ function AdminDriversContent() {
 
   return (
     <div className="space-y-6">
-      <div className="mb-7 flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mb-4 flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{t.adminPages.drivers.heading}</h1>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">{t.adminPages.drivers.description}</p>
         </div>
+        {activeTab === 'drivers' && (
+          <button
+            type="button"
+            onClick={() => {
+              setIsAddOpen(true);
+              setAddError(null);
+            }}
+            className="button-primary inline-flex cursor-pointer items-center gap-1.5 self-start sm:self-auto"
+          >
+            <Icon name="plus" className="size-4" />
+            <span>{t.adminPages.drivers.addDriverBtn}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Tab switcher */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
         <button
           type="button"
           onClick={() => {
-            setIsAddOpen(true);
-            setAddError(null);
+            setActiveTab('drivers');
+            syncUrlParams({ search, status: statusFilter, locationId: locationFilter, tab: '' });
           }}
-          className="button-primary inline-flex cursor-pointer items-center gap-1.5 self-start sm:self-auto"
+          className={`cursor-pointer rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+            activeTab === 'drivers'
+              ? 'bg-slate-900 text-white'
+              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          }`}
         >
-          <Icon name="plus" className="size-4" />
-          <span>{t.adminPages.drivers.addDriverBtn}</span>
+          {t.adminPages.drivers.tabDrivers}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('attendance');
+            syncUrlParams({ search, status: statusFilter, locationId: locationFilter, tab: 'attendance' });
+          }}
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+            activeTab === 'attendance'
+              ? 'bg-[#991B1B] text-white'
+              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          }`}
+        >
+          <Icon name="calendar" className="size-3.5" />
+          <span>{t.adminPages.drivers.tabAttendance}</span>
         </button>
       </div>
+
+      {activeTab === 'attendance' ? (
+        <DriverAttendancePanel />
+      ) : (
+        <>
 
       {/* Summary strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -579,6 +624,8 @@ function AdminDriversContent() {
         totalRecords={totalRecords}
         onPageChange={(p) => fetchDrivers(p)}
       />
+        </>
+      )}
 
       {/* Add Driver Modal */}
       <Modal

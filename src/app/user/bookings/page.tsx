@@ -40,6 +40,8 @@ interface Booking {
   departureAt: string;
   expectedReturnAt: string;
   passengerCount: number;
+  passengerName?: string | null;
+  passengerPhone?: string | null;
   purpose: string;
   notes?: string | null;
   status: string;
@@ -1034,6 +1036,12 @@ function UserBookingsContent() {
                 <span className="font-medium tabular-nums text-slate-900">
                   {format(t.userPages.bookings.passengersCount, { count: selectedBooking.passengerCount })}
                 </span>
+                {selectedBooking.passengerName && (
+                  <span className="mt-0.5 block text-[11px] text-slate-600">
+                    {selectedBooking.passengerName}
+                    {selectedBooking.passengerPhone ? ` (${selectedBooking.passengerPhone})` : ''}
+                  </span>
+                )}
               </div>
               <div>
                 <span className="block text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.userPages.bookings.purposeLabel}</span>

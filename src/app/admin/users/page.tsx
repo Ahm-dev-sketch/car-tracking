@@ -11,12 +11,14 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Icon } from '@/components/ui/Icon';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateRole } from '@/lib/i18n';
+import { KCIC_DEPARTMENTS } from '@/lib/departments';
 
 interface UserItem {
   id: string;
   name: string;
   email: string;
   phone: string;
+  department?: string | null;
   isActive: boolean;
   role: {
     id: string;
@@ -48,10 +50,22 @@ export default function AdminUsersPage() {
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formPhone, setFormPhone] = useState('');
+  const [formDepartment, setFormDepartment] = useState('');
+  const [formAllowDuplicateDept, setFormAllowDuplicateDept] = useState(false);
   const [formPassword, setFormPassword] = useState('');
   const [formRoleId, setFormRoleId] = useState('');
   const [isSubmittingCreate, setIsSubmittingCreate] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+
+  // Edit User / PIC Modal
+  const [editingUser, setEditingUser] = useState<UserItem | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editDepartment, setEditDepartment] = useState('');
+  const [editRoleId, setEditRoleId] = useState('');
+  const [editAllowDuplicateDept, setEditAllowDuplicateDept] = useState(false);
+  const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   // Reset Password Modal
   const [resettingUser, setResettingUser] = useState<UserItem | null>(null);
@@ -122,10 +136,41 @@ export default function AdminUsersPage() {
     setFormName('');
     setFormEmail('');
     setFormPhone('');
+    setFormDepartment('');
+    setFormAllowDuplicateDept(false);
     setFormPassword('');
-    setFormRoleId(roles[0]?.id || '');
+    const userRoleDefault = roles.find((r) => r.code === 'USER')?.id || roles[0]?.id || '';
+    setFormRoleId(userRoleDefault);
     setCreateError(null);
     setIsCreateOpen(true);
+  };
+
+  const handleOpenEdit = (u: UserItem) => {
+    setEditingUser(u);
+    setEditName(u.name);
+    setEditPhone(u.phone);
+    setEditDepartment(u.department || '');
+    setEditRoleId(u.role.id);
+    setEditAllowDuplicateDept(false);
+    setEditError(null);
+  };
+
+  const findActiveDepartmentConflict = (
+    deptValue: string,
+    roleIdValue: string,
+    excludeId?: string
+  ): UserItem | undefined => {
+    const trimmed = deptValue.trim().toLowerCase();
+    if (!trimmed) return undefined;
+    const roleObj = roles.find((r) => r.id === roleIdValue);
+    if (roleObj && roleObj.code !== 'USER') return undefined;
+    return users.find(
+      (u) =>
+        u.id !== excludeId &&
+        u.isActive &&
+        u.role.code === 'USER' &&
+        (u.department || '').trim().toLowerCase() === trimmed
+    );
   };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
@@ -141,6 +186,8 @@ export default function AdminUsersPage() {
           name: formName.trim(),
           email: formEmail.trim().toLowerCase(),
           phone: formPhone.trim(),
+          department: formDepartment.trim() || null,
+          allowDuplicateDepartment: formAllowDuplicateDept,
           password: formPassword,
           roleId: formRoleId,
         }),
@@ -157,6 +204,39 @@ export default function AdminUsersPage() {
       setCreateError(t.common.networkError);
     } finally {
       setIsSubmittingCreate(false);
+    }
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setIsSubmittingEdit(true);
+    setEditError(null);
+
+    try {
+      const res = await fetch(`/api/admin/users/${editingUser.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: editName.trim(),
+          phone: editPhone.trim(),
+          department: editDepartment.trim() || null,
+          roleId: editRoleId,
+          allowDuplicateDepartment: editAllowDuplicateDept,
+        }),
+      });
+
+      if (res.ok) {
+        setEditingUser(null);
+        fetchUsers(page);
+      } else {
+        const err = await res.json();
+        setEditError(err.error?.message || t.common.genericError);
+      }
+    } catch {
+      setEditError(t.common.networkError);
+    } finally {
+      setIsSubmittingEdit(false);
     }
   };
 
@@ -223,6 +303,23 @@ export default function AdminUsersPage() {
       ),
     },
     {
+      header: t.adminPages.users.colDepartment,
+      cell: (u) =>
+        u.department ? (
+          <div className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-800">
+            <Icon name="building" className="size-3.5 shrink-0 text-[#991B1B]" />
+            <span>{u.department}</span>
+            {u.role.code === 'USER' && (
+              <span className="rounded bg-brand-50 px-1 py-0.2 text-[9px] font-bold uppercase text-brand-700">
+                {t.adminPages.users.picBadge}
+              </span>
+            )}
+          </div>
+        ) : (
+          <span className="text-xs text-slate-400">{t.adminPages.users.noDepartment}</span>
+        ),
+    },
+    {
       header: t.adminPages.users.colPhone,
       accessorKey: 'phone',
       cell: (u) => <span className="font-mono text-xs tabular-nums text-slate-700">{u.phone}</span>,
@@ -261,6 +358,14 @@ export default function AdminUsersPage() {
       header: t.adminPages.users.colActions,
       cell: (u) => (
         <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            onClick={() => handleOpenEdit(u)}
+            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            {t.adminPages.users.editUserBtn}
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -436,6 +541,47 @@ export default function AdminUsersPage() {
             </FormField>
           </div>
 
+          <FormField label={t.adminPages.users.departmentLabel} hint={t.adminPages.users.departmentHint}>
+            <input
+              type="text"
+              list="kcic-departments-list"
+              placeholder={t.adminPages.users.departmentPlaceholder}
+              value={formDepartment}
+              onChange={(e) => {
+                setFormDepartment(e.target.value);
+                setFormAllowDuplicateDept(false);
+              }}
+            />
+          </FormField>
+
+          {(() => {
+            const conflict = findActiveDepartmentConflict(formDepartment, formRoleId);
+            if (!conflict) return null;
+            return (
+              <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+                <div className="flex items-start gap-2">
+                  <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-amber-700" />
+                  <p className="font-medium leading-snug">
+                    {format(t.adminPages.users.duplicatePicWarning, {
+                      dept: formDepartment.trim(),
+                      name: conflict.name,
+                      email: conflict.email,
+                    })}
+                  </p>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={formAllowDuplicateDept}
+                    onChange={(e) => setFormAllowDuplicateDept(e.target.checked)}
+                    className="size-3.5 rounded border-amber-400 text-[#991B1B]"
+                  />
+                  <span>{t.adminPages.users.allowDuplicatePicLabel}</span>
+                </label>
+              </div>
+            );
+          })()}
+
           <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-3">
             <button
               type="button"
@@ -456,6 +602,119 @@ export default function AdminUsersPage() {
           </div>
         </form>
       </Modal>
+
+      {/* Edit User / Department PIC Modal */}
+      <Modal
+        isOpen={Boolean(editingUser)}
+        onClose={() => setEditingUser(null)}
+        title={editingUser ? format(t.adminPages.users.editModalTitle, { name: editingUser.name }) : ''}
+        maxWidth="md"
+      >
+        {editError && <ErrorBanner message={editError} className="mb-4" onDismiss={() => setEditError(null)} />}
+
+        <form onSubmit={handleEditSubmit} className="space-y-4">
+          <FormField label={t.adminPages.users.fullNameLabel} required>
+            <input
+              type="text"
+              required
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+            />
+          </FormField>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormField label={t.adminPages.users.phoneLabel} required>
+              <input
+                type="tel"
+                required
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                className="tabular-nums"
+              />
+            </FormField>
+
+            <FormField label={t.adminPages.users.assignRoleLabel} required>
+              <select
+                required
+                value={editRoleId}
+                onChange={(e) => setEditRoleId(e.target.value)}
+              >
+                {roles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {translateRole(locale, r.code)} ({r.code})
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          </div>
+
+          <FormField label={t.adminPages.users.departmentLabel} hint={t.adminPages.users.departmentHint}>
+            <input
+              type="text"
+              list="kcic-departments-list"
+              placeholder={t.adminPages.users.departmentPlaceholder}
+              value={editDepartment}
+              onChange={(e) => {
+                setEditDepartment(e.target.value);
+                setEditAllowDuplicateDept(false);
+              }}
+            />
+          </FormField>
+
+          {(() => {
+            const conflict = findActiveDepartmentConflict(editDepartment, editRoleId, editingUser?.id);
+            if (!conflict) return null;
+            return (
+              <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+                <div className="flex items-start gap-2">
+                  <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-amber-700" />
+                  <p className="font-medium leading-snug">
+                    {format(t.adminPages.users.duplicatePicWarning, {
+                      dept: editDepartment.trim(),
+                      name: conflict.name,
+                      email: conflict.email,
+                    })}
+                  </p>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={editAllowDuplicateDept}
+                    onChange={(e) => setEditAllowDuplicateDept(e.target.checked)}
+                    className="size-3.5 rounded border-amber-400 text-[#991B1B]"
+                  />
+                  <span>{t.adminPages.users.allowDuplicatePicLabel}</span>
+                </label>
+              </div>
+            );
+          })()}
+
+          <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-3">
+            <button
+              type="button"
+              disabled={isSubmittingEdit}
+              onClick={() => setEditingUser(null)}
+              className="min-h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+            >
+              {t.common.cancel}
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmittingEdit}
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
+            >
+              {isSubmittingEdit && <Spinner size="sm" className="text-white" />}
+              {t.adminPages.users.saveUserBtn}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <datalist id="kcic-departments-list">
+        {KCIC_DEPARTMENTS.map((dept) => (
+          <option key={dept} value={dept} />
+        ))}
+      </datalist>
 
       {/* Reset Password Modal */}
       <Modal

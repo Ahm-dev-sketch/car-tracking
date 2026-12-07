@@ -108,6 +108,14 @@ enum RelocationStatus {
   CANCELLED
 }
 
+enum AttendanceStatus {
+  PRESENT
+  LEAVE
+  SICK
+  PERMISSION
+  ABSENT
+}
+
 model Location {
   id        String   @id @default(cuid())
   name      String
@@ -145,6 +153,7 @@ model User {
   passwordHash  String         @map("password_hash")
   name          String
   phone         String
+  department    String?
   roleId        String         @map("role_id")
   role          Role           @relation(fields: [roleId], references: [id], onDelete: Restrict)
   avatarUrl     String?        @map("avatar_url")
@@ -152,13 +161,15 @@ model User {
   createdAt     DateTime       @default(now()) @map("created_at")
   updatedAt     DateTime       @updatedAt @map("updated_at")
 
-  driver        Driver?
-  auditLogs     AuditLog[]
-  bookings      Booking[]
-  notifications Notification[]
-  relocations   VehicleRelocation[] @relation("RelocationCreatedBy")
+  driver              Driver?
+  auditLogs           AuditLog[]
+  bookings            Booking[]
+  notifications       Notification[]
+  relocations         VehicleRelocation[] @relation("RelocationCreatedBy")
+  recordedAttendances DriverAttendance[]  @relation("AttendanceRecordedBy")
 
   @@index([roleId])
+  @@index([department])
   @@map("users")
 }
 
@@ -218,6 +229,7 @@ model Driver {
   sessions         DriverSession[]
   offers           BookingOffer[]
   relocations      VehicleRelocation[]
+  attendances      DriverAttendance[]
 
   @@map("drivers")
 }
@@ -278,6 +290,8 @@ model Booking {
   departureAt           DateTime      @map("departure_at")
   expectedReturnAt      DateTime      @map("expected_return_at")
   passengerCount        Int           @map("passenger_count")
+  passengerName         String?       @map("passenger_name")
+  passengerPhone        String?       @map("passenger_phone")
   purpose               String
   notes                 String?
   serviceType           ServiceType   @default(DROP_OFF) @map("service_type")
@@ -498,4 +512,22 @@ model VehicleRelocation {
   @@index([toLocationId])
   @@index([createdById])
   @@map("vehicle_relocations")
+}
+
+model DriverAttendance {
+  id           String           @id @default(cuid())
+  driverId     String           @map("driver_id")
+  driver       Driver           @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  date         DateTime         @db.Date
+  status       AttendanceStatus @default(PRESENT)
+  notes        String?
+  recordedById String           @map("recorded_by_id")
+  recordedBy   User             @relation("AttendanceRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  @@unique([driverId, date])
+  @@index([date])
+  @@index([status, date])
+  @@map("driver_attendances")
 }

@@ -55,6 +55,8 @@ const paths = {
   rotateCcw: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
   zoomIn: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm10 2-4.35-4.35M11 8v6M8 11h6',
   fuel: 'M3 22V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 22h10M13 10h2a2 2 0 0 1 2 2v5a2 2 0 0 0 4 0V9.5L18.5 7M6 8h4v4H6z',
+  barChart: 'M18 20V10M12 20V4M6 20v-6',
+  building: 'M3 21h18M5 21V7l8-4v18M19 21V11l-6-4M9 9v.01M9 12v.01M9 15v.01M9 18v.01',
 } satisfies Record<string, string>;
 
 export type IconName = keyof typeof paths;

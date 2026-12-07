@@ -24,13 +24,21 @@ export const PATCH = withErrorHandling(
 
     const isActive =
       validated.is_active !== undefined ? validated.is_active : validated.isActive;
+    const roleId = validated.roleId ?? validated.role_id;
+    const allowDuplicateDepartment =
+      validated.allowDuplicateDepartment ?? validated.allow_duplicate_department ?? false;
 
     const ctx = getClientContext(req, user.id);
     const updated = await updateUser(
       id,
       {
+        name: validated.name,
+        phone: validated.phone,
+        department: validated.department,
+        roleId,
         isActive,
         password: validated.password,
+        allowDuplicateDepartment,
       },
       ctx
     );

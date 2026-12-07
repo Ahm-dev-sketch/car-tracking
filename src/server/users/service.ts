@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { ApiError } from '@/lib/errors';
 import { logAuditEvent } from '@/server/audit';
 import { assertDriverCanDeactivate } from '@/server/drivers/service';
+import { normalizeDepartmentName } from '@/lib/departments';
 
 export interface UserMutationContext {
   actorUserId?: string | null;
@@ -17,17 +18,72 @@ export interface CreateUserInput {
   phone: string;
   password: string;
   roleId: string;
+  department?: string | null;
+  allowDuplicateDepartment?: boolean;
 }
 
 export interface UpdateUserInput {
+  name?: string;
+  phone?: string;
+  department?: string | null;
+  roleId?: string;
   isActive?: boolean;
   password?: string;
+  allowDuplicateDepartment?: boolean;
 }
 
 export interface UserQueryFilters {
   page?: number;
   limit?: number;
   search?: string;
+}
+
+const userPublicSelect = {
+  id: true,
+  email: true,
+  name: true,
+  phone: true,
+  department: true,
+  isActive: true,
+  role: { select: { id: true, code: true, name: true } },
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.UserSelect;
+
+async function assertUniqueActiveDepartmentPic(params: {
+  department: string | null;
+  roleCode: string;
+  isActive: boolean;
+  excludeUserId?: string;
+  allowDuplicate?: boolean;
+}) {
+  if (
+    !params.department ||
+    params.roleCode !== 'USER' ||
+    !params.isActive ||
+    params.allowDuplicate
+  ) {
+    return;
+  }
+
+  const existingPic = await prisma.user.findFirst({
+    where: {
+      ...(params.excludeUserId ? { id: { not: params.excludeUserId } } : {}),
+      isActive: true,
+      role: { code: 'USER' },
+      department: { equals: params.department, mode: 'insensitive' },
+    },
+    select: { id: true, name: true, email: true, department: true },
+  });
+
+  if (existingPic) {
+    throw new ApiError(
+      409,
+      'DEPARTMENT_PIC_EXISTS',
+      `Departemen "${params.department}" sudah memiliki PIC aktif (${existingPic.name} — ${existingPic.email})`,
+      { existingPic }
+    );
+  }
 }
 
 export async function createUser(
@@ -46,6 +102,14 @@ export async function createUser(
     throw new ApiError(400, 'INVALID_ROLE', 'The specified role does not exist');
   }
 
+  const department = normalizeDepartmentName(input.department);
+  await assertUniqueActiveDepartmentPic({
+    department,
+    roleCode: role.code,
+    isActive: true,
+    allowDuplicate: input.allowDuplicateDepartment,
+  });
+
   const passwordHash = await bcrypt.hash(input.password, 10);
 
   const user = await prisma.user.create({
@@ -53,19 +117,11 @@ export async function createUser(
       email,
       name: input.name,
       phone: input.phone,
+      department,
       passwordHash,
       roleId: input.roleId,
     },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      phone: true,
-      isActive: true,
-      role: { select: { id: true, code: true, name: true } },
-      createdAt: true,
-      updatedAt: true,
-    },
+    select: userPublicSelect,
   });
 
   await logAuditEvent({
@@ -73,7 +129,7 @@ export async function createUser(
     action: 'CREATE_USER',
     entityType: 'User',
     entityId: user.id,
-    newValue: { email: user.email, role: user.role.code },
+    newValue: { email: user.email, role: user.role.code, department: user.department },
     ip: ctx?.ip,
     userAgent: ctx?.userAgent,
   });
@@ -86,12 +142,48 @@ export async function updateUser(
   input: UpdateUserInput,
   ctx?: UserMutationContext
 ) {
-  const existing = await prisma.user.findUnique({ where: { id } });
+  const existing = await prisma.user.findUnique({
+    where: { id },
+    include: { role: true },
+  });
   if (!existing) {
     throw new ApiError(404, 'NOT_FOUND', 'User not found');
   }
 
+  let targetRoleCode = existing.role?.code ?? '';
+  if (input.roleId && input.roleId !== existing.roleId) {
+    const newRole = await prisma.role.findUnique({ where: { id: input.roleId } });
+    if (!newRole) {
+      throw new ApiError(400, 'INVALID_ROLE', 'The specified role does not exist');
+    }
+    targetRoleCode = newRole.code;
+  }
+
+  const nextDepartment =
+    input.department !== undefined ? normalizeDepartmentName(input.department) : existing.department;
+  const nextIsActive = input.isActive !== undefined ? input.isActive : existing.isActive;
+
+  await assertUniqueActiveDepartmentPic({
+    department: nextDepartment,
+    roleCode: targetRoleCode,
+    isActive: nextIsActive,
+    excludeUserId: id,
+    allowDuplicate: input.allowDuplicateDepartment,
+  });
+
   const data: Prisma.UserUpdateInput = {};
+  if (input.name !== undefined) {
+    data.name = input.name.trim();
+  }
+  if (input.phone !== undefined) {
+    data.phone = input.phone.trim();
+  }
+  if (input.department !== undefined) {
+    data.department = nextDepartment;
+  }
+  if (input.roleId !== undefined) {
+    data.role = { connect: { id: input.roleId } };
+  }
   if (input.isActive !== undefined) {
     data.isActive = input.isActive;
   }
@@ -110,16 +202,7 @@ export async function updateUser(
     return tx.user.update({
       where: { id },
       data,
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        phone: true,
-        isActive: true,
-        role: { select: { id: true, code: true, name: true } },
-        createdAt: true,
-        updatedAt: true,
-      },
+      select: userPublicSelect,
     });
   }, {
     maxWait: 15000,
@@ -131,9 +214,15 @@ export async function updateUser(
     action: 'UPDATE_USER',
     entityType: 'User',
     entityId: user.id,
-    oldValue: { isActive: existing.isActive },
+    oldValue: {
+      isActive: existing.isActive,
+      department: existing.department,
+      name: existing.name,
+    },
     newValue: {
       isActive: user.isActive,
+      department: user.department,
+      name: user.name,
       passwordReset: Boolean(input.password),
     },
     ip: ctx?.ip,
@@ -154,6 +243,7 @@ export async function listUsers(filters: UserQueryFilters) {
     where.OR = [
       { name: { contains: s, mode: 'insensitive' } },
       { email: { contains: s, mode: 'insensitive' } },
+      { department: { contains: s, mode: 'insensitive' } },
     ];
   }
 
@@ -164,16 +254,7 @@ export async function listUsers(filters: UserQueryFilters) {
       skip,
       take: limit,
       orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        phone: true,
-        isActive: true,
-        role: { select: { id: true, code: true, name: true } },
-        createdAt: true,
-        updatedAt: true,
-      },
+      select: userPublicSelect,
     }),
   ]);
 

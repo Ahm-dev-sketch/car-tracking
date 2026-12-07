@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import { Modal } from '@/components/ui/Modal';
 import { FormField } from '@/components/ui/FormField';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -78,6 +79,7 @@ export function BookingModal({
   initialDestinationUrl = null,
 }: BookingModalProps) {
   const router = useRouter();
+  const { data: session } = useSession();
   const { locale, t, format } = useTranslation();
 
   // Locations list
@@ -91,6 +93,8 @@ export function BookingModal({
   const [departureAt, setDepartureAt] = useState('');
   const [expectedReturnAt, setExpectedReturnAt] = useState('');
   const [passengerCount, setPassengerCount] = useState('1');
+  const [passengerName, setPassengerName] = useState('');
+  const [passengerPhone, setPassengerPhone] = useState('');
   const [purpose, setPurpose] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -282,6 +286,8 @@ export function BookingModal({
       setDropOffTime(timeStr);
       setServiceType('DROP_OFF');
       setPassengerCount('1');
+      setPassengerName(session?.user?.name || '');
+      setPassengerPhone(session?.user?.phone || '');
       setPurpose('');
       setNotes('');
       setFormError(null);
@@ -521,6 +527,8 @@ export function BookingModal({
       departureAt: depDate.toISOString(),
       expectedReturnAt: retDate.toISOString(),
       passengerCount: normalizedPassengerCount,
+      passengerName: passengerName.trim() || undefined,
+      passengerPhone: passengerPhone.trim() || undefined,
       purpose: effectivePurpose,
       notes: autoNote || undefined,
       serviceType,
@@ -1392,6 +1400,42 @@ export function BookingModal({
               </FormField>
             </div>
           )}
+
+          {/* Department PIC indicator & Actual Passenger */}
+          {session?.user?.department && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                <Icon name="building" className="size-4 shrink-0 text-[#991B1B]" />
+                <span className="font-semibold text-slate-900">{session.user.department}</span>
+              </div>
+              <span className="text-[11px] font-medium text-slate-500">
+                {t.bookingModal.picDepartmentBanner}: {session.user.name}
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField label={t.bookingModal.passengerNameLabel} name="passengerName">
+              <input
+                id="passengerName"
+                type="text"
+                value={passengerName}
+                onChange={(e) => setPassengerName(e.target.value)}
+                placeholder={t.bookingModal.passengerNamePlaceholder}
+              />
+            </FormField>
+
+            <FormField label={t.bookingModal.passengerPhoneLabel} name="passengerPhone">
+              <input
+                id="passengerPhone"
+                type="tel"
+                value={passengerPhone}
+                onChange={(e) => setPassengerPhone(e.target.value)}
+                placeholder={t.bookingModal.passengerPhonePlaceholder}
+                className="tabular-nums"
+              />
+            </FormField>
+          </div>
 
           {/* Passenger count & Purpose */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

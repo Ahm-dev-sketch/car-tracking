@@ -90,7 +90,7 @@ export function BookingModal({
   const [destination, setDestination] = useState('');
   const [departureAt, setDepartureAt] = useState('');
   const [expectedReturnAt, setExpectedReturnAt] = useState('');
-  const [passengerCount, setPassengerCount] = useState(1);
+  const [passengerCount, setPassengerCount] = useState('1');
   const [purpose, setPurpose] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -281,7 +281,7 @@ export function BookingModal({
       setDropOffDate(todayStr);
       setDropOffTime(timeStr);
       setServiceType('DROP_OFF');
-      setPassengerCount(1);
+      setPassengerCount('1');
       setPurpose('');
       setNotes('');
       setFormError(null);
@@ -508,13 +508,19 @@ export function BookingModal({
       ? [notes.trim(), format(t.bookingModal.dropOffAutoNoteTag, { date: dropOffDate, time: dropOffTime })].filter(Boolean).join(' ')
       : notes.trim() || undefined;
 
+    const maxPassengers = preferredVehicle ? preferredVehicle.seatingCapacity : 50;
+    const parsedPassengerCount = Number.parseInt(passengerCount, 10);
+    const normalizedPassengerCount = Number.isFinite(parsedPassengerCount)
+      ? Math.max(1, Math.min(maxPassengers, parsedPassengerCount))
+      : 1;
+
     const payload = {
       operationalLocationId,
       pickupLocation: pickupLocation.trim(),
       destination: destination.trim(),
       departureAt: depDate.toISOString(),
       expectedReturnAt: retDate.toISOString(),
-      passengerCount: Number(passengerCount),
+      passengerCount: normalizedPassengerCount,
       purpose: effectivePurpose,
       notes: autoNote || undefined,
       serviceType,
@@ -600,7 +606,7 @@ export function BookingModal({
       plateNumber: alt.plateNumber,
       brand: alt.brand,
       model: alt.model,
-      seatingCapacity: alt.seatingCapacity || passengerCount,
+      seatingCapacity: alt.seatingCapacity || Math.max(1, Number.parseInt(passengerCount, 10) || 1),
     });
     setNoDriverState(null);
     handleSubmit(undefined, alt.id);
@@ -1393,11 +1399,28 @@ export function BookingModal({
               <input
                 id="passengerCount"
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={preferredVehicle ? preferredVehicle.seatingCapacity : 50}
                 required
                 value={passengerCount}
-                onChange={(e) => setPassengerCount(Math.max(1, parseInt(e.target.value) || 1))}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === '') {
+                    setPassengerCount('');
+                    return;
+                  }
+                  setPassengerCount(raw.replace(/\D/g, ''));
+                }}
+                onBlur={() => {
+                  const maxCap = preferredVehicle ? preferredVehicle.seatingCapacity : 50;
+                  const parsed = Number.parseInt(passengerCount, 10);
+                  if (!Number.isFinite(parsed) || parsed < 1) {
+                    setPassengerCount('1');
+                  } else {
+                    setPassengerCount(String(Math.min(maxCap, parsed)));
+                  }
+                }}
                 className="tabular-nums"
               />
             </FormField>

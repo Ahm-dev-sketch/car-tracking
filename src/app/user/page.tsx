@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -9,7 +9,7 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { IosInstallHint } from '@/components/providers/InstallPrompt';
 import { Icon as OverviewIcon } from '@/components/ui/Icon';
 import { GreetingClock } from '@/components/ui/GreetingClock';
-import { selectNextDeparture } from '@/lib/booking-status';
+import { selectActiveFocusBooking, selectNextDeparture } from '@/lib/booking-status';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { MotionBentoCard } from '@/components/ui/MotionBentoCard';
 import {
@@ -31,6 +31,7 @@ interface Booking {
   status: string;
   createdAt: string;
   notaDinasUrl?: string | null;
+  rejectedReason?: string | null;
   vehicle?: {
     id: string;
     plateNumber: string;
@@ -58,21 +59,22 @@ export default function UserOverviewPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (status !== 'authenticated') return;
-    async function loadData() {
-      setIsLoading(true);
-      setFetchError(null);
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setIsLoading(true);
+        setFetchError(null);
+      }
       try {
         const [bookingsRes, vehiclesRes] = await Promise.all([
-          fetch('/api/bookings?limit=5'),
-          fetch('/api/vehicles?status=AVAILABLE&limit=1'),
+          fetch('/api/bookings?limit=5', { cache: 'no-store' }),
+          fetch('/api/vehicles?status=AVAILABLE&limit=1', { cache: 'no-store' }),
         ]);
 
         if (bookingsRes.ok) {
           const bJson = await bookingsRes.json();
           setBookings(bJson.data || []);
-        } else {
+        } else if (!silent) {
           setFetchError(t.userPages.bookings.failedLoad);
         }
 
@@ -81,25 +83,60 @@ export default function UserOverviewPage() {
           setAvailableCount(vJson.pagination?.total ?? 0);
         }
       } catch {
-        setFetchError(t.common.networkError);
+        if (!silent) {
+          setFetchError(t.common.networkError);
+        }
       } finally {
-        setIsLoading(false);
+        if (!silent) {
+          setIsLoading(false);
+        }
       }
-    }
-    loadData();
-  }, [status, t.common.networkError, t.userPages.bookings.failedLoad]);
-
-  const activeBooking = bookings.find((b) =>
-    [
-      'SEARCHING_DRIVER',
-      'DRIVER_NOTIFIED',
-      'DRIVER_ASSIGNED',
-      'DRIVER_EN_ROUTE',
-      'ARRIVED',
-      'IN_PROGRESS',
-      'APPROVED',
-    ].includes(b.status)
+    },
+    [t.common.networkError, t.userPages.bookings.failedLoad],
   );
+
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+    const initTimer = setTimeout(() => {
+      void loadData(false);
+    }, 0);
+
+    const handleRefresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void loadData(true);
+    };
+
+    window.addEventListener('bookings:changed', handleRefresh);
+    window.addEventListener('focus', handleRefresh);
+    document.addEventListener('visibilitychange', handleRefresh);
+
+    return () => {
+      clearTimeout(initTimer);
+      window.removeEventListener('bookings:changed', handleRefresh);
+      window.removeEventListener('focus', handleRefresh);
+      document.removeEventListener('visibilitychange', handleRefresh);
+    };
+  }, [status, loadData]);
+
+  const activeBooking = selectActiveFocusBooking(bookings);
+  const needsNotaUpload =
+    activeBooking?.status === 'PENDING_COMPLETION' &&
+    (!activeBooking.notaDinasUrl || Boolean(activeBooking.rejectedReason));
+  const awaitingNotaVerify =
+    activeBooking?.status === 'PENDING_COMPLETION' &&
+    Boolean(activeBooking.notaDinasUrl) &&
+    !activeBooking.rejectedReason;
+
+  const focusEyebrow = needsNotaUpload
+    ? t.userPages.home.actionRequiredEyebrow
+    : awaitingNotaVerify
+    ? t.userPages.home.verifyingEyebrow
+    : t.userPages.home.inFocusEyebrow;
+  const focusTitle = needsNotaUpload
+    ? t.userPages.home.uploadNotaFocusTitle
+    : awaitingNotaVerify
+    ? t.userPages.home.verifyingFocusTitle
+    : t.userPages.home.activeBookingTitle;
 
   const upcomingBooking = selectNextDeparture(bookings);
 
@@ -138,13 +175,13 @@ export default function UserOverviewPage() {
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-                  {t.userPages.home.inFocusEyebrow}
+                  {focusEyebrow}
                 </p>
                 <h2
                   id="active-booking-heading"
                   className="mt-1.5 text-lg font-semibold tracking-tight text-slate-900"
                 >
-                  {t.userPages.home.activeBookingTitle}
+                  {focusTitle}
                 </h2>
               </div>
               <div className="flex size-10 items-center justify-center rounded-lg border border-brand-200 bg-brand-50 text-brand-600">
@@ -240,8 +277,19 @@ export default function UserOverviewPage() {
                     {t.userPages.home.viewBookingBtn}
                     <OverviewIcon name="arrow" className="h-4 w-4" />
                   </Link>
-                  {activeBooking.vehicle &&
-                    ['APPROVED', 'DRIVER_ASSIGNED', 'IN_PROGRESS'].includes(activeBooking.status) && (
+                  {needsNotaUpload ? (
+                    <Link
+                      href={`/user/bookings?upload=${activeBooking.id}`}
+                      className={`${primaryAction} flex-1`}
+                    >
+                      <OverviewIcon name="download" className="h-4 w-4 rotate-180" />
+                      {t.userPages.home.uploadNotaBtn}
+                    </Link>
+                  ) : (
+                    activeBooking.vehicle &&
+                    ['APPROVED', 'DRIVER_ASSIGNED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(
+                      activeBooking.status,
+                    ) && (
                       <Link
                         href={`/user/tracking?vehicleId=${activeBooking.vehicle.id}`}
                         className={`${primaryAction} flex-1`}
@@ -249,7 +297,8 @@ export default function UserOverviewPage() {
                         <OverviewIcon name="tracking" className="h-4 w-4" />
                         {t.userPages.home.trackVehicleBtn}
                       </Link>
-                    )}
+                    )
+                  )}
                 </div>
               </div>
             ) : (
@@ -467,8 +516,20 @@ export default function UserOverviewPage() {
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-2 sm:pl-0">
-                    {booking.vehicle &&
-                      ['APPROVED', 'DRIVER_ASSIGNED', 'IN_PROGRESS'].includes(booking.status) && (
+                    {booking.status === 'PENDING_COMPLETION' &&
+                    (!booking.notaDinasUrl || Boolean(booking.rejectedReason)) ? (
+                      <Link
+                        href={`/user/bookings?upload=${booking.id}`}
+                        className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                      >
+                        <OverviewIcon name="download" className="h-3.5 w-3.5 rotate-180" />
+                        {t.userPages.home.uploadNotaShortBtn}
+                      </Link>
+                    ) : (
+                      booking.vehicle &&
+                      ['APPROVED', 'DRIVER_ASSIGNED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(
+                        booking.status,
+                      ) && (
                         <Link
                           href={`/user/tracking?vehicleId=${booking.vehicle.id}`}
                           className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
@@ -476,7 +537,8 @@ export default function UserOverviewPage() {
                           <OverviewIcon name="tracking" className="h-3.5 w-3.5" />
                           {t.userPages.home.trackBtn}
                         </Link>
-                      )}
+                      )
+                    )}
                     <Link
                       href="/user/bookings"
                       className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"

@@ -166,7 +166,7 @@ function AdminVehiclesContent() {
   const [formBrand, setFormBrand] = useState('');
   const [formModel, setFormModel] = useState('');
   const [formType, setFormType] = useState('SEDAN');
-  const [formSeats, setFormSeats] = useState(5);
+  const [formSeats, setFormSeats] = useState('5');
   const [formTransmission, setFormTransmission] = useState('AUTOMATIC');
   const [formImageUrl, setFormImageUrl] = useState('');
   const [formStatus, setFormStatus] = useState('AVAILABLE');
@@ -346,7 +346,7 @@ function AdminVehiclesContent() {
     setFormBrand('');
     setFormModel('');
     setFormType('SEDAN');
-    setFormSeats(5);
+    setFormSeats('5');
     setFormTransmission('AUTOMATIC');
     setFormImageUrl('');
     setFormStatus('AVAILABLE');
@@ -363,7 +363,7 @@ function AdminVehiclesContent() {
     setFormBrand(v.brand);
     setFormModel(v.model);
     setFormType(v.vehicleType);
-    setFormSeats(v.seatingCapacity);
+    setFormSeats(String(v.seatingCapacity));
     setFormTransmission(v.transmission || 'AUTOMATIC');
     setFormImageUrl(v.imageUrl || '');
     setFormStatus(v.status);
@@ -433,7 +433,7 @@ function AdminVehiclesContent() {
       brand: formBrand.trim(),
       model: formModel.trim(),
       vehicleType: formType,
-      seatingCapacity: Number(formSeats),
+      seatingCapacity: Math.max(1, Math.min(50, Number.parseInt(formSeats, 10) || 1)),
       transmission: formTransmission || null,
       imageUrl: formImageUrl.trim() || null,
       status: formStatus,
@@ -1305,11 +1305,19 @@ function AdminVehiclesContent() {
             <FormField label={t.adminPages.vehicles.seatsLabel} required>
               <input
                 type="number"
+                inputMode="numeric"
                 min="1"
                 max="50"
                 required
                 value={formSeats}
-                onChange={(e) => setFormSeats(parseInt(e.target.value) || 1)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setFormSeats(raw === '' ? '' : raw.replace(/\D/g, ''));
+                }}
+                onBlur={() => {
+                  const parsed = Number.parseInt(formSeats, 10);
+                  setFormSeats(!Number.isFinite(parsed) || parsed < 1 ? '1' : String(Math.min(50, parsed)));
+                }}
                 className="tabular-nums"
               />
             </FormField>

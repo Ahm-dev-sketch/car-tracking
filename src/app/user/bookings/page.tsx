@@ -303,6 +303,19 @@ function UserBookingsContent() {
     void acknowledgeRejectedBooking(booking);
   };
 
+  const uploadTargetId = searchParams.get('upload');
+
+  useEffect(() => {
+    if (!uploadTargetId || bookings.length === 0) return;
+    const target = bookings.find((b) => b.id === uploadTargetId && b.status === 'PENDING_COMPLETION');
+    if (!target) return;
+    const timer = setTimeout(() => {
+      setUploadBooking(target);
+      syncUrlParams({ upload: '' });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [uploadTargetId, bookings, syncUrlParams]);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       void fetchBookings(1);

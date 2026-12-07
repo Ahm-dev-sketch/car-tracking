@@ -55,3 +55,39 @@ export function selectNextDeparture<T extends NextDepartureInput>(
     )
     .sort((a, b) => new Date(a.departureAt).getTime() - new Date(b.departureAt).getTime())[0];
 }
+
+export interface ActiveFocusInput {
+  status: string;
+  notaDinasUrl?: string | null;
+  rejectedReason?: string | null;
+}
+
+const LIVE_TRIP_STATUSES = new Set(['IN_PROGRESS', 'ARRIVED', 'DRIVER_EN_ROUTE']);
+
+const ACTIVE_FOCUS_STATUSES = new Set([
+  'PENDING_COMPLETION',
+  'DRIVER_ASSIGNED',
+  'DRIVER_NOTIFIED',
+  'SEARCHING_DRIVER',
+  'APPROVED',
+  'PENDING',
+]);
+
+/**
+ * Pick the single most relevant booking for the passenger home focus card.
+ * Assumes `bookings` is ordered newest-first (createdAt desc):
+ * 1. A trip actively in motion (`IN_PROGRESS`, `ARRIVED`, `DRIVER_EN_ROUTE`).
+ * 2. A completed trip waiting on the user's Nota Dinas upload or revision.
+ * 3. The newest remaining active or pending-verification booking.
+ */
+export function selectActiveFocusBooking<T extends ActiveFocusInput>(
+  bookings: T[],
+): T | undefined {
+  return (
+    bookings.find((b) => LIVE_TRIP_STATUSES.has(b.status)) ??
+    bookings.find(
+      (b) => b.status === 'PENDING_COMPLETION' && (!b.notaDinasUrl || Boolean(b.rejectedReason)),
+    ) ??
+    bookings.find((b) => ACTIVE_FOCUS_STATUSES.has(b.status))
+  );
+}

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PRE_DEPARTURE_STATUSES,
   TERMINAL_STATUSES,
+  selectActiveFocusBooking,
   selectNextDeparture,
 } from './booking-status';
 
@@ -89,5 +90,53 @@ describe('selectNextDeparture', () => {
 
   it('returns undefined for an empty list', () => {
     expect(selectNextDeparture([], NOW)).toBeUndefined();
+  });
+});
+
+describe('selectActiveFocusBooking', () => {
+  it('prioritizes a live trip over everything else', () => {
+    const result = selectActiveFocusBooking([
+      { id: 'pending-nota', status: 'PENDING_COMPLETION', notaDinasUrl: null },
+      { id: 'live', status: 'IN_PROGRESS', notaDinasUrl: null },
+      { id: 'assigned', status: 'DRIVER_ASSIGNED', notaDinasUrl: null },
+    ]);
+    expect(result?.id).toBe('live');
+  });
+
+  it('prioritizes PENDING_COMPLETION awaiting Nota Dinas over older DRIVER_ASSIGNED bookings', () => {
+    const result = selectActiveFocusBooking([
+      { id: 'bk-22', status: 'PENDING_COMPLETION', notaDinasUrl: null },
+      { id: 'bk-18', status: 'DRIVER_ASSIGNED', notaDinasUrl: null },
+    ]);
+    expect(result?.id).toBe('bk-22');
+  });
+
+  it('prioritizes PENDING_COMPLETION with rejected nota even if notaDinasUrl exists', () => {
+    const result = selectActiveFocusBooking([
+      { id: 'bk-old', status: 'DRIVER_ASSIGNED', notaDinasUrl: null },
+      {
+        id: 'bk-revise',
+        status: 'PENDING_COMPLETION',
+        notaDinasUrl: 'https://example.com/nota.pdf',
+        rejectedReason: 'Foto buram',
+      },
+    ]);
+    expect(result?.id).toBe('bk-revise');
+  });
+
+  it('picks newest active/pending-verification booking when no live or missing-nota booking exists', () => {
+    const result = selectActiveFocusBooking([
+      { id: 'bk-new', status: 'PENDING_COMPLETION', notaDinasUrl: 'https://example.com/nota.pdf' },
+      { id: 'bk-old', status: 'DRIVER_ASSIGNED', notaDinasUrl: null },
+    ]);
+    expect(result?.id).toBe('bk-new');
+  });
+
+  it('ignores terminal completed/cancelled/rejected bookings', () => {
+    const result = selectActiveFocusBooking([
+      { id: 'c1', status: 'COMPLETED', notaDinasUrl: 'https://example.com/nota.pdf' },
+      { id: 'c2', status: 'CANCELLED', notaDinasUrl: null },
+    ]);
+    expect(result).toBeUndefined();
   });
 });

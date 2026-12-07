@@ -305,4 +305,21 @@ describe('Multi-unit booking packages & single shared Nota Dinas', () => {
     const count = await getUserActionRequiredCount(picUser.id);
     expect(count).toBe(2);
   });
+
+  it('allows ordering more than 10 vehicles in a single booking without an artificial cap', () => {
+    const units = Array.from({ length: 15 }, () => ({ vehiclePreferenceId: null }));
+    const parsed = createBookingSchema.parse({
+      operationalLocationId: 'loc-hlm',
+      pickupLocation: 'Stasiun Halim',
+      destination: 'Bandung',
+      departureAt: '2026-12-10T08:00:00Z',
+      expectedReturnAt: '2026-12-10T11:00:00Z',
+      passengerCount: 45,
+      unitCount: 15,
+      vehicleUnits: units,
+    });
+
+    expect(parsed.unitCount).toBe(15);
+    expect(parsed.vehicleUnits).toHaveLength(15);
+  });
 });

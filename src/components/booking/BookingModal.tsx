@@ -448,7 +448,6 @@ export function BookingModal({
   );
 
   const handleAddVehicleSlot = () => {
-    if (totalRequestedUnits >= 10) return;
     const nextKey = `extra-unit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setExtraVehicleUnits((prev) => [...prev, { key: nextKey, preferredVehicle: null }]);
   };
@@ -1471,9 +1470,8 @@ export function BookingModal({
               )}
               <button
                 type="button"
-                disabled={totalRequestedUnits >= 10}
                 onClick={handleAddVehicleSlot}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-brand-200 bg-white px-3 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-50 disabled:opacity-50"
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-brand-200 bg-white px-3 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-50"
               >
                 <Icon name="plus" className="size-3.5" />
                 <span>{t.bookingModal.addVehicleBtn}</span>
@@ -1676,9 +1674,8 @@ export function BookingModal({
                 )}
                 <button
                   type="button"
-                  disabled={totalRequestedUnits >= 10}
                   onClick={handleAddVehicleSlot}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-brand-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-700 transition-colors hover:bg-brand-50 disabled:opacity-50"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-brand-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-700 transition-colors hover:bg-brand-50"
                 >
                   <Icon name="plus" className="size-3" />
                   <span>{t.bookingModal.addVehicleBtn}</span>

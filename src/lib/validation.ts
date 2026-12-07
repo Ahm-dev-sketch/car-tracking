@@ -300,10 +300,10 @@ export const createBookingSchema = z
     operationalLocationId: z.string().trim().min(1, 'Operational location is required').optional(),
     vehicle_preference_id: z.string().trim().min(1).optional().nullable(),
     vehiclePreferenceId: z.string().trim().min(1).optional().nullable(),
-    unit_count: z.coerce.number().int().min(1).max(10).optional(),
-    unitCount: z.coerce.number().int().min(1).max(10).optional(),
-    vehicle_units: z.array(bookingUnitInputSchema).min(1).max(10).optional(),
-    vehicleUnits: z.array(bookingUnitInputSchema).min(1).max(10).optional(),
+    unit_count: z.coerce.number().int().min(1).optional(),
+    unitCount: z.coerce.number().int().min(1).optional(),
+    vehicle_units: z.array(bookingUnitInputSchema).min(1).optional(),
+    vehicleUnits: z.array(bookingUnitInputSchema).min(1).optional(),
     pickup_lat: z.coerce.number().optional().nullable(),
     pickupLat: z.coerce.number().optional().nullable(),
     pickup_lng: z.coerce.number().optional().nullable(),
@@ -432,7 +432,7 @@ export const createBookingSchema = z
     const purpose = (data.purpose?.trim()) || (serviceType === 'STANDBY' ? 'Layanan Standby' : 'Layanan Drop Off');
 
     const rawUnits = data.vehicle_units ?? data.vehicleUnits;
-    const requestedUnitCount = Math.max(1, Math.min(10, data.unit_count ?? data.unitCount ?? (rawUnits?.length || 1)));
+    const requestedUnitCount = Math.max(1, data.unit_count ?? data.unitCount ?? (rawUnits?.length || 1));
     const vehicleUnits = rawUnits && rawUnits.length > 0
       ? rawUnits.map((unit) => {
           const uNameRaw = unit.passenger_name ?? unit.passengerName ?? null;

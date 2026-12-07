@@ -231,7 +231,7 @@ export async function createBooking(
   const requestedUnits: BookingUnitInput[] =
     input.vehicleUnits && input.vehicleUnits.length > 0
       ? input.vehicleUnits
-      : Array.from({ length: Math.max(1, Math.min(10, input.unitCount ?? 1)) }, (_, idx) => ({
+      : Array.from({ length: Math.max(1, input.unitCount ?? 1) }, (_, idx) => ({
           vehiclePreferenceId: idx === 0 ? input.vehiclePreferenceId ?? null : null,
           passengerCount: input.passengerCount,
           passengerName: resolvedPassengerName,
@@ -349,7 +349,7 @@ export async function createBooking(
         },
         {
           maxWait: 15000,
-          timeout: 20000,
+          timeout: 60000,
         }
       );
       break;

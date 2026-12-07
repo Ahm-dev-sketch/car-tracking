@@ -36,6 +36,11 @@ import {
 interface AdminBooking {
   id: string;
   bookingNumber: string;
+  bookingGroupId?: string | null;
+  groupCode?: string | null;
+  unitIndex?: number;
+  totalUnits?: number;
+  groupUnits?: AdminBooking[];
   pickupLocation: string;
   destination: string;
   departureAt: string;
@@ -660,12 +665,14 @@ interface FleetDriverOption {
     }
   };
 
-  const handleApproveCompletion = async (bookingId: string) => {
+  const handleApproveCompletion = async (bookingId: string, approveGroup = false) => {
     setApprovingBookingId(bookingId);
     setApiError(null);
     try {
       const res = await fetch(`/api/bookings/${bookingId}/approve-completion`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approveGroup }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -673,15 +680,19 @@ interface FleetDriverOption {
         return;
       }
       const updated = json.data;
-      setBookings((prev) =>
-        prev.map((b) => (b.id === updated.id ? { ...b, ...updated } : b))
-      );
+      if (approveGroup) {
+        void fetchBookings(page);
+      } else {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === updated.id ? { ...b, ...updated } : b))
+        );
+      }
       if (selectedBooking && selectedBooking.id === updated.id) {
         setSelectedBooking((prev) => (prev ? { ...prev, ...updated } : null));
       }
       setSuccessMessage(
         format(t.adminPages.bookings.approveCompletionSuccess, {
-          number: updated.bookingNumber || bookingId,
+          number: approveGroup ? updated.groupCode || updated.bookingNumber || bookingId : updated.bookingNumber || bookingId,
         })
       );
     } catch {
@@ -724,6 +735,7 @@ interface FleetDriverOption {
       );
       setRejectingBooking(null);
       setRejectReason('');
+      void fetchBookings(page);
     } catch {
       setRejectError(t.adminPages.bookings.networkRejectNota);
     } finally {
@@ -739,6 +751,15 @@ interface FleetDriverOption {
         <div>
           <span className="text-sm font-semibold tabular-nums text-slate-900">{b.bookingNumber}</span>
           <div className="mt-1 flex flex-wrap items-center gap-1">
+            {(b.totalUnits ?? 1) > 1 && (
+              <span className="rounded border border-brand-200 bg-brand-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-brand-700">
+                {format(t.adminPages.bookings.packageUnitBadge, {
+                  code: b.groupCode || b.bookingNumber,
+                  index: b.unitIndex ?? 1,
+                  total: b.totalUnits ?? 1,
+                })}
+              </span>
+            )}
             <span
               className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
                 b.serviceType === 'STANDBY'
@@ -979,6 +1000,23 @@ interface FleetDriverOption {
                     {approvingBookingId === b.id && <Spinner size="sm" className="text-white" />}
                     <span>{t.adminPages.bookings.approveDoneBtn}</span>
                   </button>
+                  {(b.groupUnits?.filter((u) => u.status === 'PENDING_COMPLETION' && Boolean(u.notaDinasUrl) && !u.rejectedReason).length ?? 0) > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleApproveCompletion(b.id, true)}
+                      disabled={approvingBookingId === b.id}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100 disabled:opacity-50"
+                    >
+                      <span>
+                        {format(t.adminPages.bookings.approveAllGroupBtn, {
+                          count:
+                            b.groupUnits?.filter(
+                              (u) => u.status === 'PENDING_COMPLETION' && Boolean(u.notaDinasUrl) && !u.rejectedReason
+                            ).length ?? 1,
+                        })}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

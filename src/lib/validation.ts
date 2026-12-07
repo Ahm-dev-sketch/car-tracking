@@ -281,6 +281,17 @@ export const driverQuerySchema = z.object({
   sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
 });
 
+const bookingUnitInputSchema = z.object({
+  vehicle_preference_id: z.string().trim().min(1).optional().nullable(),
+  vehiclePreferenceId: z.string().trim().min(1).optional().nullable(),
+  passenger_count: z.coerce.number().int().min(1).optional(),
+  passengerCount: z.coerce.number().int().min(1).optional(),
+  passenger_name: z.string().trim().max(120).optional().nullable(),
+  passengerName: z.string().trim().max(120).optional().nullable(),
+  passenger_phone: z.string().trim().max(40).optional().nullable(),
+  passengerPhone: z.string().trim().max(40).optional().nullable(),
+});
+
 export const createBookingSchema = z
   .object({
     vehicle_id: z.string().trim().min(1).optional().nullable(),
@@ -289,6 +300,10 @@ export const createBookingSchema = z
     operationalLocationId: z.string().trim().min(1, 'Operational location is required').optional(),
     vehicle_preference_id: z.string().trim().min(1).optional().nullable(),
     vehiclePreferenceId: z.string().trim().min(1).optional().nullable(),
+    unit_count: z.coerce.number().int().min(1).max(10).optional(),
+    unitCount: z.coerce.number().int().min(1).max(10).optional(),
+    vehicle_units: z.array(bookingUnitInputSchema).min(1).max(10).optional(),
+    vehicleUnits: z.array(bookingUnitInputSchema).min(1).max(10).optional(),
     pickup_lat: z.coerce.number().optional().nullable(),
     pickupLat: z.coerce.number().optional().nullable(),
     pickup_lng: z.coerce.number().optional().nullable(),
@@ -378,11 +393,29 @@ export const createBookingSchema = z
         path: ['passenger_count'],
       });
     }
+
+    const rawUnits = data.vehicle_units ?? data.vehicleUnits;
+    if (rawUnits && rawUnits.length > 0) {
+      const seenPrefs = new Set<string>();
+      for (let i = 0; i < rawUnits.length; i++) {
+        const pref = rawUnits[i].vehicle_preference_id ?? rawUnits[i].vehiclePreferenceId;
+        if (pref) {
+          if (seenPrefs.has(pref)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: 'Kendaraan yang sama tidak boleh dipilih dua kali dalam satu pesanan',
+              path: ['vehicleUnits', i],
+            });
+          }
+          seenPrefs.add(pref);
+        }
+      }
+    }
   })
   .transform((data) => {
     const vehicleId = data.vehicle_id ?? data.vehicleId ?? null;
     const operationalLocationId = (data.operational_location_id ?? data.operationalLocationId)!;
-    const vehiclePreferenceId = data.vehicle_preference_id ?? data.vehiclePreferenceId ?? null;
+    const rawVehiclePreferenceId = data.vehicle_preference_id ?? data.vehiclePreferenceId ?? null;
     const pickupLat = data.pickup_lat ?? data.pickupLat ?? null;
     const pickupLng = data.pickup_lng ?? data.pickupLng ?? null;
     const destinationLat = data.destination_lat ?? data.destinationLat ?? null;
@@ -398,10 +431,34 @@ export const createBookingSchema = z
     const serviceType = (data.service_type ?? data.serviceType ?? 'DROP_OFF') as 'DROP_OFF' | 'STANDBY';
     const purpose = (data.purpose?.trim()) || (serviceType === 'STANDBY' ? 'Layanan Standby' : 'Layanan Drop Off');
 
+    const rawUnits = data.vehicle_units ?? data.vehicleUnits;
+    const requestedUnitCount = Math.max(1, Math.min(10, data.unit_count ?? data.unitCount ?? (rawUnits?.length || 1)));
+    const vehicleUnits = rawUnits && rawUnits.length > 0
+      ? rawUnits.map((unit) => {
+          const uNameRaw = unit.passenger_name ?? unit.passengerName ?? null;
+          const uPhoneRaw = unit.passenger_phone ?? unit.passengerPhone ?? null;
+          return {
+            vehiclePreferenceId: unit.vehicle_preference_id ?? unit.vehiclePreferenceId ?? null,
+            passengerCount: unit.passenger_count ?? unit.passengerCount ?? passengerCount,
+            passengerName: uNameRaw?.trim() ? uNameRaw.trim() : passengerName,
+            passengerPhone: uPhoneRaw?.trim() ? uPhoneRaw.trim() : passengerPhone,
+          };
+        })
+      : Array.from({ length: requestedUnitCount }, (_, idx) => ({
+          vehiclePreferenceId: idx === 0 ? rawVehiclePreferenceId : null,
+          passengerCount,
+          passengerName,
+          passengerPhone,
+        }));
+
+    const vehiclePreferenceId = vehicleUnits[0]?.vehiclePreferenceId ?? rawVehiclePreferenceId;
+
     return {
       vehicleId,
       operationalLocationId,
       vehiclePreferenceId,
+      unitCount: vehicleUnits.length,
+      vehicleUnits,
       pickupLat,
       pickupLng,
       destinationLat,

@@ -278,6 +278,10 @@ model AuditLog {
 model Booking {
   id                    String        @id @default(cuid())
   bookingNumber         String        @unique @map("booking_number")
+  bookingGroupId        String?       @map("booking_group_id")
+  groupCode             String?       @map("group_code")
+  unitIndex             Int           @default(1) @map("unit_index")
+  totalUnits            Int           @default(1) @map("total_units")
   userId                String        @map("user_id")
   user                  User          @relation(fields: [userId], references: [id], onDelete: Restrict)
   vehicleId             String?       @map("vehicle_id")
@@ -324,6 +328,7 @@ model Booking {
   @@index([vehiclePreferenceId])
   @@index([status, createdAt], map: "bookings_status_created_at_idx")
   @@index([driverId, status], map: "bookings_driver_id_status_idx")
+  @@index([bookingGroupId], map: "bookings_booking_group_id_idx")
   @@map("bookings")
 }
 

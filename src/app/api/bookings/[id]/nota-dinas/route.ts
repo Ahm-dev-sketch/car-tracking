@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { BookingStatus } from '@prisma/client';
 import path from 'path';
 import crypto from 'crypto';
 import { getSessionUser } from '@/lib/auth-guard';
@@ -224,7 +225,7 @@ async function handleNotaDinasPost(
 
     const storedRef = uploadResult.storagePath || uploadResult.publicUrl;
 
-    // 9. Update Database Record
+    // 9. Update Database Record (and sync Nota Dinas across all units in the same booking group)
     const updated = await prisma.booking.update({
       where: { id },
       data: {
@@ -239,6 +240,24 @@ async function handleNotaDinasPost(
         operationalLocation: true,
       },
     });
+
+    let syncedSiblingCount = 0;
+    const bookingGroupId = (booking as { bookingGroupId?: string | null }).bookingGroupId;
+    if (bookingGroupId && typeof prisma.booking.updateMany === 'function') {
+      const syncResult = await prisma.booking.updateMany({
+        where: {
+          bookingGroupId,
+          id: { not: id },
+          status: { notIn: [BookingStatus.CANCELLED, BookingStatus.REJECTED] },
+        },
+        data: {
+          notaDinasUrl: storedRef,
+          notaDinasFilename: originalName,
+          rejectedReason: null,
+        },
+      });
+      syncedSiblingCount = syncResult.count;
+    }
 
     // 10. Background operations (non-blocking)
     try {
@@ -286,6 +305,7 @@ async function handleNotaDinasPost(
       success: true,
       url: storedRef,
       data: updated,
+      syncedSiblingCount,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Internal server error';

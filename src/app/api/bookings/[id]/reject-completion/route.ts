@@ -63,6 +63,20 @@ export const POST = withErrorHandling(
       },
     });
 
+    const bookingGroupId = (booking as { bookingGroupId?: string | null }).bookingGroupId;
+    if (bookingGroupId && typeof prisma.booking.updateMany === 'function') {
+      await prisma.booking.updateMany({
+        where: {
+          bookingGroupId,
+          id: { not: id },
+          status: BookingStatus.PENDING_COMPLETION,
+        },
+        data: {
+          rejectedReason: reason,
+        },
+      });
+    }
+
     const ctx = getClientContext(req, user.id);
     await logAuditEvent({
       actorUserId: user.id,

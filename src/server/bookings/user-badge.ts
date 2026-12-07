@@ -28,9 +28,17 @@ export function getUserActionRequiredWhere(userId: string): Prisma.BookingWhereI
 }
 
 export async function getUserActionRequiredCount(userId: string): Promise<number> {
-  return prisma.booking.count({
-    where: getUserActionRequiredWhere(userId),
-  });
+  const where = getUserActionRequiredWhere(userId);
+  if (typeof prisma.booking.findMany === 'function') {
+    const rows = await prisma.booking.findMany({
+      where,
+      select: { id: true, bookingGroupId: true },
+    });
+    const keys = new Set(rows.map((r) => r.bookingGroupId ?? r.id));
+    return keys.size;
+  }
+
+  return prisma.booking.count({ where });
 }
 
 export async function acknowledgeRejectedBookings(

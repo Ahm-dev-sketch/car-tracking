@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Prisma, BookingStatus, VehicleStatus, DriverStatus, OfferStatus, DriverSessionStatus, TripStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ApiError } from '@/lib/errors';
@@ -15,10 +16,19 @@ export interface BookingMutationContext {
   userAgent?: string | null;
 }
 
+export interface BookingUnitInput {
+  vehiclePreferenceId?: string | null;
+  passengerCount?: number;
+  passengerName?: string | null;
+  passengerPhone?: string | null;
+}
+
 export interface CreateBookingInput {
   vehicleId?: string | null;
   operationalLocationId?: string;
   vehiclePreferenceId?: string | null;
+  unitCount?: number;
+  vehicleUnits?: BookingUnitInput[];
   pickupLat?: number | null;
   pickupLng?: number | null;
   destinationLat?: number | null;
@@ -218,9 +228,27 @@ export async function createBooking(
   const resolvedPassengerName = input.passengerName?.trim() || actorInfo?.name || null;
   const resolvedPassengerPhone = input.passengerPhone?.trim() || actorInfo?.phone || null;
 
+  const requestedUnits: BookingUnitInput[] =
+    input.vehicleUnits && input.vehicleUnits.length > 0
+      ? input.vehicleUnits
+      : Array.from({ length: Math.max(1, Math.min(10, input.unitCount ?? 1)) }, (_, idx) => ({
+          vehiclePreferenceId: idx === 0 ? input.vehiclePreferenceId ?? null : null,
+          passengerCount: input.passengerCount,
+          passengerName: resolvedPassengerName,
+          passengerPhone: resolvedPassengerPhone,
+        }));
+
+  const isMultiUnit = requestedUnits.length > 1;
   const year = input.departureAt.getFullYear();
   let retries = 3;
-  let created = null;
+  type CreatedBookingPayload = Prisma.BookingGetPayload<{
+    include: {
+      user: { select: { id: true; name: true; email: true; phone: true; department: true } };
+      vehicle: true;
+      operationalLocation: true;
+    };
+  }> & { units?: unknown[] };
+  let created: CreatedBookingPayload | null = null;
 
   while (retries > 0) {
     try {
@@ -237,37 +265,87 @@ export async function createBooking(
             );
           }
 
-          const bookingNumber = await generateBookingNumber(tx, year);
+          if (!isMultiUnit) {
+            const bookingNumber = await generateBookingNumber(tx, year);
+            const singleUnit = requestedUnits[0];
+            return tx.booking.create({
+              data: {
+                bookingNumber,
+                userId,
+                vehicleId: input.vehicleId ?? null,
+                operationalLocationId: operationalLocationId!,
+                vehiclePreferenceId: singleUnit?.vehiclePreferenceId ?? input.vehiclePreferenceId ?? null,
+                pickupLat: input.pickupLat ?? null,
+                pickupLng: input.pickupLng ?? null,
+                destinationLat: input.destinationLat ?? null,
+                destinationLng: input.destinationLng ?? null,
+                pickupLocation: input.pickupLocation,
+                destination: input.destination,
+                departureAt: input.departureAt,
+                expectedReturnAt: input.expectedReturnAt,
+                passengerCount: singleUnit?.passengerCount ?? input.passengerCount,
+                passengerName: singleUnit?.passengerName?.trim() || resolvedPassengerName,
+                passengerPhone: singleUnit?.passengerPhone?.trim() || resolvedPassengerPhone,
+                purpose: input.purpose,
+                notes: input.notes ?? null,
+                serviceType: input.serviceType ?? 'DROP_OFF',
+                status: input.status ?? BookingStatus.PENDING,
+              },
+              include: {
+                user: { select: { id: true, name: true, email: true, phone: true, department: true } },
+                vehicle: true,
+                operationalLocation: true,
+              },
+            });
+          }
 
-          return tx.booking.create({
-            data: {
-              bookingNumber,
-              userId,
-              vehicleId: input.vehicleId ?? null,
-              operationalLocationId: operationalLocationId!,
-              vehiclePreferenceId: input.vehiclePreferenceId ?? null,
-              pickupLat: input.pickupLat ?? null,
-              pickupLng: input.pickupLng ?? null,
-              destinationLat: input.destinationLat ?? null,
-              destinationLng: input.destinationLng ?? null,
-              pickupLocation: input.pickupLocation,
-              destination: input.destination,
-              departureAt: input.departureAt,
-              expectedReturnAt: input.expectedReturnAt,
-              passengerCount: input.passengerCount,
-              passengerName: resolvedPassengerName,
-              passengerPhone: resolvedPassengerPhone,
-              purpose: input.purpose,
-              notes: input.notes ?? null,
-              serviceType: input.serviceType ?? 'DROP_OFF',
-              status: input.status ?? BookingStatus.PENDING,
-            },
-            include: {
-              user: { select: { id: true, name: true, email: true, phone: true, department: true } },
-              vehicle: true,
-              operationalLocation: true,
-            },
-          });
+          const baseCode = await generateBookingNumber(tx, year);
+          const groupId = crypto.randomUUID();
+          const createdUnits = [];
+
+          for (let idx = 0; idx < requestedUnits.length; idx++) {
+            const unitSpec = requestedUnits[idx];
+            const unitBookingNumber = `${baseCode}-${idx + 1}`;
+            const row = await tx.booking.create({
+              data: {
+                bookingNumber: unitBookingNumber,
+                bookingGroupId: groupId,
+                groupCode: baseCode,
+                unitIndex: idx + 1,
+                totalUnits: requestedUnits.length,
+                userId,
+                vehicleId: idx === 0 ? (input.vehicleId ?? null) : null,
+                operationalLocationId: operationalLocationId!,
+                vehiclePreferenceId: unitSpec.vehiclePreferenceId ?? null,
+                pickupLat: input.pickupLat ?? null,
+                pickupLng: input.pickupLng ?? null,
+                destinationLat: input.destinationLat ?? null,
+                destinationLng: input.destinationLng ?? null,
+                pickupLocation: input.pickupLocation,
+                destination: input.destination,
+                departureAt: input.departureAt,
+                expectedReturnAt: input.expectedReturnAt,
+                passengerCount: unitSpec.passengerCount ?? input.passengerCount,
+                passengerName: unitSpec.passengerName?.trim() || resolvedPassengerName,
+                passengerPhone: unitSpec.passengerPhone?.trim() || resolvedPassengerPhone,
+                purpose: input.purpose,
+                notes: input.notes ?? null,
+                serviceType: input.serviceType ?? 'DROP_OFF',
+                status: input.status ?? BookingStatus.PENDING,
+              },
+              include: {
+                user: { select: { id: true, name: true, email: true, phone: true, department: true } },
+                vehicle: true,
+                operationalLocation: true,
+              },
+            });
+            createdUnits.push(row);
+          }
+
+          return {
+            ...createdUnits[0],
+            units: createdUnits,
+          };
         },
         {
           maxWait: 15000,
@@ -305,6 +383,13 @@ export async function createBooking(
     entityId: created.id,
     newValue: {
       bookingNumber: created.bookingNumber,
+      ...(created.bookingGroupId
+        ? {
+            bookingGroupId: created.bookingGroupId,
+            groupCode: created.groupCode,
+            totalUnits: created.totalUnits,
+          }
+        : {}),
       departureAt: created.departureAt.toISOString(),
       expectedReturnAt: created.expectedReturnAt.toISOString(),
       status: created.status,
@@ -316,9 +401,15 @@ export async function createBooking(
   // In-app notification to admins
   await notifyAdmins({
     type: 'BOOKING_CREATED',
-    title: 'New Booking Request',
-    body: `Booking ${created.bookingNumber} created by ${created.user.name}`,
-    data: { bookingId: created.id, bookingNumber: created.bookingNumber },
+    title: isMultiUnit ? `New Multi-Unit Booking (${requestedUnits.length} Mobil)` : 'New Booking Request',
+    body: isMultiUnit
+      ? `Booking paket ${created.groupCode ?? created.bookingNumber} (${requestedUnits.length} mobil) created by ${created.user.name}`
+      : `Booking ${created.bookingNumber} created by ${created.user.name}`,
+    data: {
+      bookingId: created.id,
+      bookingNumber: created.bookingNumber,
+      ...(created.bookingGroupId ? { bookingGroupId: created.bookingGroupId, totalUnits: created.totalUnits } : {}),
+    },
   });
 
   return created;
@@ -1084,10 +1175,56 @@ export async function listBookings(
     }
   }
 
-  const data = rows.map((b) => ({
-    ...redactBookingDriverPhone(b, actor),
-    unreadChatCount: unreadByBooking.get(b.id) ?? 0,
-  }));
+  const groupIds = Array.from(
+    new Set(
+      rows
+        .map((r) => (r as { bookingGroupId?: string | null }).bookingGroupId)
+        .filter((gid): gid is string => Boolean(gid))
+    )
+  );
+  const siblingsByGroup = new Map<string, unknown[]>();
+  if (groupIds.length > 0 && typeof prisma.booking.findMany === 'function') {
+    const siblingRows = await prisma.booking.findMany({
+      where: { bookingGroupId: { in: groupIds } },
+      orderBy: [{ unitIndex: 'asc' }, { createdAt: 'asc' }],
+      include: {
+        vehicle: true,
+        driver: {
+          include: {
+            user: { select: { id: true, name: true, phone: true } },
+          },
+        },
+        trips: {
+          orderBy: { startedAt: 'desc' },
+          take: 1,
+          select: {
+            id: true,
+            status: true,
+            startedAt: true,
+            endedAt: true,
+            distanceMeters: true,
+          },
+        },
+      },
+    });
+    for (const s of siblingRows) {
+      const gid = (s as { bookingGroupId?: string | null }).bookingGroupId;
+      if (!gid) continue;
+      const safeSibling = redactBookingDriverPhone(s, actor);
+      const list = siblingsByGroup.get(gid) ?? [];
+      list.push(safeSibling);
+      siblingsByGroup.set(gid, list);
+    }
+  }
+
+  const data = rows.map((b) => {
+    const gid = (b as { bookingGroupId?: string | null }).bookingGroupId;
+    return {
+      ...redactBookingDriverPhone(b, actor),
+      unreadChatCount: unreadByBooking.get(b.id) ?? 0,
+      groupUnits: gid ? siblingsByGroup.get(gid) ?? undefined : undefined,
+    };
+  });
 
   return {
     data,
@@ -1154,5 +1291,26 @@ export async function getBookingById(
     throw new ApiError(403, 'FORBIDDEN', 'Access denied to this booking');
   }
 
-  return redactBookingDriverPhone(booking, actor);
+  const gid = (booking as { bookingGroupId?: string | null }).bookingGroupId;
+  let groupUnits: unknown[] | undefined;
+  if (gid && typeof prisma.booking.findMany === 'function') {
+    const siblings = await prisma.booking.findMany({
+      where: { bookingGroupId: gid },
+      orderBy: [{ unitIndex: 'asc' }, { createdAt: 'asc' }],
+      include: {
+        vehicle: true,
+        driver: {
+          include: {
+            user: { select: { id: true, name: true, phone: true } },
+          },
+        },
+      },
+    });
+    groupUnits = siblings.map((s) => redactBookingDriverPhone(s, actor));
+  }
+
+  return {
+    ...redactBookingDriverPhone(booking, actor),
+    ...(groupUnits ? { groupUnits } : {}),
+  };
 }

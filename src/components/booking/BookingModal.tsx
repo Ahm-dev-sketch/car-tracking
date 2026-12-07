@@ -39,6 +39,10 @@ export interface PreferredVehicle {
 export interface BookingModalBooking {
   id?: string;
   bookingNumber?: string;
+  bookingGroupId?: string | null;
+  groupCode?: string | null;
+  unitIndex?: number;
+  totalUnits?: number;
   status: string;
   serviceType?: string;
   createdAt?: string | Date;
@@ -46,6 +50,7 @@ export interface BookingModalBooking {
   destination?: string;
   etaSeconds?: number | null;
   etaEstimated?: boolean;
+  units?: BookingModalBooking[];
   driver?: {
     id?: string;
     name?: string;
@@ -103,11 +108,19 @@ export function BookingModal({
   const [dropOffDate, setDropOffDate] = useState('');
   const [dropOffTime, setDropOffTime] = useState('');
 
-  // Specific vehicle preference (Option B)
+  // Specific vehicle preference & multi-unit slots
   const [preferredVehicle, setPreferredVehicle] = useState<PreferredVehicle | null>(null);
   const [vehicleSearchQuery, setVehicleSearchQuery] = useState('');
   const [vehicleSearchResults, setVehicleSearchResults] = useState<PreferredVehicle[]>([]);
   const [isSearchingVehicles, setIsSearchingVehicles] = useState(false);
+
+  const [extraVehicleUnits, setExtraVehicleUnits] = useState<
+    Array<{ key: string; preferredVehicle: PreferredVehicle | null }>
+  >([]);
+  const [activeExtraUnitKey, setActiveExtraUnitKey] = useState<string | null>(null);
+  const [extraVehicleQuery, setExtraVehicleQuery] = useState('');
+  const [extraVehicleResults, setExtraVehicleResults] = useState<PreferredVehicle[]>([]);
+  const [isSearchingExtraVehicle, setIsSearchingExtraVehicle] = useState(false);
 
   // Submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -309,6 +322,10 @@ export function BookingModal({
       } else {
         setPreferredVehicle(null);
       }
+      setExtraVehicleUnits([]);
+      setActiveExtraUnitKey(null);
+      setExtraVehicleQuery('');
+      setExtraVehicleResults([]);
 
       if (initialLocationId) {
         setOperationalLocationId(initialLocationId);
@@ -389,6 +406,61 @@ export function BookingModal({
 
     return () => clearTimeout(timer);
   }, [vehicleSearchQuery, operationalLocationId]);
+
+  useEffect(() => {
+    if (!activeExtraUnitKey || extraVehicleQuery.trim().length < 2) {
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearchingExtraVehicle(true);
+      try {
+        const params = new URLSearchParams({
+          search: extraVehicleQuery.trim(),
+          limit: '6',
+        });
+        if (operationalLocationId) {
+          params.set('locationId', operationalLocationId);
+        }
+        const res = await fetch(`/api/vehicles?${params.toString()}`);
+        if (res.ok) {
+          const json = await res.json();
+          const list = json.data || json.vehicles || [];
+          setExtraVehicleResults(list);
+        }
+      } catch {
+        // ignore
+      } finally {
+        setIsSearchingExtraVehicle(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [activeExtraUnitKey, extraVehicleQuery, operationalLocationId]);
+
+  const totalRequestedUnits = 1 + extraVehicleUnits.length;
+
+  const selectedVehicleIds = new Set<string>(
+    [
+      preferredVehicle?.id,
+      ...extraVehicleUnits.map((u) => u.preferredVehicle?.id),
+    ].filter((id): id is string => Boolean(id))
+  );
+
+  const handleAddVehicleSlot = () => {
+    if (totalRequestedUnits >= 10) return;
+    const nextKey = `extra-unit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setExtraVehicleUnits((prev) => [...prev, { key: nextKey, preferredVehicle: null }]);
+  };
+
+  const handleRemoveVehicleSlot = (key: string) => {
+    setExtraVehicleUnits((prev) => prev.filter((item) => item.key !== key));
+    if (activeExtraUnitKey === key) {
+      setActiveExtraUnitKey(null);
+      setExtraVehicleQuery('');
+      setExtraVehicleResults([]);
+    }
+  };
 
   // Live polling for dispatch progress when booking submitted
   useEffect(() => {
@@ -509,12 +581,27 @@ export function BookingModal({
         ? overrideVehiclePreferenceId
         : preferredVehicle?.id || undefined;
 
+    const vehicleUnitsPayload =
+      overrideVehiclePreferenceId !== undefined
+        ? [{ vehiclePreferenceId: overrideVehiclePreferenceId || null }]
+        : [
+            { vehiclePreferenceId: preferredVehicle?.id ?? null },
+            ...extraVehicleUnits.map((u) => ({
+              vehiclePreferenceId: u.preferredVehicle?.id ?? null,
+            })),
+          ];
+
     const effectivePurpose = purpose.trim() || (isDropOff ? t.bookingModal.dropOffDefaultPurpose : '');
     const autoNote = isDropOff
       ? [notes.trim(), format(t.bookingModal.dropOffAutoNoteTag, { date: dropOffDate, time: dropOffTime })].filter(Boolean).join(' ')
       : notes.trim() || undefined;
 
-    const maxPassengers = preferredVehicle ? preferredVehicle.seatingCapacity : 50;
+    const allSlotsHavePreference =
+      Boolean(preferredVehicle) && extraVehicleUnits.every((u) => Boolean(u.preferredVehicle));
+    const maxPassengers = allSlotsHavePreference
+      ? (preferredVehicle?.seatingCapacity ?? 0) +
+        extraVehicleUnits.reduce((sum, u) => sum + (u.preferredVehicle?.seatingCapacity ?? 0), 0)
+      : 50;
     const parsedPassengerCount = Number.parseInt(passengerCount, 10);
     const normalizedPassengerCount = Number.isFinite(parsedPassengerCount)
       ? Math.max(1, Math.min(maxPassengers, parsedPassengerCount))
@@ -533,6 +620,8 @@ export function BookingModal({
       notes: autoNote || undefined,
       serviceType,
       vehiclePreferenceId: vehiclePrefId || undefined,
+      unitCount: vehicleUnitsPayload.length,
+      vehicleUnits: vehicleUnitsPayload,
       pickupLat: userCoords?.lat ?? null,
       pickupLng: userCoords?.lng ?? null,
       destinationLat: destinationCoords?.lat ?? null,
@@ -664,13 +753,46 @@ export function BookingModal({
                     <Icon name="calendar" className="size-5" />
                   </span>
                   <div>
-                    <h4 className="text-sm font-semibold text-slate-900">{t.bookingModal.pendingTitle}</h4>
+                    <h4 className="text-sm font-semibold text-slate-900">
+                      {Array.isArray(submittedBooking.units) && submittedBooking.units.length > 1
+                        ? format(t.bookingModal.packageCreatedTitle, { count: submittedBooking.units.length })
+                        : t.bookingModal.pendingTitle}
+                    </h4>
                     <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                       {t.bookingModal.pendingBody}
                     </p>
                   </div>
                 </div>
               </div>
+
+              {Array.isArray(submittedBooking.units) && submittedBooking.units.length > 1 && (
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold uppercase tracking-wider text-slate-600">
+                      {t.bookingModal.packageUnitsListTitle}
+                    </span>
+                    <span className="rounded border border-brand-200 bg-brand-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-700">
+                      {submittedBooking.groupCode || submittedBooking.bookingNumber}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {submittedBooking.units.map((u, idx) => (
+                      <div
+                        key={u.id || idx}
+                        className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                      >
+                        <span className="font-mono font-semibold text-slate-800">
+                          {u.bookingNumber}
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          {format(t.bookingModal.unitSlotLabel, { n: u.unitIndex ?? idx + 1 })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-600">{t.bookingModal.multiUnitSharedNotaHint}</p>
+                </div>
+              )}
 
               {/* Route Summary Preview */}
               <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-left text-xs">
@@ -1073,7 +1195,11 @@ export function BookingModal({
             className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-600 px-5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 disabled:opacity-50"
           >
             {isSubmitting && <Spinner size="sm" className="text-white" />}
-            <span>{t.bookingModal.submitReservationBtn}</span>
+            <span>
+              {totalRequestedUnits > 1
+                ? format(t.bookingModal.submitMultiUnitBtn, { count: totalRequestedUnits })
+                : t.bookingModal.submitReservationBtn}
+            </span>
           </button>
         </>
       }
@@ -1322,6 +1448,38 @@ export function BookingModal({
               </button>
             </div>
           </div>
+
+          {/* Jumlah Mobil & Tombol Tambah Mobil */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900">
+                {format(t.bookingModal.vehicleCountTitle, { count: totalRequestedUnits })}
+              </div>
+              <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                {t.bookingModal.multiUnitSharedNotaHint}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {extraVehicleUnits.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveVehicleSlot(extraVehicleUnits[extraVehicleUnits.length - 1].key)}
+                  className="inline-flex min-h-9 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100"
+                >
+                  -1
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={totalRequestedUnits >= 10}
+                onClick={handleAddVehicleSlot}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-brand-200 bg-white px-3 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-50 disabled:opacity-50"
+              >
+                <Icon name="plus" className="size-3.5" />
+                <span>{t.bookingModal.addVehicleBtn}</span>
+              </button>
+            </div>
+          </div>
         </section>
 
         {/* Section: Jadwal & Penumpang */}
@@ -1445,7 +1603,7 @@ export function BookingModal({
                 type="number"
                 inputMode="numeric"
                 min={1}
-                max={preferredVehicle ? preferredVehicle.seatingCapacity : 50}
+                max={500}
                 required
                 value={passengerCount}
                 onChange={(e) => {
@@ -1457,12 +1615,11 @@ export function BookingModal({
                   setPassengerCount(raw.replace(/\D/g, ''));
                 }}
                 onBlur={() => {
-                  const maxCap = preferredVehicle ? preferredVehicle.seatingCapacity : 50;
                   const parsed = Number.parseInt(passengerCount, 10);
                   if (!Number.isFinite(parsed) || parsed < 1) {
                     setPassengerCount('1');
                   } else {
-                    setPassengerCount(String(Math.min(maxCap, parsed)));
+                    setPassengerCount(String(Math.min(500, parsed)));
                   }
                 }}
                 className="tabular-nums"
@@ -1499,22 +1656,41 @@ export function BookingModal({
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">{t.bookingModal.sectionVehicleNotes}</h3>
           </header>
 
-          {/* Specific Vehicle Preference (Option B - Optional) */}
-          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3.5">
-            <div className="flex items-center justify-between gap-2">
+          {/* Specific Vehicle Preference & Multi-Unit Slots */}
+          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 text-xs font-medium uppercase tracking-wider text-slate-500">
-                {t.bookingModal.preferredVehicleLabel}
+                {extraVehicleUnits.length > 0
+                  ? format(t.bookingModal.vehicleCountTitle, { count: totalRequestedUnits })
+                  : t.bookingModal.preferredVehicleLabel}
               </span>
-              {preferredVehicle && (
+              <div className="flex items-center gap-2">
+                {preferredVehicle && (
+                  <button
+                    type="button"
+                    onClick={() => setPreferredVehicle(null)}
+                    className="shrink-0 cursor-pointer text-xs font-semibold text-danger-700 underline-offset-2 hover:underline"
+                  >
+                    {t.bookingModal.clearVehicle}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setPreferredVehicle(null)}
-                  className="shrink-0 cursor-pointer text-xs font-semibold text-danger-700 underline-offset-2 hover:underline"
+                  disabled={totalRequestedUnits >= 10}
+                  onClick={handleAddVehicleSlot}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-brand-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-700 transition-colors hover:bg-brand-50 disabled:opacity-50"
                 >
-                  {t.bookingModal.clearVehicle}
+                  <Icon name="plus" className="size-3" />
+                  <span>{t.bookingModal.addVehicleBtn}</span>
                 </button>
-              )}
+              </div>
             </div>
+
+            {extraVehicleUnits.length > 0 && (
+              <div className="text-[11px] font-semibold text-slate-700">
+                {format(t.bookingModal.unitSlotLabel, { n: 1 })}
+              </div>
+            )}
 
             {preferredVehicle ? (
               <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3 text-xs">
@@ -1550,26 +1726,28 @@ export function BookingModal({
                 )}
                 {vehicleSearchQuery.trim().length >= 2 && vehicleSearchResults.length > 0 && (
                   <div className="max-h-40 divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200 bg-white">
-                    {vehicleSearchResults.map((v) => (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() => {
-                          setPreferredVehicle(v);
-                          setVehicleSearchQuery('');
-                          setVehicleSearchResults([]);
-                        }}
-                        className="flex w-full cursor-pointer items-center justify-between gap-2 p-2.5 text-left text-xs font-medium transition-colors hover:bg-slate-50"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-mono font-semibold tabular-nums text-slate-900">{v.plateNumber}</span>
-                          <span className="ml-2 text-slate-600">
-                            {v.brand} {v.model} (<span className="tabular-nums">{v.seatingCapacity}</span> {t.common.seats})
-                          </span>
-                        </div>
-                        <StatusBadge status={v.status || 'AVAILABLE'} />
-                      </button>
-                    ))}
+                    {vehicleSearchResults
+                      .filter((v) => !selectedVehicleIds.has(v.id))
+                      .map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => {
+                            setPreferredVehicle(v);
+                            setVehicleSearchQuery('');
+                            setVehicleSearchResults([]);
+                          }}
+                          className="flex w-full cursor-pointer items-center justify-between gap-2 p-2.5 text-left text-xs font-medium transition-colors hover:bg-slate-50"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-mono font-semibold tabular-nums text-slate-900">{v.plateNumber}</span>
+                            <span className="ml-2 text-slate-600">
+                              {v.brand} {v.model} (<span className="tabular-nums">{v.seatingCapacity}</span> {t.common.seats})
+                            </span>
+                          </div>
+                          <StatusBadge status={v.status || 'AVAILABLE'} />
+                        </button>
+                      ))}
                   </div>
                 )}
                 <p className="text-[11px] leading-relaxed text-slate-500">
@@ -1577,6 +1755,133 @@ export function BookingModal({
                 </p>
               </div>
             )}
+
+            {extraVehicleUnits.map((unitSlot, idx) => {
+              const slotNum = idx + 2;
+              const isSearchingThis = activeExtraUnitKey === unitSlot.key;
+              return (
+                <div
+                  key={unitSlot.key}
+                  className="space-y-2 rounded-lg border border-slate-200 bg-white p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-800">
+                      {format(t.bookingModal.unitSlotLabel, { n: slotNum })}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {unitSlot.preferredVehicle && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExtraVehicleUnits((prev) =>
+                              prev.map((item) =>
+                                item.key === unitSlot.key ? { ...item, preferredVehicle: null } : item
+                              )
+                            )
+                          }
+                          className="cursor-pointer text-[11px] font-semibold text-slate-600 hover:underline"
+                        >
+                          {t.bookingModal.clearVehicle}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveVehicleSlot(unitSlot.key)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded border border-danger-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-danger-700 hover:bg-danger-50"
+                      >
+                        <Icon name="close" className="size-3" />
+                        <span>{t.bookingModal.removeVehicleBtn}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {unitSlot.preferredVehicle ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-semibold tabular-nums text-slate-900">
+                            {unitSlot.preferredVehicle.plateNumber}
+                          </span>
+                          {unitSlot.preferredVehicle.status && (
+                            <StatusBadge status={unitSlot.preferredVehicle.status} />
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-600">
+                          {unitSlot.preferredVehicle.brand} {unitSlot.preferredVehicle.model} •{' '}
+                          <span className="tabular-nums">{unitSlot.preferredVehicle.seatingCapacity}</span>{' '}
+                          {t.common.seats}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-md border border-brand-200 bg-brand-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-700">
+                        {t.bookingModal.selectedPill}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <input
+                        type="text"
+                        placeholder={t.bookingModal.unitAutoAssignLabel}
+                        value={isSearchingThis ? extraVehicleQuery : ''}
+                        onFocus={() => {
+                          if (activeExtraUnitKey !== unitSlot.key) {
+                            setActiveExtraUnitKey(unitSlot.key);
+                            setExtraVehicleQuery('');
+                            setExtraVehicleResults([]);
+                          }
+                        }}
+                        onChange={(e) => {
+                          setActiveExtraUnitKey(unitSlot.key);
+                          setExtraVehicleQuery(e.target.value);
+                        }}
+                        className="min-h-10 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
+                      />
+                      {isSearchingThis && isSearchingExtraVehicle && (
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                          <Spinner size="sm" /> {t.bookingModal.searchingVehicles}
+                        </div>
+                      )}
+                      {isSearchingThis &&
+                        extraVehicleQuery.trim().length >= 2 &&
+                        extraVehicleResults.length > 0 && (
+                          <div className="max-h-36 divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                            {extraVehicleResults
+                              .filter((v) => !selectedVehicleIds.has(v.id))
+                              .map((v) => (
+                                <button
+                                  key={v.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setExtraVehicleUnits((prev) =>
+                                      prev.map((item) =>
+                                        item.key === unitSlot.key
+                                          ? { ...item, preferredVehicle: v }
+                                          : item
+                                      )
+                                    );
+                                    setActiveExtraUnitKey(null);
+                                    setExtraVehicleQuery('');
+                                    setExtraVehicleResults([]);
+                                  }}
+                                  className="flex w-full cursor-pointer items-center justify-between gap-2 p-2 text-left text-xs font-medium hover:bg-slate-50"
+                                >
+                                  <div className="min-w-0">
+                                    <span className="font-mono font-semibold tabular-nums text-slate-900">
+                                      {v.plateNumber}
+                                    </span>
+                                    <span className="ml-2 text-slate-600">
+                                      {v.brand} {v.model} ({v.seatingCapacity} {t.common.seats})
+                                    </span>
+                                  </div>
+                                  <StatusBadge status={v.status || 'AVAILABLE'} />
+                                </button>
+                              ))}
+                          </div>
+                        )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           {/* Notes */}

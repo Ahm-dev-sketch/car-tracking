@@ -37,6 +37,11 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 interface Booking {
   id: string;
   bookingNumber: string;
+  bookingGroupId?: string | null;
+  groupCode?: string | null;
+  unitIndex?: number;
+  totalUnits?: number;
+  groupUnits?: Booking[];
   pickupLocation: string;
   destination: string;
   departureAt: string;
@@ -339,7 +344,7 @@ function UserBookingsContent() {
     try {
       const params = new URLSearchParams({
         page: String(targetPage),
-        limit: '10',
+        limit: '50',
       });
       if (statusFilter) params.set('status', statusFilter);
       if (locationFilter) params.set('locationId', locationFilter);
@@ -487,30 +492,48 @@ function UserBookingsContent() {
     if (!cancellingBooking) return;
     setIsCancelling(true);
     try {
-      const res = await fetch(`/api/bookings/${cancellingBooking.id}/cancel`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: cancelReason || undefined }),
-      });
+      const cancellableUnits =
+        cancellingBooking.groupUnits && cancellingBooking.groupUnits.length > 1
+          ? cancellingBooking.groupUnits.filter((u) =>
+              ['PENDING', 'SEARCHING_DRIVER', 'DRIVER_NOTIFIED', 'DRIVER_ASSIGNED'].includes(u.status)
+            )
+          : [cancellingBooking];
 
-      if (res.ok) {
-        // Optimistically remove the cancelled booking from list + snapshot so it
-        // never lingers, then refetch to reconcile with server truth.
-        setBookings((prev) => prev.filter((b) => b.id !== cancellingBooking.id));
+      const targets = cancellableUnits.length > 0 ? cancellableUnits : [cancellingBooking];
+      let firstError: string | null = null;
+      const cancelledIds: string[] = [];
+
+      for (const unit of targets) {
+        const res = await fetch(`/api/bookings/${unit.id}/cancel`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: cancelReason || undefined }),
+        });
+        if (res.ok) {
+          cancelledIds.push(unit.id);
+        } else if (!firstError) {
+          const err = await res.json().catch(() => null);
+          firstError = err?.error?.message || t.userPages.bookings.failedCancel;
+        }
+      }
+
+      if (cancelledIds.length > 0) {
+        const cancelledSet = new Set(cancelledIds);
+        setBookings((prev) => prev.filter((b) => !cancelledSet.has(b.id)));
         const cached = getSnapshot<Booking[]>('user_bookings');
         if (cached && cached.length > 0) {
           saveSnapshot(
             'user_bookings',
-            cached.filter((b) => b.id !== cancellingBooking.id),
+            cached.filter((b) => !cancelledSet.has(b.id)),
           );
         }
         setCancellingBooking(null);
         setCancelReason('');
         fetchBookings(page);
         window.dispatchEvent(new Event('bookings:changed'));
-      } else {
-        const err = await res.json();
-        setApiError(err.error?.message || t.userPages.bookings.failedCancel);
+      }
+      if (firstError) {
+        setApiError(firstError);
       }
     } catch {
       setApiError(t.userPages.bookings.networkCancelError);
@@ -562,15 +585,51 @@ function UserBookingsContent() {
       const updated = json?.data;
       if (updated?.id) {
         const updatedId = updated.id;
+        const targetGroupId = uploadBooking.bookingGroupId;
         setBookings((prev) =>
-          prev.map((b) => (b.id === updatedId ? { ...b, ...updated } : b))
+          prev.map((b) => {
+            const matches =
+              b.id === updatedId || (targetGroupId && b.bookingGroupId === targetGroupId);
+            if (!matches) return b;
+            return {
+              ...b,
+              notaDinasUrl: updated.notaDinasUrl ?? b.notaDinasUrl,
+              notaDinasFilename: updated.notaDinasFilename ?? b.notaDinasFilename,
+              rejectedReason: null,
+              groupUnits: b.groupUnits?.map((u) => ({
+                ...u,
+                notaDinasUrl: updated.notaDinasUrl ?? u.notaDinasUrl,
+                notaDinasFilename: updated.notaDinasFilename ?? u.notaDinasFilename,
+                rejectedReason: null,
+              })),
+            };
+          })
         );
-        if (selectedBooking && selectedBooking.id === updatedId) {
-          setSelectedBooking((prev) => (prev ? { ...prev, ...updated } : null));
+        if (selectedBooking) {
+          const matchesSelected =
+            selectedBooking.id === updatedId ||
+            (targetGroupId && selectedBooking.bookingGroupId === targetGroupId);
+          if (matchesSelected) {
+            setSelectedBooking((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    notaDinasUrl: updated.notaDinasUrl ?? prev.notaDinasUrl,
+                    notaDinasFilename: updated.notaDinasFilename ?? prev.notaDinasFilename,
+                    rejectedReason: null,
+                    groupUnits: prev.groupUnits?.map((u) => ({
+                      ...u,
+                      notaDinasUrl: updated.notaDinasUrl ?? u.notaDinasUrl,
+                      notaDinasFilename: updated.notaDinasFilename ?? u.notaDinasFilename,
+                      rejectedReason: null,
+                    })),
+                  }
+                : null
+            );
+          }
         }
-      } else {
-        fetchBookings(page);
       }
+      void fetchBookings(page);
       window.dispatchEvent(new Event('bookings:changed'));
       setUploadBooking(null);
       setUploadFile(null);
@@ -582,31 +641,72 @@ function UserBookingsContent() {
     }
   };
 
+  const displayedBookings = React.useMemo(() => {
+    const grouped = new Map<string, Booking[]>();
+    const order: string[] = [];
+    for (const b of bookings) {
+      const key = b.bookingGroupId || b.id;
+      const existing = grouped.get(key);
+      if (existing) {
+        existing.push(b);
+      } else {
+        grouped.set(key, [b]);
+        order.push(key);
+      }
+    }
+    return order.map((key) => {
+      const items = grouped.get(key)!;
+      const units =
+        items[0].groupUnits && items[0].groupUnits.length > 0
+          ? items[0].groupUnits
+          : [...items].sort((a, b) => (a.unitIndex ?? 1) - (b.unitIndex ?? 1));
+      const representative =
+        units.find((u) => u.status === 'PENDING_COMPLETION' && !u.notaDinasUrl) ??
+        units.find((u) => u.status === 'PENDING_COMPLETION') ??
+        units.find((u) => u.waitStatus === 'ASKED') ??
+        units[0];
+      return {
+        ...representative,
+        groupUnits: units.length > 1 ? units : undefined,
+      };
+    });
+  }, [bookings]);
+
   const columns: Column<Booking>[] = [
     {
       header: t.userPages.bookings.colBookingNumber,
       accessorKey: 'bookingNumber',
-      cell: (b) => (
-        <div>
-          <span className="font-mono text-sm font-semibold tabular-nums text-slate-900">{b.bookingNumber}</span>
-          <div className="mt-1 flex flex-wrap items-center gap-1">
-            <span
-              className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
-                b.serviceType === 'STANDBY'
-                  ? 'border-warning-200 bg-warning-50 text-warning-700'
-                  : 'border-brand-200 bg-brand-50 text-brand-700'
-              }`}
-            >
-              {translateServiceType(locale, b.serviceType, true)}
+      cell: (b) => {
+        const unitCount = b.groupUnits?.length ?? b.totalUnits ?? 1;
+        return (
+          <div>
+            <span className="font-mono text-sm font-semibold tabular-nums text-slate-900">
+              {unitCount > 1 ? b.groupCode || b.bookingNumber : b.bookingNumber}
             </span>
-            {b.operationalLocation && (
-              <span className="text-[10px] font-medium text-slate-500">
-                {b.operationalLocation.code}
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              {unitCount > 1 && (
+                <span className="rounded border border-brand-200 bg-brand-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-brand-700">
+                  {format(t.userPages.bookings.packageBadge, { count: unitCount })}
+                </span>
+              )}
+              <span
+                className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+                  b.serviceType === 'STANDBY'
+                    ? 'border-warning-200 bg-warning-50 text-warning-700'
+                    : 'border-brand-200 bg-brand-50 text-brand-700'
+                }`}
+              >
+                {translateServiceType(locale, b.serviceType, true)}
               </span>
-            )}
+              {b.operationalLocation && (
+                <span className="text-[10px] font-medium text-slate-500">
+                  {b.operationalLocation.code}
+                </span>
+              )}
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       header: t.userPages.bookings.colRoute,
@@ -656,15 +756,40 @@ function UserBookingsContent() {
     },
     {
       header: t.userPages.bookings.colVehicle,
-      cell: (b) =>
-        b.vehicle ? (
+      cell: (b) => {
+        const units = b.groupUnits && b.groupUnits.length > 1 ? b.groupUnits : null;
+        if (units) {
+          return (
+            <div className="space-y-1">
+              {units.map((u, idx) => (
+                <div key={u.id} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                    {format(t.userPages.bookings.unitShortLabel, { index: u.unitIndex ?? idx + 1 })}
+                  </span>
+                  {u.vehicle ? (
+                    <span className="font-mono font-semibold tabular-nums text-slate-900">
+                      {u.vehicle.plateNumber}
+                    </span>
+                  ) : (
+                    <span className="italic text-slate-400">{t.userPages.bookings.unassignedVehicle}</span>
+                  )}
+                  {u.driver?.user?.name && (
+                    <span className="text-slate-500">· {u.driver.user.name}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          );
+        }
+        return b.vehicle ? (
           <div>
             <div className="font-mono text-xs font-semibold tabular-nums text-slate-900">{b.vehicle.plateNumber}</div>
             <div className="text-[11px] text-slate-500">{b.vehicle.brand}</div>
           </div>
         ) : (
           <span className="text-xs italic text-slate-400">{t.userPages.bookings.unassignedVehicle}</span>
-        ),
+        );
+      },
     },
     {
       header: t.userPages.bookings.colStatus,
@@ -728,6 +853,7 @@ function UserBookingsContent() {
     {
       header: t.userPages.bookings.colActions,
       cell: (b) => {
+        const packageUnits = b.groupUnits && b.groupUnits.length > 1 ? b.groupUnits : [b];
         const canCancel = [
           'PENDING',
           'SEARCHING_DRIVER',
@@ -735,35 +861,38 @@ function UserBookingsContent() {
           'DRIVER_ASSIGNED',
         ].includes(b.status);
 
-        const canTrack =
-          Boolean(b.vehicle) &&
-          ['DRIVER_ASSIGNED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(b.status);
+        const trackableUnit = packageUnits.find(
+          (u) =>
+            Boolean(u.vehicle) &&
+            ['DRIVER_ASSIGNED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(u.status)
+        );
+        const notaTargetUnit = packageUnits.find((u) => u.status === 'PENDING_COMPLETION');
 
         return (
           <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-            {canTrack && b.vehicle && (
+            {trackableUnit?.vehicle && (
               <Link
-                href={`/user/tracking?vehicleId=${b.vehicle.id}`}
+                href={`/user/tracking?vehicleId=${trackableUnit.vehicle.id}`}
                 className="inline-flex min-h-11 items-center rounded-lg bg-brand-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
               >
                 {t.userPages.bookings.trackBtn}
               </Link>
             )}
-            {b.status === 'PENDING_COMPLETION' && (
+            {notaTargetUnit && (
               <button
                 type="button"
-                onClick={() => setUploadBooking(b)}
+                onClick={() => setUploadBooking(notaTargetUnit)}
                 className={`inline-flex min-h-11 cursor-pointer items-center rounded-lg px-3.5 text-xs font-semibold transition-colors ${
-                  b.rejectedReason
+                  notaTargetUnit.rejectedReason
                     ? 'bg-danger-600 text-white hover:bg-danger-700'
-                    : b.notaDinasUrl
+                    : notaTargetUnit.notaDinasUrl
                     ? 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
                     : 'bg-brand-600 text-white hover:bg-brand-700'
                 }`}
               >
-                {b.rejectedReason
+                {notaTargetUnit.rejectedReason
                   ? t.userPages.bookings.reviseNotaBtn
-                  : b.notaDinasUrl
+                  : notaTargetUnit.notaDinasUrl
                   ? t.userPages.bookings.replaceNotaBtn
                   : t.userPages.bookings.uploadNotaBtn}
               </button>
@@ -938,7 +1067,7 @@ function UserBookingsContent() {
       {/* Table */}
       <DataTable
         columns={columns}
-        data={bookings}
+        data={displayedBookings}
         isLoading={isLoading}
         onRowClick={(b) => handleOpenBookingDetails(b)}
         emptyMessage={t.userPages.bookings.emptyMessage}
@@ -979,29 +1108,37 @@ function UserBookingsContent() {
                       {t.userPages.bookings.trackLiveBtn}
                     </Link>
                   )}
-                {selectedBooking.status === 'PENDING_COMPLETION' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const b = selectedBooking;
-                      setUploadBooking(b);
-                    }}
-                    className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white transition-colors ${
-                      selectedBooking.rejectedReason
-                        ? 'bg-danger-600 hover:bg-danger-700'
-                        : 'bg-brand-600 hover:bg-brand-700'
-                    }`}
-                  >
-                    <Icon name="download" className="size-3.5 rotate-180" />
-                    <span>
-                      {selectedBooking.rejectedReason
-                        ? t.userPages.bookings.reviseNotaFullBtn
-                        : selectedBooking.notaDinasUrl
-                        ? t.userPages.bookings.replaceNotaFullBtn
-                        : t.userPages.bookings.uploadNotaFullBtn}
-                    </span>
-                  </button>
-                )}
+                {(() => {
+                  const packageUnits =
+                    selectedBooking.groupUnits && selectedBooking.groupUnits.length > 1
+                      ? selectedBooking.groupUnits
+                      : [selectedBooking];
+                  const notaTargetUnit = packageUnits.find((u) => u.status === 'PENDING_COMPLETION');
+                  return (
+                    notaTargetUnit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadBooking(notaTargetUnit);
+                        }}
+                        className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white transition-colors ${
+                          notaTargetUnit.rejectedReason
+                            ? 'bg-danger-600 hover:bg-danger-700'
+                            : 'bg-brand-600 hover:bg-brand-700'
+                        }`}
+                      >
+                        <Icon name="download" className="size-3.5 rotate-180" />
+                        <span>
+                          {notaTargetUnit.rejectedReason
+                            ? t.userPages.bookings.reviseNotaFullBtn
+                            : notaTargetUnit.notaDinasUrl
+                            ? t.userPages.bookings.replaceNotaFullBtn
+                            : t.userPages.bookings.uploadNotaFullBtn}
+                        </span>
+                      </button>
+                    )
+                  );
+                })()}
                 {selectedBooking.status !== 'OFFLINE_PENDING' && (
                   <button
                     type="button"
@@ -1142,6 +1279,70 @@ function UserBookingsContent() {
               )}
             </div>
 
+            {/* Multi-Unit Package Breakdown */}
+            {selectedBooking.groupUnits && selectedBooking.groupUnits.length > 1 && (
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-700">
+                    {format(t.userPages.bookings.packageUnitsHeading, {
+                      count: selectedBooking.groupUnits.length,
+                    })}
+                  </span>
+                  <span className="rounded border border-brand-200 bg-brand-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-700">
+                    {selectedBooking.groupCode || selectedBooking.bookingNumber}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {selectedBooking.groupUnits.map((unit, idx) => {
+                    const unitTrackable =
+                      Boolean(unit.vehicle) &&
+                      ['DRIVER_ASSIGNED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(
+                        unit.status
+                      );
+                    return (
+                      <div
+                        key={unit.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5 text-xs"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono font-semibold text-slate-900">
+                              {unit.bookingNumber}
+                            </span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                              {format(t.userPages.bookings.unitShortLabel, {
+                                index: unit.unitIndex ?? idx + 1,
+                              })}
+                            </span>
+                            <StatusBadge status={unit.status} hasNotaDinas={Boolean(unit.notaDinasUrl)} />
+                          </div>
+                          <div className="text-[11px] text-slate-600">
+                            {unit.vehicle
+                              ? `${unit.vehicle.plateNumber} · ${unit.vehicle.brand} ${unit.vehicle.model}`
+                              : t.userPages.bookings.unassignedVehicle}
+                            {unit.driver?.user?.name ? ` · ${unit.driver.user.name}` : ''}
+                          </div>
+                        </div>
+                        {unitTrackable && unit.vehicle && (
+                          <Link
+                            href={`/user/tracking?vehicleId=${unit.vehicle.id}`}
+                            className="inline-flex min-h-8 items-center rounded-lg bg-brand-600 px-2.5 text-[11px] font-semibold text-white hover:bg-brand-700"
+                          >
+                            {t.userPages.bookings.trackBtn}
+                          </Link>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] font-medium text-slate-600">
+                  {format(t.userPages.bookings.sharedNotaInfo, {
+                    count: selectedBooking.groupUnits.length,
+                  })}
+                </p>
+              </div>
+            )}
+
             {/* Nota Dinas Section */}
             <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1206,34 +1407,60 @@ function UserBookingsContent() {
                       <Icon name="download" className="size-3.5" />
                       <span>{t.userPages.bookings.viewDownloadDocBtn}</span>
                     </a>
-                    {selectedBooking.status === 'PENDING_COMPLETION' && (
-                      <button
-                        type="button"
-                        onClick={() => setUploadBooking(selectedBooking)}
-                        className="cursor-pointer rounded-lg px-2.5 py-1 text-xs font-semibold text-brand-600 underline-offset-2 transition-colors hover:text-brand-700 hover:underline"
-                      >
-                        {selectedBooking.rejectedReason ? t.userPages.bookings.uploadRevisionBtn : t.userPages.bookings.reuploadBtn}
-                      </button>
-                    )}
+                    {(() => {
+                      const packageUnits =
+                        selectedBooking.groupUnits && selectedBooking.groupUnits.length > 1
+                          ? selectedBooking.groupUnits
+                          : [selectedBooking];
+                      const notaTargetUnit = packageUnits.find(
+                        (u) => u.status === 'PENDING_COMPLETION'
+                      );
+                      return (
+                        notaTargetUnit && (
+                          <button
+                            type="button"
+                            onClick={() => setUploadBooking(notaTargetUnit)}
+                            className="cursor-pointer rounded-lg px-2.5 py-1 text-xs font-semibold text-brand-600 underline-offset-2 transition-colors hover:text-brand-700 hover:underline"
+                          >
+                            {notaTargetUnit.rejectedReason
+                              ? t.userPages.bookings.uploadRevisionBtn
+                              : t.userPages.bookings.reuploadBtn}
+                          </button>
+                        )
+                      );
+                    })()}
                   </div>
                 </div>
               ) : (
                 <div className="space-y-2 pt-1 text-xs">
-                  <p className="text-[11px] leading-relaxed text-slate-600">
-                    {selectedBooking.status === 'PENDING_COMPLETION'
-                      ? t.userPages.bookings.tripFinishedNeedNota
-                      : t.userPages.bookings.noNotaAttached}
-                  </p>
-                  {selectedBooking.status === 'PENDING_COMPLETION' && (
-                    <button
-                      type="button"
-                      onClick={() => setUploadBooking(selectedBooking)}
-                      className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg bg-brand-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
-                    >
-                      <Icon name="download" className="size-3.5 rotate-180" />
-                      <span>{t.userPages.bookings.uploadNotaNowBtn}</span>
-                    </button>
-                  )}
+                  {(() => {
+                    const packageUnits =
+                      selectedBooking.groupUnits && selectedBooking.groupUnits.length > 1
+                        ? selectedBooking.groupUnits
+                        : [selectedBooking];
+                    const notaTargetUnit = packageUnits.find(
+                      (u) => u.status === 'PENDING_COMPLETION'
+                    );
+                    return (
+                      <>
+                        <p className="text-[11px] leading-relaxed text-slate-600">
+                          {notaTargetUnit
+                            ? t.userPages.bookings.tripFinishedNeedNota
+                            : t.userPages.bookings.noNotaAttached}
+                        </p>
+                        {notaTargetUnit && (
+                          <button
+                            type="button"
+                            onClick={() => setUploadBooking(notaTargetUnit)}
+                            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
+                          >
+                            <Icon name="download" className="size-3.5 rotate-180" />
+                            <span>{t.userPages.bookings.uploadNotaNowBtn}</span>
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               )}
             </div>

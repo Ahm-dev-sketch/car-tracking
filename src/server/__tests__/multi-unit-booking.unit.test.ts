@@ -8,6 +8,7 @@ const mockUploadFileToStorage = vi.hoisted(() => vi.fn());
 const mockNotify = vi.hoisted(() => vi.fn());
 const mockNotifyAdmins = vi.hoisted(() => vi.fn());
 const mockPublishEvent = vi.hoisted(() => vi.fn());
+const mockManualAssignBooking = vi.hoisted(() => vi.fn());
 
 const db = vi.hoisted(() => ({
   $transaction: vi.fn(),
@@ -58,12 +59,16 @@ vi.mock('@/server/storage/service', () => ({
 vi.mock('@/server/trips/service', () => ({
   endTrip: vi.fn(),
 }));
+vi.mock('@/server/dispatch/service', () => ({
+  manualAssignBooking: mockManualAssignBooking,
+}));
 
-import { createBookingSchema } from '@/lib/validation';
+import { createBookingSchema, manualAssignBookingSchema } from '@/lib/validation';
 import { createBooking } from '@/server/bookings/service';
 import { getUserActionRequiredCount } from '@/server/bookings/user-badge';
 import { POST as uploadNotaDinas } from '@/app/api/bookings/[id]/nota-dinas/route';
 import { POST as approveCompletion } from '@/app/api/bookings/[id]/approve-completion/route';
+import { POST as manualAssignRoute } from '@/app/api/admin/bookings/[id]/manual-assign/route';
 
 const picUser: AuthenticatedUser = {
   id: 'pic-user-1',
@@ -321,5 +326,82 @@ describe('Multi-unit booking packages & single shared Nota Dinas', () => {
 
     expect(parsed.unitCount).toBe(15);
     expect(parsed.vehicleUnits).toHaveLength(15);
+  });
+
+  it('validates batch assignment schema and rejects duplicate driver or vehicle across units', () => {
+    const valid = manualAssignBookingSchema.safeParse({
+      assignments: [
+        { bookingId: 'bk-1', driverId: 'drv-1', vehicleId: 'veh-1' },
+        { bookingId: 'bk-2', driverId: 'drv-2', vehicleId: 'veh-2' },
+      ],
+    });
+    expect(valid.success).toBe(true);
+
+    const dupDriver = manualAssignBookingSchema.safeParse({
+      assignments: [
+        { bookingId: 'bk-1', driverId: 'drv-1', vehicleId: 'veh-1' },
+        { bookingId: 'bk-2', driverId: 'drv-1', vehicleId: 'veh-2' },
+      ],
+    });
+    expect(dupDriver.success).toBe(false);
+
+    const dupVehicle = manualAssignBookingSchema.safeParse({
+      assignments: [
+        { bookingId: 'bk-1', driverId: 'drv-1', vehicleId: 'veh-1' },
+        { bookingId: 'bk-2', driverId: 'drv-2', vehicleId: 'veh-1' },
+      ],
+    });
+    expect(dupVehicle.success).toBe(false);
+  });
+
+  it('assigns all units in a multi-unit booking package via POST /api/admin/bookings/[id]/manual-assign', async () => {
+    mockGetSessionUser.mockResolvedValue(adminUser);
+    db.booking.findUnique.mockResolvedValue({
+      id: 'bk-1',
+      bookingGroupId: 'grp-1',
+    });
+    db.booking.findMany.mockResolvedValue([
+      { id: 'bk-1', bookingGroupId: 'grp-1' },
+      { id: 'bk-2', bookingGroupId: 'grp-1' },
+    ]);
+    mockManualAssignBooking
+      .mockResolvedValueOnce({ id: 'bk-1', driverId: 'drv-1', vehicleId: 'veh-1', status: BookingStatus.DRIVER_ASSIGNED })
+      .mockResolvedValueOnce({ id: 'bk-2', driverId: 'drv-2', vehicleId: 'veh-2', status: BookingStatus.DRIVER_ASSIGNED });
+
+    const req = new NextRequest('http://localhost/api/admin/bookings/bk-1/manual-assign', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        assignments: [
+          { bookingId: 'bk-1', driverId: 'drv-1', vehicleId: 'veh-1' },
+          { bookingId: 'bk-2', driverId: 'drv-2', vehicleId: 'veh-2' },
+        ],
+      }),
+    });
+
+    const res = await manualAssignRoute(req, { params: Promise.resolve({ id: 'bk-1' }) });
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.success).toBe(true);
+    expect(json.assignedCount).toBe(2);
+    expect(json.assignedUnits).toHaveLength(2);
+    expect(mockManualAssignBooking).toHaveBeenCalledTimes(2);
+    expect(mockManualAssignBooking).toHaveBeenNthCalledWith(
+      1,
+      adminUser.id,
+      'bk-1',
+      'drv-1',
+      expect.objectContaining({ actorUserId: adminUser.id }),
+      'veh-1',
+    );
+    expect(mockManualAssignBooking).toHaveBeenNthCalledWith(
+      2,
+      adminUser.id,
+      'bk-2',
+      'drv-2',
+      expect.objectContaining({ actorUserId: adminUser.id }),
+      'veh-2',
+    );
   });
 });

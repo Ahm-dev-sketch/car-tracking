@@ -208,6 +208,18 @@ interface FleetDriverOption {
   currentVehicle?: AvailableVehicleOption | null;
 }
 
+interface UnitAssignDraft {
+  bookingId: string;
+  bookingNumber: string;
+  unitIndex: number;
+  status: string;
+  vehiclePreferenceId?: string | null;
+  driverId: string;
+  vehicleId: string;
+  driverLocationFilter: string;
+  vehicleLocationFilter: string;
+}
+
   // Fleet Drivers & Available Vehicles for Assignment
   const [fleetDrivers, setFleetDrivers] = useState<FleetDriverOption[]>([]);
   const [availableVehicles, setAvailableVehicles] = useState<AvailableVehicleOption[]>([]);
@@ -232,6 +244,7 @@ interface FleetDriverOption {
   }, [status]);
   const [vehicleLocationFilter, setVehicleLocationFilter] = useState('');
   const [driverLocationFilter, setDriverLocationFilter] = useState('');
+  const [unitAssignDrafts, setUnitAssignDrafts] = useState<UnitAssignDraft[]>([]);
 
   // Reject Pending Booking state
   const [rejectingPendingBooking, setRejectingPendingBooking] = useState<AdminBooking | null>(null);
@@ -285,7 +298,7 @@ interface FleetDriverOption {
     try {
       const params = new URLSearchParams({
         page: String(targetPage),
-        limit: '10',
+        limit: '50',
       });
       if (statusFilter) params.set('status', statusFilter);
       if (locationFilter) params.set('locationId', locationFilter);
@@ -441,8 +454,28 @@ interface FleetDriverOption {
   };
 
   // Open manual assign / candidates modal
-  const handleOpenIntervention = async (b: AdminBooking, reassign = false) => {
+  const handleOpenIntervention = async (
+    b: AdminBooking,
+    reassign = false,
+    singleUnitOnly = false
+  ) => {
     const initialHubId = b.operationalLocation?.id || '';
+    const sourceUnits =
+      !singleUnitOnly && b.groupUnits && b.groupUnits.length > 1
+        ? b.groupUnits
+        : [b];
+    const draftsInit: UnitAssignDraft[] = sourceUnits.map((u, idx) => ({
+      bookingId: u.id,
+      bookingNumber: u.bookingNumber,
+      unitIndex: u.unitIndex ?? idx + 1,
+      status: u.status,
+      vehiclePreferenceId: u.vehiclePreferenceId ?? null,
+      driverId: u.driver?.id || '',
+      vehicleId: u.vehicle?.id || u.vehiclePreferenceId || '',
+      driverLocationFilter: initialHubId,
+      vehicleLocationFilter: initialHubId,
+    }));
+
     setInterventionBooking(b);
     setIsReassign(reassign);
     setCandidates([]);
@@ -450,6 +483,7 @@ interface FleetDriverOption {
     setAvailableVehicles([]);
     setSelectedAssignDriverId(b.driver?.id || '');
     setSelectedAssignVehicleId(b.vehicle?.id || '');
+    setUnitAssignDrafts(draftsInit);
     setInterventionError(null);
     setLoadingCandidates(true);
     setVehicleLocationFilter(initialHubId);
@@ -507,6 +541,13 @@ interface FleetDriverOption {
       if (vehiclesLoaded) {
         setAvailableVehicles(mergedVehicles);
         await saveSnapshot('vehicle_list', mergedVehicles);
+        const availIds = new Set(mergedVehicles.map((v) => v.id));
+        setUnitAssignDrafts((prev) =>
+          prev.map((d) => ({
+            ...d,
+            vehicleId: d.vehicleId && availIds.has(d.vehicleId) ? d.vehicleId : '',
+          }))
+        );
         if (!b.vehicle?.id && b.vehiclePreferenceId) {
           const preferred = mergedVehicles.find((v) => v.id === b.vehiclePreferenceId);
           if (preferred) {
@@ -622,6 +663,49 @@ interface FleetDriverOption {
     }
   };
 
+  const handleBatchAssign = async (
+    assignments: Array<{ bookingId: string; driverId: string; vehicleId: string }>
+  ) => {
+    if (!interventionBooking || assignments.length === 0) return;
+    setAssigningCandidateId('batch');
+    setInterventionError(null);
+
+    try {
+      const res = await fetch(`/api/admin/bookings/${interventionBooking.id}/manual-assign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          assignments.length === 1
+            ? {
+                driverId: assignments[0].driverId,
+                vehicleId: assignments[0].vehicleId,
+              }
+            : { assignments }
+        ),
+      });
+
+      const json = await res.json().catch(() => null);
+      if (res.ok) {
+        setInterventionBooking(null);
+        if (assignments.length > 1) {
+          setSuccessMessage(
+            format(t.adminPages.bookings.batchAssignSuccess, {
+              count: assignments.length,
+              number: interventionBooking.groupCode || interventionBooking.bookingNumber,
+            })
+          );
+        }
+        void fetchBookings(page);
+      } else {
+        setInterventionError(json?.error?.message || t.adminPages.bookings.failedAssign);
+      }
+    } catch {
+      setInterventionError(t.adminPages.bookings.failedAssign);
+    } finally {
+      setAssigningCandidateId(null);
+    }
+  };
+
   const handleRejectPendingBooking = async () => {
     if (!rejectingPendingBooking) return;
     if (!rejectPendingReason.trim()) {
@@ -633,20 +717,28 @@ interface FleetDriverOption {
     setRejectPendingError(null);
 
     try {
-      const res = await fetch(`/api/bookings/${rejectingPendingBooking.id}/reject`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: rejectPendingReason.trim() }),
-      });
+      const pendingUnits =
+        rejectingPendingBooking.groupUnits && rejectingPendingBooking.groupUnits.length > 1
+          ? rejectingPendingBooking.groupUnits.filter((u) => u.status === 'PENDING')
+          : [rejectingPendingBooking];
+      const targets = pendingUnits.length > 0 ? pendingUnits : [rejectingPendingBooking];
 
-      if (res.ok) {
-        setRejectingPendingBooking(null);
-        setRejectPendingReason('');
-        fetchBookings(page);
-      } else {
-        const err = await res.json();
-        setRejectPendingError(err.error?.message || t.adminPages.bookings.failedRejectOrder);
+      for (const unit of targets) {
+        const res = await fetch(`/api/bookings/${unit.id}/reject`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: rejectPendingReason.trim() }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => null);
+          setRejectPendingError(err?.error?.message || t.adminPages.bookings.failedRejectOrder);
+          return;
+        }
       }
+
+      setRejectingPendingBooking(null);
+      setRejectPendingReason('');
+      fetchBookings(page);
     } catch {
       setRejectPendingError(t.adminPages.bookings.networkRejectOrder);
     } finally {
@@ -658,18 +750,36 @@ interface FleetDriverOption {
     if (!cancellingBooking) return;
     setIsCancelling(true);
     try {
-      const res = await fetch(`/api/bookings/${cancellingBooking.id}/cancel`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: 'Admin cancelled' }),
-      });
-      if (res.ok) {
-        setCancellingBooking(null);
-        fetchBookings(page);
-      } else {
-        const err = await res.json();
-        setApiError(err.error?.message || t.adminPages.bookings.failedCancel);
+      const cancellableStatuses = new Set([
+        'PENDING',
+        'APPROVED',
+        'SEARCHING_DRIVER',
+        'DRIVER_NOTIFIED',
+        'DRIVER_ASSIGNED',
+        'NO_DRIVER_AVAILABLE',
+        'ADMIN_INTERVENTION',
+      ]);
+      const cancellableUnits =
+        cancellingBooking.groupUnits && cancellingBooking.groupUnits.length > 1
+          ? cancellingBooking.groupUnits.filter((u) => cancellableStatuses.has(u.status))
+          : [cancellingBooking];
+      const targets = cancellableUnits.length > 0 ? cancellableUnits : [cancellingBooking];
+
+      for (const unit of targets) {
+        const res = await fetch(`/api/bookings/${unit.id}/cancel`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: 'Admin cancelled' }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => null);
+          setApiError(err?.error?.message || t.adminPages.bookings.failedCancel);
+          return;
+        }
       }
+
+      setCancellingBooking(null);
+      fetchBookings(page);
     } catch {
       setApiError(t.adminPages.bookings.networkCancel);
     } finally {
@@ -755,42 +865,73 @@ interface FleetDriverOption {
     }
   };
 
+  const displayedBookings = React.useMemo(() => {
+    const grouped = new Map<string, AdminBooking[]>();
+    const order: string[] = [];
+    for (const b of bookings) {
+      const key = b.bookingGroupId || b.id;
+      const existing = grouped.get(key);
+      if (existing) {
+        existing.push(b);
+      } else {
+        grouped.set(key, [b]);
+        order.push(key);
+      }
+    }
+    return order.map((key) => {
+      const items = grouped.get(key)!;
+      const units =
+        items[0].groupUnits && items[0].groupUnits.length > 0
+          ? items[0].groupUnits
+          : [...items].sort((a, b) => (a.unitIndex ?? 1) - (b.unitIndex ?? 1));
+      const representative =
+        units.find((u) => u.status === 'PENDING' || u.status === 'ADMIN_INTERVENTION') ??
+        units.find((u) => u.status === 'PENDING_COMPLETION') ??
+        units[0];
+      return {
+        ...representative,
+        groupUnits: units.length > 1 ? units : undefined,
+      };
+    });
+  }, [bookings]);
+
   const columns: Column<AdminBooking>[] = [
     {
       header: t.adminPages.bookings.colBookingNumber,
       accessorKey: 'bookingNumber',
-      cell: (b) => (
-        <div>
-          <span className="text-sm font-semibold tabular-nums text-slate-900">{b.bookingNumber}</span>
-          <div className="mt-1 flex flex-wrap items-center gap-1">
-            {(b.totalUnits ?? 1) > 1 && (
-              <span className="rounded border border-brand-200 bg-brand-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-brand-700">
-                {format(t.adminPages.bookings.packageUnitBadge, {
-                  code: b.groupCode || b.bookingNumber,
-                  index: b.unitIndex ?? 1,
-                  total: b.totalUnits ?? 1,
-                })}
-              </span>
-            )}
-            <span
-              className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
-                b.serviceType === 'STANDBY'
-                  ? 'border-warning-200 bg-warning-50 text-warning-700'
-                  : 'border-brand-200 bg-brand-50 text-brand-700'
-              }`}
-            >
-              {translateServiceType(locale, b.serviceType, true)}
+      cell: (b) => {
+        const packageCount = b.groupUnits?.length ?? b.totalUnits ?? 1;
+        return (
+          <div>
+            <span className="font-mono text-sm font-semibold tabular-nums text-slate-900">
+              {packageCount > 1 ? b.groupCode || b.bookingNumber : b.bookingNumber}
             </span>
-            {b.operationalLocation && (
-              <LocationBadge
-                type="home"
-                name={b.operationalLocation.name}
-                code={b.operationalLocation.code}
-              />
-            )}
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              {packageCount > 1 && (
+                <span className="rounded border border-brand-200 bg-brand-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-brand-700">
+                  {format(t.adminPages.bookings.packageSummaryBadge, { count: packageCount })}
+                </span>
+              )}
+              <span
+                className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+                  b.serviceType === 'STANDBY'
+                    ? 'border-warning-200 bg-warning-50 text-warning-700'
+                    : 'border-brand-200 bg-brand-50 text-brand-700'
+                }`}
+              >
+                {translateServiceType(locale, b.serviceType, true)}
+              </span>
+              {b.operationalLocation && (
+                <LocationBadge
+                  type="home"
+                  name={b.operationalLocation.name}
+                  code={b.operationalLocation.code}
+                />
+              )}
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       header: t.adminPages.bookings.colRoute,
@@ -880,42 +1021,73 @@ interface FleetDriverOption {
     },
     {
       header: t.adminPages.bookings.colVehicleDriver,
-      cell: (b) => (
-        <div className="space-y-1 text-xs">
-          {b.vehicle ? (
-            <div>
-              <div className="flex items-center gap-1 font-mono font-semibold tabular-nums text-slate-800">
-                <span>{b.vehicle.plateNumber}</span>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-1">
-                {b.vehicle.homeLocation && (
-                  <LocationBadge
-                    type="home"
-                    name={b.vehicle.homeLocation.name}
-                    code={b.vehicle.homeLocation.code}
-                  />
-                )}
-                {(b.vehicle.currentOperationalLocation || b.vehicle.currentLocation) && (
-                  <LocationBadge
-                    type="current"
-                    name={(b.vehicle.currentOperationalLocation || b.vehicle.currentLocation)?.name}
-                    code={(b.vehicle.currentOperationalLocation || b.vehicle.currentLocation)?.code}
-                  />
-                )}
-              </div>
+      cell: (b) => {
+        const units = b.groupUnits && b.groupUnits.length > 1 ? b.groupUnits : null;
+        if (units) {
+          return (
+            <div className="space-y-1.5 text-xs">
+              {units.map((u, idx) => (
+                <div key={u.id} className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                    {format(t.adminPages.bookings.unitShortLabel, { index: u.unitIndex ?? idx + 1 })}
+                  </span>
+                  {u.vehicle ? (
+                    <span className="font-mono font-semibold tabular-nums text-slate-800">
+                      {u.vehicle.plateNumber}
+                    </span>
+                  ) : (
+                    <span className="italic text-slate-400">{t.adminPages.bookings.noVehicle}</span>
+                  )}
+                  <span className="text-slate-400">·</span>
+                  {u.driver ? (
+                    <span className="max-w-[110px] truncate text-[11px] font-medium text-slate-700">
+                      {u.driver.user.name}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] italic text-slate-400">{t.adminPages.bookings.noDriver}</span>
+                  )}
+                </div>
+              ))}
             </div>
-          ) : (
-            <span className="italic text-slate-400">{t.adminPages.bookings.noVehicle}</span>
-          )}
-          {b.driver ? (
-            <div className="max-w-[120px] truncate text-[11px] text-slate-600">
-              {format(t.adminPages.bookings.driverPrefix, { name: b.driver.user.name })}
-            </div>
-          ) : (
-            <div className="text-[11px] italic text-slate-400">{t.adminPages.bookings.noDriver}</div>
-          )}
-        </div>
-      ),
+          );
+        }
+        return (
+          <div className="space-y-1 text-xs">
+            {b.vehicle ? (
+              <div>
+                <div className="flex items-center gap-1 font-mono font-semibold tabular-nums text-slate-800">
+                  <span>{b.vehicle.plateNumber}</span>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  {b.vehicle.homeLocation && (
+                    <LocationBadge
+                      type="home"
+                      name={b.vehicle.homeLocation.name}
+                      code={b.vehicle.homeLocation.code}
+                    />
+                  )}
+                  {(b.vehicle.currentOperationalLocation || b.vehicle.currentLocation) && (
+                    <LocationBadge
+                      type="current"
+                      name={(b.vehicle.currentOperationalLocation || b.vehicle.currentLocation)?.name}
+                      code={(b.vehicle.currentOperationalLocation || b.vehicle.currentLocation)?.code}
+                    />
+                  )}
+                </div>
+              </div>
+            ) : (
+              <span className="italic text-slate-400">{t.adminPages.bookings.noVehicle}</span>
+            )}
+            {b.driver ? (
+              <div className="max-w-[120px] truncate text-[11px] text-slate-600">
+                {format(t.adminPages.bookings.driverPrefix, { name: b.driver.user.name })}
+              </div>
+            ) : (
+              <div className="text-[11px] italic text-slate-400">{t.adminPages.bookings.noDriver}</div>
+            )}
+          </div>
+        );
+      },
     },
     {
       header: t.adminPages.bookings.colStatus,
@@ -939,20 +1111,27 @@ interface FleetDriverOption {
     {
       header: t.adminPages.bookings.colActions,
       cell: (b) => {
-        const isIntervention = b.status === 'ADMIN_INTERVENTION' || b.status === 'PENDING';
-        const canCancel = [
-          'PENDING',
-          'APPROVED',
-          'SEARCHING_DRIVER',
-          'DRIVER_NOTIFIED',
-          'DRIVER_ASSIGNED',
-          'NO_DRIVER_AVAILABLE',
-          'ADMIN_INTERVENTION',
-        ].includes(b.status);
+        const packageUnits = b.groupUnits && b.groupUnits.length > 1 ? b.groupUnits : [b];
+        const needsAssign = packageUnits.some((u) =>
+          ['PENDING', 'ADMIN_INTERVENTION', 'NO_DRIVER_AVAILABLE'].includes(u.status)
+        );
+        const allAssigned = packageUnits.every((u) => u.status === 'DRIVER_ASSIGNED');
+        const hasPending = packageUnits.some((u) => u.status === 'PENDING');
+        const canCancel = packageUnits.some((u) =>
+          [
+            'PENDING',
+            'APPROVED',
+            'SEARCHING_DRIVER',
+            'DRIVER_NOTIFIED',
+            'DRIVER_ASSIGNED',
+            'NO_DRIVER_AVAILABLE',
+            'ADMIN_INTERVENTION',
+          ].includes(u.status)
+        );
 
         return (
           <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-            {isIntervention && (
+            {needsAssign && (
               <button
                 type="button"
                 onClick={() => handleOpenIntervention(b)}
@@ -961,7 +1140,7 @@ interface FleetDriverOption {
                 {t.adminPages.bookings.assignDriverBtn}
               </button>
             )}
-            {b.status === 'DRIVER_ASSIGNED' && (
+            {allAssigned && (
               <button
                 type="button"
                 onClick={() => handleOpenIntervention(b, true)}
@@ -970,7 +1149,7 @@ interface FleetDriverOption {
                 {t.adminPages.bookings.reassignBtn}
               </button>
             )}
-            {b.status === 'PENDING' && (
+            {hasPending && (
               <button
                 type="button"
                 onClick={() => {
@@ -1290,7 +1469,7 @@ interface FleetDriverOption {
       {/* Table */}
       <DataTable
         columns={columns}
-        data={bookings}
+        data={displayedBookings}
         isLoading={isLoading}
         onRowClick={(b) => setSelectedBooking(b)}
         emptyMessage={t.adminPages.bookings.emptyMessage}
@@ -1702,6 +1881,76 @@ interface FleetDriverOption {
             </div>
 
             {/* Vehicle & Driver */}
+            {selectedBooking.groupUnits && selectedBooking.groupUnits.length > 1 && (
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-700">
+                    {format(t.adminPages.bookings.packageUnitsHeading, {
+                      count: selectedBooking.groupUnits.length,
+                    })}
+                  </span>
+                  <span className="rounded border border-brand-200 bg-brand-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-700">
+                    {selectedBooking.groupCode || selectedBooking.bookingNumber}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {selectedBooking.groupUnits.map((unit, idx) => {
+                    const unitNeedsAssign = [
+                      'PENDING',
+                      'ADMIN_INTERVENTION',
+                      'NO_DRIVER_AVAILABLE',
+                    ].includes(unit.status);
+                    const unitCanReassign = unit.status === 'DRIVER_ASSIGNED';
+                    return (
+                      <div
+                        key={unit.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5 text-xs"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono font-semibold text-slate-900">
+                              {unit.bookingNumber}
+                            </span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                              {format(t.adminPages.bookings.unitShortLabel, {
+                                index: unit.unitIndex ?? idx + 1,
+                              })}
+                            </span>
+                            <StatusBadge status={unit.status} hasNotaDinas={Boolean(unit.notaDinasUrl)} />
+                          </div>
+                          <div className="text-[11px] text-slate-600">
+                            {unit.vehicle
+                              ? `${unit.vehicle.plateNumber} · ${unit.vehicle.brand} ${unit.vehicle.model}`
+                              : t.adminPages.bookings.noVehicle}
+                            {' · '}
+                            {unit.driver ? unit.driver.user.name : t.adminPages.bookings.noDriver}
+                          </div>
+                        </div>
+                        {(unitNeedsAssign || unitCanReassign) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedBooking(null);
+                              void handleOpenIntervention(
+                                { ...unit, operationalLocation: selectedBooking.operationalLocation },
+                                unitCanReassign,
+                                true
+                              );
+                            }}
+                            className="cursor-pointer rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1 text-[11px] font-semibold text-brand-700 hover:bg-brand-100"
+                          >
+                            {unitCanReassign
+                              ? t.adminPages.bookings.reassignBtn
+                              : t.adminPages.bookings.assignDriverBtn}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {selectedBooking.vehicle && (
               <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-3 text-xs">
                 <span className="block text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.bookings.assignedAssetLabel}</span>
@@ -1790,6 +2039,15 @@ interface FleetDriverOption {
                 {/* 1. Independent Driver + Vehicle Selection */}
                 {(() => {
                   const nonWorkingStatuses = new Set(['LEAVE', 'SICK', 'PERMISSION', 'ABSENT']);
+                  const editableStatuses = new Set([
+                    'PENDING',
+                    'APPROVED',
+                    'SEARCHING_DRIVER',
+                    'DRIVER_NOTIFIED',
+                    'DRIVER_ASSIGNED',
+                    'NO_DRIVER_AVAILABLE',
+                    'ADMIN_INTERVENTION',
+                  ]);
                   const getDriverHub = (d: FleetDriverOption) =>
                     d.effectiveLocation ||
                     d.currentVehicle?.currentOperationalLocation ||
@@ -1799,286 +2057,443 @@ interface FleetDriverOption {
                   const getVehicleHub = (v: AvailableVehicleOption) =>
                     v.currentOperationalLocation || v.homeLocation || null;
 
-                  const selectedDriverObj = fleetDrivers.find((d) => d.id === selectedAssignDriverId);
-                  const selectedDriverBlocked =
-                    Boolean(selectedDriverObj?.attendanceStatus) &&
-                    nonWorkingStatuses.has(String(selectedDriverObj?.attendanceStatus));
+                  const drafts =
+                    unitAssignDrafts.length > 0
+                      ? unitAssignDrafts
+                      : [
+                          {
+                            bookingId: interventionBooking.id,
+                            bookingNumber: interventionBooking.bookingNumber,
+                            unitIndex: interventionBooking.unitIndex ?? 1,
+                            status: interventionBooking.status,
+                            vehiclePreferenceId: interventionBooking.vehiclePreferenceId ?? null,
+                            driverId: selectedAssignDriverId,
+                            vehicleId: selectedAssignVehicleId,
+                            driverLocationFilter,
+                            vehicleLocationFilter,
+                          },
+                        ];
 
-                  const filteredDrivers = driverLocationFilter
-                    ? fleetDrivers.filter((d) => {
-                        const hub = getDriverHub(d);
-                        return (
-                          hub?.id === driverLocationFilter ||
-                          d.homeLocation?.id === driverLocationFilter
-                        );
-                      })
-                    : fleetDrivers;
+                  const isMultiDraft = drafts.length > 1;
+                  const chosenDriversOther = (idx: number) =>
+                    new Set(
+                      drafts
+                        .filter((_, i) => i !== idx)
+                        .map((d) => d.driverId)
+                        .filter(Boolean)
+                    );
+                  const chosenVehiclesOther = (idx: number) =>
+                    new Set(
+                      drafts
+                        .filter((_, i) => i !== idx)
+                        .map((d) => d.vehicleId)
+                        .filter(Boolean)
+                    );
 
-                  const filteredVehicles = vehicleLocationFilter
-                    ? availableVehicles.filter(
-                        (v) =>
-                          v.currentOperationalLocation?.id === vehicleLocationFilter ||
-                          v.homeLocation?.id === vehicleLocationFilter
-                      )
-                    : availableVehicles;
-                  const chosenVehicleObj = availableVehicles.find((v) => v.id === selectedAssignVehicleId);
+                  const readyAssignments = drafts
+                    .filter((d) => {
+                      if (!editableStatuses.has(d.status) || !d.driverId || !d.vehicleId) {
+                        return false;
+                      }
+                      const drv = fleetDrivers.find((f) => f.id === d.driverId);
+                      const blocked =
+                        Boolean(drv?.attendanceStatus) &&
+                        nonWorkingStatuses.has(String(drv?.attendanceStatus));
+                      return !blocked;
+                    })
+                    .map((d) => ({
+                      bookingId: d.bookingId,
+                      driverId: d.driverId,
+                      vehicleId: d.vehicleId,
+                    }));
+
+                  const hasAnyBlocked = drafts.some((d) => {
+                    const drv = fleetDrivers.find((f) => f.id === d.driverId);
+                    return (
+                      Boolean(drv?.attendanceStatus) &&
+                      nonWorkingStatuses.has(String(drv?.attendanceStatus))
+                    );
+                  });
+
                   const orderHub = interventionBooking.operationalLocation;
-                  const chosenHub = chosenVehicleObj ? getVehicleHub(chosenVehicleObj) : undefined;
-                  const showHubMismatchNotice = Boolean(
-                    orderHub &&
-                      chosenHub &&
-                      chosenHub.id !== orderHub.id &&
-                      chosenHub.code !== orderHub.code
-                  );
 
                   return (
                     <div className="space-y-3.5 rounded-xl border border-slate-200 bg-white p-4 text-xs">
-                      <div className="space-y-1">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                          {t.adminPages.bookings.independentAssignHeading}
-                        </h3>
-                        <p className="text-[11px] leading-relaxed text-slate-500">
-                          {t.adminPages.bookings.independentAssignHint}
-                        </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-1">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                            {t.adminPages.bookings.independentAssignHeading}
+                          </h3>
+                          <p className="text-[11px] leading-relaxed text-slate-500">
+                            {t.adminPages.bookings.independentAssignHint}
+                          </p>
+                        </div>
+                        {isMultiDraft && (
+                          <span className="rounded border border-brand-200 bg-brand-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-700">
+                            {format(t.adminPages.bookings.packageSummaryBadge, {
+                              count: drafts.length,
+                            })}
+                          </span>
+                        )}
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                          <div className="mb-1.5 flex items-center justify-between gap-2">
-                            <label
-                              htmlFor="assign-driver-select"
-                              className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600"
-                            >
-                              {t.adminPages.bookings.assignDriverLabel}
-                            </label>
-                            <select
-                              aria-label={t.adminPages.bookings.driverPoolLabel}
-                              value={driverLocationFilter}
-                              onChange={(e) => setDriverLocationFilter(e.target.value)}
-                              className="cursor-pointer rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-700"
-                            >
-                              <option value="">
-                                {format(t.adminPages.bookings.allLocationsCount, {
-                                  count: fleetDrivers.length,
-                                })}
-                              </option>
-                              {locations.map((loc) => {
-                                const hubCount = fleetDrivers.filter((d) => {
-                                  const hub = getDriverHub(d);
-                                  return hub?.id === loc.id || d.homeLocation?.id === loc.id;
-                                }).length;
+                      <div className="space-y-3">
+                        {drafts.map((draft, idx) => {
+                          const isLocked = !editableStatuses.has(draft.status);
+                          const takenDrivers = chosenDriversOther(idx);
+                          const takenVehicles = chosenVehiclesOther(idx);
+                          const selectedDriverObj = fleetDrivers.find((d) => d.id === draft.driverId);
+                          const selectedDriverBlocked =
+                            Boolean(selectedDriverObj?.attendanceStatus) &&
+                            nonWorkingStatuses.has(String(selectedDriverObj?.attendanceStatus));
+
+                          const filteredDrivers = draft.driverLocationFilter
+                            ? fleetDrivers.filter((d) => {
+                                const hub = getDriverHub(d);
                                 return (
-                                  <option key={loc.id} value={loc.id}>
-                                    {loc.name} ({loc.code}) ({hubCount})
-                                  </option>
+                                  hub?.id === draft.driverLocationFilter ||
+                                  d.homeLocation?.id === draft.driverLocationFilter
                                 );
-                              })}
-                            </select>
-                          </div>
-                          <select
-                            id="assign-driver-select"
-                            value={selectedAssignDriverId}
-                            onChange={(e) => setSelectedAssignDriverId(e.target.value)}
-                            className="min-h-11 w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
-                          >
-                            <option value="">
-                              {format(t.adminPages.bookings.assignDriverPlaceholder, {
-                                count: filteredDrivers.length,
-                              })}
-                            </option>
-                            {filteredDrivers.map((d) => {
-                              const dName = d.name || d.user?.name || t.adminPages.bookings.driverFallback;
-                              const dPhone = d.phone || d.user?.phone;
-                              const dHub = getDriverHub(d);
-                              const isBlockedAttendance =
-                                Boolean(d.attendanceStatus) &&
-                                nonWorkingStatuses.has(String(d.attendanceStatus));
-                              const attTag = d.attendanceStatus
-                                ? translateStatus(locale, d.attendanceStatus)
-                                : t.adminPages.bookings.attendanceUnmarkedTag;
-                              const statusTag = d.isOnline || d.status === 'AVAILABLE'
-                                ? t.adminPages.bookings.driverStatusOnlineTag
-                                : t.adminPages.bookings.driverStatusOfflineTag;
-                              return (
-                                <option
-                                  key={d.id}
-                                  value={d.id}
-                                  disabled={isBlockedAttendance}
-                                >
-                                  {dName}
-                                  {dHub ? ` [${dHub.code || dHub.name}]` : ''}
-                                  {dPhone ? ` (${dPhone})` : ''} — {statusTag} · {attTag}
-                                </option>
-                              );
-                            })}
-                          </select>
-                          {selectedDriverObj && (
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                              {selectedDriverObj.attendanceStatus ? (
-                                <StatusBadge status={selectedDriverObj.attendanceStatus} />
-                              ) : (
-                                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-                                  {t.adminPages.bookings.attendanceUnmarkedTag}
-                                </span>
+                              })
+                            : fleetDrivers;
+
+                          const filteredVehicles = draft.vehicleLocationFilter
+                            ? availableVehicles.filter((v) => {
+                                const currentHub = getVehicleHub(v);
+                                return currentHub?.id === draft.vehicleLocationFilter;
+                              })
+                            : availableVehicles;
+
+                          const chosenVehicleObj = availableVehicles.find((v) => v.id === draft.vehicleId);
+                          const chosenHub = chosenVehicleObj ? getVehicleHub(chosenVehicleObj) : undefined;
+                          const showHubMismatchNotice = Boolean(
+                            orderHub &&
+                              chosenHub &&
+                              chosenHub.id !== orderHub.id &&
+                              chosenHub.code !== orderHub.code
+                          );
+                          const preferredVehicleObj = draft.vehiclePreferenceId
+                            ? availableVehicles.find((v) => v.id === draft.vehiclePreferenceId)
+                            : undefined;
+
+                          const updateDraft = (patch: Partial<UnitAssignDraft>) => {
+                            setUnitAssignDrafts((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+                            );
+                            if (idx === 0) {
+                              if (patch.driverId !== undefined) setSelectedAssignDriverId(patch.driverId);
+                              if (patch.vehicleId !== undefined) setSelectedAssignVehicleId(patch.vehicleId);
+                              if (patch.driverLocationFilter !== undefined) {
+                                setDriverLocationFilter(patch.driverLocationFilter);
+                              }
+                              if (patch.vehicleLocationFilter !== undefined) {
+                                setVehicleLocationFilter(patch.vehicleLocationFilter);
+                              }
+                            }
+                          };
+
+                          return (
+                            <div
+                              key={draft.bookingId}
+                              className={`space-y-3 rounded-xl border p-3.5 ${
+                                isMultiDraft
+                                  ? 'border-slate-200 bg-slate-50/70'
+                                  : 'border-transparent bg-transparent p-0'
+                              }`}
+                            >
+                              {isMultiDraft && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                                      {format(t.adminPages.bookings.unitShortLabel, {
+                                        index: draft.unitIndex,
+                                      })}
+                                    </span>
+                                    <span className="font-mono font-semibold text-slate-800">
+                                      {draft.bookingNumber}
+                                    </span>
+                                    <StatusBadge status={draft.status} />
+                                  </div>
+                                  {preferredVehicleObj && (
+                                    <span className="text-[11px] font-medium text-brand-700">
+                                      {format(t.adminPages.bookings.userPrefVehicleHint, {
+                                        plate: preferredVehicleObj.plateNumber,
+                                      })}
+                                    </span>
+                                  )}
+                                </div>
                               )}
-                              {selectedDriverObj.attendanceNotes && (
-                                <span className="text-[11px] text-slate-500">
-                                  ({selectedDriverObj.attendanceNotes})
-                                </span>
+
+                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div>
+                                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                                    <label
+                                      htmlFor={`assign-driver-select-${draft.bookingId}`}
+                                      className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600"
+                                    >
+                                      {t.adminPages.bookings.assignDriverLabel}
+                                    </label>
+                                    <select
+                                      aria-label={t.adminPages.bookings.driverPoolLabel}
+                                      value={draft.driverLocationFilter}
+                                      disabled={isLocked}
+                                      onChange={(e) =>
+                                        updateDraft({ driverLocationFilter: e.target.value })
+                                      }
+                                      className="cursor-pointer rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 disabled:opacity-50"
+                                    >
+                                      <option value="">
+                                        {format(t.adminPages.bookings.allLocationsCount, {
+                                          count: fleetDrivers.length,
+                                        })}
+                                      </option>
+                                      {locations.map((loc) => {
+                                        const hubCount = fleetDrivers.filter((d) => {
+                                          const hub = getDriverHub(d);
+                                          return hub?.id === loc.id || d.homeLocation?.id === loc.id;
+                                        }).length;
+                                        return (
+                                          <option key={loc.id} value={loc.id}>
+                                            {loc.name} ({loc.code}) ({hubCount})
+                                          </option>
+                                        );
+                                      })}
+                                    </select>
+                                  </div>
+
+                                  <select
+                                    id={`assign-driver-select-${draft.bookingId}`}
+                                    value={draft.driverId}
+                                    disabled={isLocked}
+                                    onChange={(e) => updateDraft({ driverId: e.target.value })}
+                                    className="min-h-11 w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:opacity-60"
+                                  >
+                                    <option value="">
+                                      {format(t.adminPages.bookings.assignDriverPlaceholder, {
+                                        count: filteredDrivers.length,
+                                      })}
+                                    </option>
+                                    {filteredDrivers.map((d) => {
+                                      const dName =
+                                        d.name || d.user?.name || t.adminPages.bookings.driverFallback;
+                                      const dPhone = d.phone || d.user?.phone;
+                                      const dHub = getDriverHub(d);
+                                      const isBlockedAttendance =
+                                        Boolean(d.attendanceStatus) &&
+                                        nonWorkingStatuses.has(String(d.attendanceStatus));
+                                      const isAlreadyPicked = takenDrivers.has(d.id);
+                                      const attTag = d.attendanceStatus
+                                        ? translateStatus(locale, d.attendanceStatus)
+                                        : t.adminPages.bookings.attendanceUnmarkedTag;
+                                      const statusTag =
+                                        d.isOnline || d.status === 'AVAILABLE'
+                                          ? t.adminPages.bookings.driverStatusOnlineTag
+                                          : t.adminPages.bookings.driverStatusOfflineTag;
+                                      return (
+                                        <option
+                                          key={d.id}
+                                          value={d.id}
+                                          disabled={isBlockedAttendance || isAlreadyPicked}
+                                        >
+                                          {dName}
+                                          {dHub ? ` [${dHub.code || dHub.name}]` : ''}
+                                          {dPhone ? ` (${dPhone})` : ''} — {statusTag} · {attTag}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+
+                                  {selectedDriverObj && (
+                                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                      {selectedDriverObj.attendanceStatus ? (
+                                        <StatusBadge status={selectedDriverObj.attendanceStatus} />
+                                      ) : (
+                                        <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                                          {t.adminPages.bookings.attendanceUnmarkedTag}
+                                        </span>
+                                      )}
+                                      {selectedDriverObj.attendanceNotes && (
+                                        <span className="text-[11px] text-slate-500">
+                                          ({selectedDriverObj.attendanceNotes})
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                  {filteredDrivers.length === 0 && (
+                                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-warning-700">
+                                      <span>
+                                        {draft.driverLocationFilter
+                                          ? t.adminPages.bookings.noAvailableDriversInHub
+                                          : t.adminPages.bookings.noAvailableDriversAny}
+                                      </span>
+                                      {draft.driverLocationFilter && fleetDrivers.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => updateDraft({ driverLocationFilter: '' })}
+                                          className="cursor-pointer font-semibold text-brand-700 underline hover:text-brand-800"
+                                        >
+                                          {format(t.adminPages.bookings.showAllHubOptionsBtn, {
+                                            count: fleetDrivers.length,
+                                          })}
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div>
+                                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                                    <label
+                                      htmlFor={`assign-vehicle-select-${draft.bookingId}`}
+                                      className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600"
+                                    >
+                                      {t.adminPages.bookings.assignVehicleLabel}
+                                    </label>
+                                    <select
+                                      aria-label={t.adminPages.bookings.vehiclePoolLabel}
+                                      value={draft.vehicleLocationFilter}
+                                      disabled={isLocked}
+                                      onChange={(e) =>
+                                        updateDraft({ vehicleLocationFilter: e.target.value })
+                                      }
+                                      className="cursor-pointer rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 disabled:opacity-50"
+                                    >
+                                      <option value="">
+                                        {format(t.adminPages.bookings.allLocationsCount, {
+                                          count: availableVehicles.length,
+                                        })}
+                                      </option>
+                                      {locations.map((loc) => {
+                                        const hubCount = availableVehicles.filter(
+                                          (v) => getVehicleHub(v)?.id === loc.id
+                                        ).length;
+                                        return (
+                                          <option key={loc.id} value={loc.id}>
+                                            {loc.name} ({loc.code}) ({hubCount})
+                                          </option>
+                                        );
+                                      })}
+                                    </select>
+                                  </div>
+
+                                  <select
+                                    id={`assign-vehicle-select-${draft.bookingId}`}
+                                    value={draft.vehicleId}
+                                    disabled={isLocked}
+                                    onChange={(e) => updateDraft({ vehicleId: e.target.value })}
+                                    className="min-h-11 w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs font-medium text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:opacity-60"
+                                  >
+                                    <option value="">
+                                      {format(t.adminPages.bookings.chooseVehicleOption, {
+                                        count: filteredVehicles.length,
+                                      })}
+                                    </option>
+                                    {filteredVehicles.map((v) => {
+                                      const hub = getVehicleHub(v);
+                                      const isAlreadyPicked = takenVehicles.has(v.id);
+                                      return (
+                                        <option
+                                          key={v.id}
+                                          value={v.id}
+                                          disabled={isAlreadyPicked}
+                                        >
+                                          {v.plateNumber} — {v.brand} {v.model}
+                                          {v.seatingCapacity
+                                            ? ` (${v.seatingCapacity} ${t.common.seats})`
+                                            : ''}
+                                          {hub ? ` [${hub.code || hub.name}]` : ''}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+
+                                  {filteredVehicles.length === 0 && (
+                                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-warning-700">
+                                      <span>
+                                        {draft.vehicleLocationFilter
+                                          ? t.adminPages.bookings.noAvailableVehiclesInHub
+                                          : t.adminPages.bookings.noAvailableVehiclesAny}
+                                      </span>
+                                      {draft.vehicleLocationFilter &&
+                                        availableVehicles.length > 0 && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              updateDraft({ vehicleLocationFilter: '' })
+                                            }
+                                            className="cursor-pointer font-semibold text-brand-700 underline hover:text-brand-800"
+                                          >
+                                            {format(t.adminPages.bookings.showAllHubOptionsBtn, {
+                                              count: availableVehicles.length,
+                                            })}
+                                          </button>
+                                        )}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              {selectedDriverBlocked && selectedDriverObj && (
+                                <div className="flex items-center gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-[11px] font-semibold text-danger-700">
+                                  <Icon name="alert" className="size-4 shrink-0" />
+                                  <span>
+                                    {format(t.adminPages.bookings.attendanceBlockedNotice, {
+                                      status: translateStatus(
+                                        locale,
+                                        String(selectedDriverObj.attendanceStatus)
+                                      ),
+                                      date: selectedDriverObj.attendanceDate || '',
+                                    })}
+                                  </span>
+                                </div>
+                              )}
+
+                              {showHubMismatchNotice && chosenHub && orderHub && (
+                                <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+                                  <Icon name="info" className="size-3.5 shrink-0" />
+                                  <span>
+                                    {format(t.adminPages.bookings.hubMismatchWarning, {
+                                      unitHub: chosenHub.name || chosenHub.code || '',
+                                      orderHub: orderHub.name || orderHub.code || '',
+                                    })}
+                                  </span>
+                                </div>
                               )}
                             </div>
-                          )}
-                          {filteredDrivers.length === 0 && (
-                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-warning-700">
-                              <span>
-                                {driverLocationFilter
-                                  ? t.adminPages.bookings.noAvailableDriversInHub
-                                  : t.adminPages.bookings.noAvailableDriversAny}
-                              </span>
-                              {driverLocationFilter && fleetDrivers.length > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setDriverLocationFilter('')}
-                                  className="cursor-pointer font-semibold text-brand-700 underline hover:text-brand-800"
-                                >
-                                  {format(t.adminPages.bookings.showAllHubOptionsBtn, {
-                                    count: fleetDrivers.length,
-                                  })}
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        <div>
-                          <div className="mb-1.5 flex items-center justify-between gap-2">
-                            <label
-                              htmlFor="assign-vehicle-select"
-                              className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600"
-                            >
-                              {t.adminPages.bookings.assignVehicleLabel}
-                            </label>
-                            <select
-                              aria-label={t.adminPages.bookings.vehiclePoolLabel}
-                              value={vehicleLocationFilter}
-                              onChange={(e) => setVehicleLocationFilter(e.target.value)}
-                              className="cursor-pointer rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-700"
-                            >
-                              <option value="">
-                                {format(t.adminPages.bookings.allLocationsCount, {
-                                  count: availableVehicles.length,
-                                })}
-                              </option>
-                              {locations.map((loc) => {
-                                const hubCount = availableVehicles.filter(
-                                  (v) =>
-                                    v.currentOperationalLocation?.id === loc.id ||
-                                    v.homeLocation?.id === loc.id
-                                ).length;
-                                return (
-                                  <option key={loc.id} value={loc.id}>
-                                    {loc.name} ({loc.code}) ({hubCount})
-                                  </option>
-                                );
-                              })}
-                            </select>
-                          </div>
-
-                          <select
-                            id="assign-vehicle-select"
-                            value={selectedAssignVehicleId}
-                            onChange={(e) => setSelectedAssignVehicleId(e.target.value)}
-                            className="min-h-11 w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs font-medium text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
-                          >
-                            <option value="">
-                              {format(t.adminPages.bookings.chooseVehicleOption, {
-                                count: filteredVehicles.length,
-                              })}
-                            </option>
-                            {filteredVehicles.map((v) => {
-                              const hub = getVehicleHub(v);
-                              return (
-                                <option key={v.id} value={v.id}>
-                                  {v.plateNumber} — {v.brand} {v.model}
-                                  {v.seatingCapacity ? ` (${v.seatingCapacity} ${t.common.seats})` : ''}
-                                  {hub ? ` [${hub.code || hub.name}]` : ''}
-                                </option>
-                              );
-                            })}
-                          </select>
-                        </div>
+                          );
+                        })}
                       </div>
-
-                      {selectedDriverBlocked && selectedDriverObj && (
-                        <div className="flex items-center gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-[11px] font-semibold text-danger-700">
-                          <Icon name="alert" className="size-4 shrink-0" />
-                          <span>
-                            {format(t.adminPages.bookings.attendanceBlockedNotice, {
-                              status: translateStatus(locale, String(selectedDriverObj.attendanceStatus)),
-                              date: selectedDriverObj.attendanceDate || '',
-                            })}
-                          </span>
-                        </div>
-                      )}
-
-                      {showHubMismatchNotice && chosenHub && orderHub && (
-                        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
-                          <Icon name="info" className="size-3.5 shrink-0" />
-                          <span>
-                            {format(t.adminPages.bookings.hubMismatchWarning, {
-                              unitHub: chosenHub.name || chosenHub.code || '',
-                              orderHub: orderHub.name || orderHub.code || '',
-                            })}
-                          </span>
-                        </div>
-                      )}
-
-                      {filteredVehicles.length === 0 && (
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-warning-700">
-                          <span>
-                            {vehicleLocationFilter
-                              ? t.adminPages.bookings.noAvailableVehiclesInHub
-                              : t.adminPages.bookings.noAvailableVehiclesAny}
-                          </span>
-                          {vehicleLocationFilter && availableVehicles.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setVehicleLocationFilter('')}
-                              className="cursor-pointer font-semibold text-brand-700 underline hover:text-brand-800"
-                            >
-                              {format(t.adminPages.bookings.showAllHubOptionsBtn, {
-                                count: availableVehicles.length,
-                              })}
-                            </button>
-                          )}
-                        </div>
-                      )}
 
                       <div className="flex justify-end pt-1">
                         <button
                           type="button"
                           disabled={
                             Boolean(assigningCandidateId) ||
-                            !selectedAssignDriverId ||
-                            !selectedAssignVehicleId ||
-                            selectedDriverBlocked
+                            readyAssignments.length === 0 ||
+                            hasAnyBlocked
                           }
                           onClick={() => {
-                            if (!selectedAssignDriverId || !selectedAssignVehicleId) {
+                            if (readyAssignments.length === 0) {
                               setInterventionError(t.adminPages.bookings.pickDriverAndVehicleError);
                               return;
                             }
-                            void handleManualAssign(selectedAssignDriverId, selectedAssignVehicleId);
+                            void handleBatchAssign(readyAssignments);
                           }}
                           className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg bg-brand-600 px-5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-45"
                         >
-                          {assigningCandidateId === selectedAssignDriverId && selectedAssignDriverId ? (
+                          {assigningCandidateId ? (
                             <Spinner size="sm" className="text-white" />
                           ) : (
                             <Icon name="check" className="size-3.5" />
                           )}
                           <span>
-                            {isReassign ? t.adminPages.bookings.reassignBtn : t.adminPages.bookings.assignConfirmBtn}
+                            {isMultiDraft
+                              ? format(t.adminPages.bookings.confirmBatchAssignBtn, {
+                                  count: readyAssignments.length,
+                                })
+                              : isReassign
+                              ? t.adminPages.bookings.reassignBtn
+                              : t.adminPages.bookings.assignConfirmBtn}
                           </span>
                         </button>
                       </div>
@@ -2087,7 +2502,7 @@ interface FleetDriverOption {
                 })()}
 
                 {/* 2. Optional Quick-Pick Live GPS Candidates */}
-                {candidates.length > 0 && (
+                {unitAssignDrafts.length <= 1 && candidates.length > 0 && (
                   <div className="space-y-2">
                     <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-success-700">
                       <span aria-hidden="true" className="relative flex size-2">

@@ -526,23 +526,103 @@ export const assignBookingDriverSchema = z.object({
   driverId: (data.driver_id ?? data.driverId)!,
 }));
 
-export const manualAssignBookingSchema = z.object({
+const manualAssignUnitSchema = z.object({
+  booking_id: z.string().trim().min(1).optional(),
+  bookingId: z.string().trim().min(1).optional(),
   driver_id: z.string().trim().min(1).optional(),
   driverId: z.string().trim().min(1).optional(),
   vehicle_id: z.string().trim().min(1).optional().nullable(),
   vehicleId: z.string().trim().min(1).optional().nullable(),
-}).superRefine((data, ctx) => {
-  if (!data.driver_id && !data.driverId) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: 'driverId is required',
-      path: ['driverId'],
-    });
-  }
-}).transform((data) => ({
-  driverId: (data.driver_id ?? data.driverId)!,
-  vehicleId: data.vehicle_id ?? data.vehicleId ?? null,
-}));
+});
+
+export const manualAssignBookingSchema = z
+  .object({
+    driver_id: z.string().trim().min(1).optional(),
+    driverId: z.string().trim().min(1).optional(),
+    vehicle_id: z.string().trim().min(1).optional().nullable(),
+    vehicleId: z.string().trim().min(1).optional().nullable(),
+    assignments: z.array(manualAssignUnitSchema).min(1).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.assignments && data.assignments.length > 0) {
+      const seenBookings = new Set<string>();
+      const seenDrivers = new Set<string>();
+      const seenVehicles = new Set<string>();
+      data.assignments.forEach((item, idx) => {
+        const bId = item.booking_id ?? item.bookingId;
+        const dId = item.driver_id ?? item.driverId;
+        const vId = item.vehicle_id ?? item.vehicleId;
+        if (!bId) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'bookingId is required for each assignment',
+            path: ['assignments', idx, 'bookingId'],
+          });
+        } else if (seenBookings.has(bId)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'Duplicate bookingId in batch assignment',
+            path: ['assignments', idx, 'bookingId'],
+          });
+        } else {
+          seenBookings.add(bId);
+        }
+
+        if (!dId) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'driverId is required for each assignment',
+            path: ['assignments', idx, 'driverId'],
+          });
+        } else if (seenDrivers.has(dId)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'Pengemudi yang sama tidak boleh ditugaskan ke 2 unit dalam paket yang sama',
+            path: ['assignments', idx, 'driverId'],
+          });
+        } else {
+          seenDrivers.add(dId);
+        }
+
+        if (vId) {
+          if (seenVehicles.has(vId)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: 'Kendaraan yang sama tidak boleh ditugaskan ke 2 unit dalam paket yang sama',
+              path: ['assignments', idx, 'vehicleId'],
+            });
+          } else {
+            seenVehicles.add(vId);
+          }
+        }
+      });
+      return;
+    }
+
+    if (!data.driver_id && !data.driverId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'driverId is required',
+        path: ['driverId'],
+      });
+    }
+  })
+  .transform((data) => {
+    const normalizedAssignments =
+      data.assignments && data.assignments.length > 0
+        ? data.assignments.map((item) => ({
+            bookingId: (item.booking_id ?? item.bookingId)!,
+            driverId: (item.driver_id ?? item.driverId)!,
+            vehicleId: item.vehicle_id ?? item.vehicleId ?? null,
+          }))
+        : null;
+
+    return {
+      driverId: normalizedAssignments?.[0]?.driverId ?? (data.driver_id ?? data.driverId)!,
+      vehicleId: normalizedAssignments?.[0]?.vehicleId ?? (data.vehicle_id ?? data.vehicleId ?? null),
+      assignments: normalizedAssignments,
+    };
+  });
 
 export const startDriverSessionSchema = z.object({
   vehicle_id: z.string().trim().optional().nullable(),

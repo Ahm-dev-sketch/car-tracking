@@ -14,10 +14,12 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
 import { IosInstallHint } from '@/components/providers/InstallPrompt';
 import { OfferCard, DriverOffer } from '@/components/driver/OfferCard';
+import { InAppMeterCameraModal, type MeterProofCaptureResult } from '@/components/driver/InAppMeterCameraModal';
 import { FleetMap, VehicleMarkerData, RoutePoint } from '@/components/map';
 import { Icon } from '@/components/ui/Icon';
 import { GreetingClock } from '@/components/ui/GreetingClock';
 import { fetchJson } from '@/lib/fetch-json';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { saveSnapshot, getSnapshot, enqueueOfflineAction, processOfflineQueue } from '@/lib/offline-sync';
 import { TripCommunicationWidget } from '@/components/communication/TripCommunicationWidget';
 import { useTranslation } from '@/components/providers/LanguageProvider';
@@ -30,6 +32,7 @@ interface ActiveTrip {
   startedAt: string;
   startLat: number;
   startLng: number;
+  startOdometerKm?: number | null;
   vehicle: {
     id: string;
     plateNumber: string;
@@ -42,6 +45,7 @@ interface ActiveTrip {
     pickupLocation: string;
     destination: string;
     status?: string;
+    notes?: string | null;
     passengerCount?: number;
     pickupLat?: number | null;
     pickupLng?: number | null;
@@ -64,6 +68,7 @@ interface AssignedBooking {
   destinationLng?: number | null;
   departureAt: string;
   purpose: string;
+  notes?: string | null;
   passengerCount: number;
   status: string;
   vehicle?: {
@@ -78,17 +83,6 @@ interface LocationOption {
   id: string;
   name: string;
   code: string;
-}
-
-interface VehicleOption {
-  id: string;
-  plateNumber: string;
-  brand: string;
-  model: string;
-  status: string;
-  seatingCapacity: number;
-  homeLocation?: { id: string; name: string; code: string } | null;
-  currentOperationalLocation?: { id: string; name: string; code: string } | null;
 }
 
 interface DashboardConfig {
@@ -191,24 +185,14 @@ export default function DriverDashboardPage() {
   const { data: session, status } = useSession();
   const [activeTrip, setActiveTrip] = useState<ActiveTrip | null>(null);
   const [assignedBookings, setAssignedBookings] = useState<AssignedBooking[]>([]);
-  const [activeSession, setActiveSession] = useState<DriverSession | null>(null);
+  const [, setActiveSession] = useState<DriverSession | null>(null);
   const [offers, setOffers] = useState<DriverOffer[]>([]);
   const [tripIntervalSec, setTripIntervalSec] = useState(5);
   const [idleIntervalSec, setIdleIntervalSec] = useState(25);
-  const lastPoolFetchLocationRef = useRef<string | undefined>('__UNLOADED__');
   const [isLoading, setIsLoading] = useState(true);
   const [actionError, setActionError] = useState<string | null>(null);
   const [realtimeToken, setRealtimeToken] = useState<string | undefined>(undefined);
 
-  // Online toggle state
-  const isOnline = Boolean(activeSession && activeSession.status === 'ACTIVE');
-  const [isTogglingOnline, setIsTogglingOnline] = useState(false);
-
-  // Pool vehicle selection for going online
-  const [manualPlate, setManualPlate] = useState('');
-  const [matchingVehicles, setMatchingVehicles] = useState<VehicleOption[]>([]);
-  const [poolVehicles, setPoolVehicles] = useState<VehicleOption[]>([]);
-  const [locations, setLocations] = useState<LocationOption[]>([]);
   const [relocations, setRelocations] = useState<DriverRelocation[]>([]);
   const [relocationActionId, setRelocationActionId] = useState<string | null>(null);
   const [relocationNotice, setRelocationNotice] = useState<string | null>(null);
@@ -232,25 +216,27 @@ export default function DriverDashboardPage() {
       if (cachedBookings && cachedBookings.length > 0) setAssignedBookings(cachedBookings);
       const cachedOffers = getSnapshot<DriverOffer[]>('driver_offers');
       if (cachedOffers && cachedOffers.length > 0) setOffers(cachedOffers);
-      const cachedVehicles = getSnapshot<VehicleOption[]>('driver_vehicle');
-      if (cachedVehicles && cachedVehicles.length > 0) setPoolVehicles(cachedVehicles);
-      const cachedLocations = getSnapshot<LocationOption[]>('driver_locations');
-      if (cachedLocations && cachedLocations.length > 0) setLocations(cachedLocations);
       const cachedRelocations = getSnapshot<DriverRelocation[]>('driver_relocations');
       if (cachedRelocations && cachedRelocations.length > 0) setRelocations(cachedRelocations);
     }, 0);
     return () => clearTimeout(seedTimer);
   }, [status]);
-  const [selectedLocationId, setSelectedLocationId] = useState<string>('');
-  const [selectedVehicle, setSelectedVehicle] = useState<VehicleOption | null>(null);
+
+  const [meterModalState, setMeterModalState] = useState<{
+    phase: 'PRE_TRIP' | 'POST_TRIP';
+    bookingId?: string | null;
+    bookingCode?: string | null;
+    tripId?: string | null;
+    plateNumber: string;
+    minOdometerKm?: number | null;
+    vehicleId?: string;
+  } | null>(null);
   const [startPhase, setStartPhase] = useState<'gps' | 'request' | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [isAdvancingTrip, setIsAdvancingTrip] = useState(false);
   const actionInFlight = useRef(false);
   const offlineTripSeqRef = useRef(0);
-  const sessionEndingRef = useRef(false);
   const dashboardRequest = useRef(0);
-  const vehicleSearchRequest = useRef(0);
   const isStartingTrip = startPhase !== null;
   const startLabel = startPhase === 'gps' ? t.driverPages.console.startPhaseGps : t.driverPages.console.startPhaseStarting;
 
@@ -298,9 +284,6 @@ export default function DriverDashboardPage() {
         setTelemetryWarning(result?.data?.rejected && result.data.rejected.length > 0 ? result.data.rejected[0].reason : null);
       }
     } catch (error) {
-      // Session is ending: an already in-flight location POST may 403 after the
-      // server ends the session. Swallow it — no backoff, no warning, no rethrow.
-      if (sessionEndingRef.current) return;
       // Offline: buffer points into the persisted queue (module caps at 200 points)
       if (isOfflineError(error)) {
         enqueueOfflineAction('DRIVER_LOCATION_PING', {
@@ -446,17 +429,6 @@ export default function DriverDashboardPage() {
     },
   });
 
-  const fetchPoolVehicles = useCallback(async (locId: string) => {
-    try {
-      const params = new URLSearchParams({ status: 'AVAILABLE', limit: '30' });
-      if (locId) params.set('locationId', locId);
-      const poolRes = await fetchJson<{ data: VehicleOption[] }>(`/api/vehicles?${params.toString()}`);
-      setPoolVehicles(poolRes.data || []);
-    } catch {
-      // non-fatal
-    }
-  }, []);
-
   // Load config, active session, active trip, assigned bookings
   const loadDashboardData = useCallback(async () => {
     if (status !== 'authenticated') return;
@@ -522,48 +494,6 @@ export default function DriverDashboardPage() {
         setRelocations(readSnapshot<DriverRelocation[]>('driver_relocations') ?? []);
       }
 
-      const currentTripState = config
-        ? config.sessionState?.activeTrip || null
-        : (readSnapshot<ActiveTrip | null>('driver_active_trip') ?? null);
-      const shouldFetchPoolAndLocations =
-        !currentTripState || lastPoolFetchLocationRef.current !== selectedLocationId;
-
-      if (shouldFetchPoolAndLocations) {
-        try {
-          const poolParams = new URLSearchParams({ status: 'AVAILABLE', limit: '30' });
-          if (selectedLocationId) poolParams.set('locationId', selectedLocationId);
-
-          const [poolResult, locsResult] = await Promise.allSettled([
-            fetchJson<{ data: VehicleOption[] }>(`/api/vehicles?${poolParams.toString()}`),
-            fetchJson<{ data: LocationOption[] }>('/api/locations'),
-          ]);
-          if (version === dashboardRequest.current) {
-            if (poolResult.status === 'fulfilled' && locsResult.status === 'fulfilled') {
-              lastPoolFetchLocationRef.current = selectedLocationId;
-            }
-            if (poolResult.status === 'fulfilled') {
-              const pool = poolResult.value?.data || [];
-              setPoolVehicles(pool);
-              writeSnapshot('driver_vehicle', pool);
-            } else {
-              console.error('[Driver Data Fetch Error] client pool vehicles:', poolResult.reason);
-              const cached = readSnapshot<VehicleOption[]>('driver_vehicle');
-              if (cached) setPoolVehicles(cached);
-            }
-            if (locsResult.status === 'fulfilled' && locsResult.value?.data) {
-              setLocations(locsResult.value.data);
-              writeSnapshot('driver_locations', locsResult.value.data);
-            } else if (locsResult.status === 'rejected') {
-              console.error('[Driver Data Fetch Error] client locations:', locsResult.reason);
-              const cached = readSnapshot<LocationOption[]>('driver_locations');
-              if (cached) setLocations(cached);
-            }
-          }
-        } catch (poolErr) {
-          console.error('[Driver Data Fetch Error] client pool vehicles/locations:', poolErr);
-        }
-      }
-
       try {
         await fetchOffers();
       } catch (offerErr) {
@@ -575,7 +505,7 @@ export default function DriverDashboardPage() {
     } finally {
       if (version === dashboardRequest.current) setIsLoading(false);
     }
-  }, [fetchOffers, selectedLocationId, status]);
+  }, [fetchOffers, status]);
 
   useEffect(() => {
     if (status !== 'authenticated') return;
@@ -597,12 +527,25 @@ export default function DriverDashboardPage() {
     return () => {
       clearTimeout(initialTimer);
       dashboardRequest.current += 1;
-      vehicleSearchRequest.current += 1;
       clearInterval(interval);
       clearInterval(offerInterval);
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [loadDashboardData, fetchOffers, status]);
+
+  // Instant Supabase Realtime subscription for Admin booking assignments
+  const driverUserId = (session?.user as { id?: string } | undefined)?.id;
+  useEffect(() => {
+    if (status !== 'authenticated' || !driverUserId || !isSupabaseConfigured) return;
+    const channel = supabase.channel(`driver-tasks:${driverUserId}`);
+    channel.on('broadcast', { event: 'assignment-updated' }, () => {
+      void loadDashboardData();
+    });
+    channel.subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [status, driverUserId, loadDashboardData]);
 
   // Reconnect & sync: drain the offline queue when back online or after a sync completes.
   useEffect(() => {
@@ -626,15 +569,15 @@ export default function DriverDashboardPage() {
     };
   }, [loadDashboardData, status]);
 
-  // When active trip exists OR online session is active, activate GPS tracking
+  // GPS tracking is lifecycle-managed: starts automatically on active trip or relocation and stops cleanly on completion.
   useEffect(() => {
-    if (isEndingTrip || isTogglingOnline) return;
-    if ((activeTrip || isOnline) && !isTracking && !permissionDenied) {
+    if (isEndingTrip) return;
+    if ((activeTrip || inTransitRelocation) && !isTracking && !permissionDenied) {
       startTracking();
-    } else if (!activeTrip && !isOnline && isTracking) {
+    } else if (!activeTrip && !inTransitRelocation && isTracking) {
       stopTracking();
     }
-  }, [activeTrip, isOnline, isTracking, permissionDenied, startTracking, stopTracking, isEndingTrip, isTogglingOnline]);
+  }, [activeTrip, inTransitRelocation, isTracking, permissionDenied, startTracking, stopTracking, isEndingTrip]);
 
   // Session duration ticker
   useEffect(() => {
@@ -670,79 +613,6 @@ export default function DriverDashboardPage() {
       void getCurrentPosition().catch(() => {});
     }
   }, [getCurrentPosition]);
-
-  // Handle Online / Offline toggle
-  const handleToggleOnline = async () => {
-    if (actionInFlight.current || activeTrip) return;
-    if (!isOnline && !selectedVehicle && !activeSession?.vehicle) {
-      setActionError(tRef.current.driverPages.console.pickVehicleFirst);
-      document.getElementById('vehicle-selection')?.scrollIntoView({ behavior: 'smooth' });
-      return;
-    }
-    actionInFlight.current = true;
-    dashboardRequest.current += 1;
-    setActionError(null);
-    setIsTogglingOnline(true);
-    try {
-      if (isOnline) {
-        // Stop the geolocation watcher and cancel any queued flush BEFORE ending the
-        // session, so no in-flight location POST races the server-side end (403).
-        sessionEndingRef.current = true;
-        stopTracking(); // discard=true: cancels flush interval + clears buffer + watch
-        try {
-          await fetchJson('/api/driver/sessions/current/end', { method: 'PATCH' });
-          // UI already transitions to Offline here whether or not the server reports
-          // alreadyEnded; a 200 response means we are cleanly offline.
-          setActiveSession(null);
-          setOffers([]);
-          setActionError(null);
-        } finally {
-          sessionEndingRef.current = false;
-        }
-      } else {
-        let coords: { lat?: number; lng?: number } | null = null;
-        if (currentPosition && Number.isFinite(currentPosition.lat) && Number.isFinite(currentPosition.lng)) {
-          coords = { lat: currentPosition.lat, lng: currentPosition.lng };
-        } else {
-          try {
-            coords = await getCurrentPosition({ allowCached: true });
-          } catch {
-            // GPS can take time or be rejected; fallback to currentPosition without blocking going online
-            coords = currentPosition ? { lat: currentPosition.lat, lng: currentPosition.lng } : null;
-          }
-        }
-
-        const targetVehicleId = selectedVehicle?.id || activeSession?.vehicleId || undefined;
-        const res = await fetchJson<{ data?: DriverSession; success?: boolean }>('/api/driver/sessions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            vehicleId: targetVehicleId,
-            startLat: coords?.lat ?? null,
-            startLng: coords?.lng ?? null,
-          }),
-        });
-
-        const newSession = res?.data || (res as unknown as DriverSession);
-        if (newSession) {
-          setActiveSession(newSession);
-          setSelectedVehicle(null);
-          setManualPlate('');
-          setMatchingVehicles([]);
-          setActionError(null);
-          startTracking();
-          void fetchOffers();
-        }
-      }
-    } catch (error) {
-      console.error('[Driver Session Error] handleToggleOnline:', error);
-      setActionError(error instanceof Error ? error.message : tRef.current.driverPages.console.unableChangeOnline);
-      await loadDashboardData();
-    } finally {
-      actionInFlight.current = false;
-      setIsTogglingOnline(false);
-    }
-  };
 
   // Accept offer
   const handleAcceptOffer = async (offerId: string) => {
@@ -876,34 +746,11 @@ export default function DriverDashboardPage() {
     }
   };
 
-  // Vehicle plate search autocomplete
-  const searchVehicle = async (term: string, locId = selectedLocationId) => {
-    const version = ++vehicleSearchRequest.current;
-    setManualPlate(term);
-    setSelectedVehicle(null);
-    setMatchingVehicles([]);
-    setStartError(null);
-    if (term.trim().length < 2) return;
-    try {
-      const params = new URLSearchParams({ search: term.trim(), limit: '20' });
-      if (locId) params.set('locationId', locId);
-      const json = await fetchJson<{ data: VehicleOption[] }>(`/api/vehicles?${params.toString()}`);
-      if (version === vehicleSearchRequest.current) {
-        const available = json.data.filter((vehicle) => ['AVAILABLE', 'RESERVED'].includes(vehicle.status));
-        setMatchingVehicles(available);
-        if (available.length === 0) {
-          setStartError(locId ? tRef.current.driverPages.console.noMatchingPlateHub : tRef.current.driverPages.console.noMatchingPlate);
-        }
-      }
-    } catch (error) {
-      if (version === vehicleSearchRequest.current) {
-        setStartError(error instanceof Error ? error.message : tRef.current.driverPages.console.unableSearchVehicles);
-      }
-    }
-  };
-
-  // Both entry points share GPS consent, pending feedback and duplicate-click protection.
-  const startTripWith = async (target: { vehicleId?: string; bookingId?: string }) => {
+  // Both entry points share GPS consent, pre-trip meter proof, pending feedback and duplicate-click protection.
+  const startTripWith = async (
+    target: { vehicleId?: string; bookingId?: string },
+    evidence: MeterProofCaptureResult
+  ) => {
     if (actionInFlight.current || activeTrip) return;
     actionInFlight.current = true;
     dashboardRequest.current += 1;
@@ -913,21 +760,35 @@ export default function DriverDashboardPage() {
     let submitted = false;
     let coords: { lat: number; lng: number } | null = null;
     try {
-      // Fast path: if currentPosition is already known, use it immediately without waiting for a new GPS lock
+      // Fast path: if currentPosition is already known (or evidence captured GPS), use it immediately
       if (currentPosition && Number.isFinite(currentPosition.lat) && Number.isFinite(currentPosition.lng)) {
         coords = { lat: currentPosition.lat, lng: currentPosition.lng };
+      } else if (evidence.photoLat !== null && evidence.photoLng !== null) {
+        coords = { lat: evidence.photoLat, lng: evidence.photoLng };
       } else {
         const pos = await getCurrentPosition({ allowCached: true });
         coords = { lat: pos.lat, lng: pos.lng };
       }
       setStartPhase('request');
       submitted = true;
+      const tripPayload = {
+        ...target,
+        startLat: coords.lat,
+        startLng: coords.lng,
+        startOdometerKm: evidence.odometerKm,
+        startFuelLevel: evidence.fuelLevel,
+        startDashboardPhotoUrl: evidence.photoUrl,
+        startPhotoCapturedAt: evidence.capturedAt,
+        startPhotoLat: evidence.photoLat,
+        startPhotoLng: evidence.photoLng,
+      };
       const json = await fetchJson<{ data: ActiveTrip }>('/api/trips', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...target, startLat: coords.lat, startLng: coords.lng }),
+        body: JSON.stringify(tripPayload),
       });
       setActiveTrip(json.data);
+      setMeterModalState(null);
       writeSnapshot('driver_active_trip', json.data);
       setElapsedDuration('');
       setTelemetryWarning(null);
@@ -937,13 +798,14 @@ export default function DriverDashboardPage() {
       if (isOfflineError(error) && target.bookingId && coords) {
         const tempTripId = `offline-trip-${++offlineTripSeqRef.current}`;
         const booking = assignedBookings.find((b) => b.id === target.bookingId);
-        const vehicleSource = booking?.vehicle || selectedVehicle;
+        const vehicleSource = booking?.vehicle;
         const localTrip: ActiveTrip = {
           id: tempTripId,
           status: 'IN_PROGRESS',
           startedAt: new Date().toISOString(),
           startLat: coords.lat,
           startLng: coords.lng,
+          startOdometerKm: evidence.odometerKm,
           vehicle: vehicleSource
             ? { id: vehicleSource.id, plateNumber: vehicleSource.plateNumber, brand: vehicleSource.brand, model: vehicleSource.model }
             : { id: target.vehicleId || 'offline-vehicle', plateNumber: '—', brand: '', model: '' },
@@ -954,11 +816,13 @@ export default function DriverDashboardPage() {
                 pickupLocation: booking.pickupLocation,
                 destination: booking.destination,
                 status: booking.status,
+                notes: booking.notes,
                 passengerCount: booking.passengerCount,
               }
             : null,
         };
         setActiveTrip(localTrip);
+        setMeterModalState(null);
         writeSnapshot('driver_active_trip', localTrip);
         setElapsedDuration('');
         setTelemetryWarning(null);
@@ -966,7 +830,17 @@ export default function DriverDashboardPage() {
         enqueueOfflineAction('DRIVER_START_TRIP', {
           endpoint: '/api/trips',
           method: 'POST',
-          payload: { ...target, startLat: coords.lat, startLng: coords.lng },
+          payload: {
+            ...target,
+            startLat: coords.lat,
+            startLng: coords.lng,
+            startOdometerKm: evidence.odometerKm,
+            startFuelLevel: evidence.fuelLevel,
+            startDashboardPhotoUrl: evidence.photoUrl,
+            startPhotoCapturedAt: evidence.capturedAt,
+            startPhotoLat: evidence.photoLat,
+            startPhotoLng: evidence.photoLng,
+          },
           bookingId: target.bookingId,
           tempTripId,
           tripId: tempTripId,
@@ -976,6 +850,7 @@ export default function DriverDashboardPage() {
         const message = error instanceof Error ? error.message : tRef.current.driverPages.console.unableStartTrip;
         setStartError(message);
         setActionError(message);
+        setMeterModalState(null);
         // A lost HTTP response does not prove a mutation failed. Reconcile before retry.
         if (submitted) await loadDashboardData();
       }
@@ -985,7 +860,17 @@ export default function DriverDashboardPage() {
     }
   };
 
-  const handleStartBookingTrip = (booking: AssignedBooking) => startTripWith({ bookingId: booking.id, vehicleId: booking.vehicle?.id });
+  const handleOpenStartMeterModal = (booking: AssignedBooking) => {
+    setStartError(null);
+    setActionError(null);
+    setMeterModalState({
+      phase: 'PRE_TRIP',
+      bookingId: booking.id,
+      bookingCode: booking.bookingNumber,
+      vehicleId: booking.vehicle?.id,
+      plateNumber: booking.vehicle?.plateNumber || '—',
+    });
+  };
 
   const advanceTrip = async (url: string, passengerBoarded = false) => {
     if (actionInFlight.current) return;
@@ -1009,8 +894,8 @@ export default function DriverDashboardPage() {
   const handleArriveAtPickup = () => activeTrip && advanceTrip(`/api/trips/${activeTrip.id}/arrived`);
   const handleStartPassengerTrip = (bookingId: string) => advanceTrip(`/api/bookings/${bookingId}/status`, true);
 
-  // End trip action
-  const handleEndTrip = async () => {
+  // End trip action (abort before passenger boarding requires no meter photo; completing trip requires Post-Trip meter proof)
+  const handleEndTrip = async (evidence?: MeterProofCaptureResult) => {
     if (!activeTrip || actionInFlight.current) return;
     actionInFlight.current = true;
     dashboardRequest.current += 1;
@@ -1020,12 +905,23 @@ export default function DriverDashboardPage() {
     // Drain pending telemetry while the trip is ending
     let telemetryUploaded = true;
     try { await flushBuffer(); } catch { telemetryUploaded = false; }
-    const endPayload: { endLat?: number; endLng?: number } = {};
+    const endPayload: Record<string, unknown> = {};
     if (currentPosition) {
       endPayload.endLat = currentPosition.lat;
       endPayload.endLng = currentPosition.lng;
+    } else if (evidence?.photoLat !== null && evidence?.photoLat !== undefined && evidence?.photoLng !== null && evidence?.photoLng !== undefined) {
+      endPayload.endLat = evidence.photoLat;
+      endPayload.endLng = evidence.photoLng;
     }
     const aborted = Boolean(activeTrip.booking && currentBookingStatus !== 'IN_PROGRESS');
+    if (!aborted && evidence) {
+      endPayload.endOdometerKm = evidence.odometerKm;
+      endPayload.endFuelLevel = evidence.fuelLevel;
+      endPayload.endDashboardPhotoUrl = evidence.photoUrl;
+      endPayload.endPhotoCapturedAt = evidence.capturedAt;
+      endPayload.endPhotoLat = evidence.photoLat;
+      endPayload.endPhotoLng = evidence.photoLng;
+    }
 
     try {
       const json = await fetchJson<{ data: { id: string; startedAt: string; endedAt?: string; distanceMeters?: number | null } }>(`/api/trips/${activeTrip.id}/${aborted ? 'abort' : 'end'}`, {
@@ -1034,10 +930,16 @@ export default function DriverDashboardPage() {
         body: JSON.stringify(endPayload),
       });
       const trip = json.data;
-      // Optimistic UI: Immediately clear active trip, close confirmation modal, and stop loading
+      // Stop GPS tracking cleanly when trip finishes (unless inter-hub relocation active)
+      if (!inTransitRelocation) {
+        stopTracking();
+      }
       setActiveTrip(null);
+      setActiveSession(null);
       writeSnapshot('driver_active_trip', null);
+      writeSnapshot('driver_session', null);
       setShowEndConfirm(false);
+      setMeterModalState(null);
       setIsEndingTrip(false);
       actionInFlight.current = false;
       setCompletedTripSummary({
@@ -1047,12 +949,14 @@ export default function DriverDashboardPage() {
         aborted,
         pendingSync: false,
       });
-      startTracking();
       // Non-blocking background refresh
       void loadDashboardData();
     } catch (error) {
       if (isOfflineError(error)) {
-        // Optimistic offline end: queue the mutation, clear the trip, and don't trap the driver
+        // Optimistic offline end: queue the mutation, clear the trip, stop GPS cleanly
+        if (!inTransitRelocation) {
+          stopTracking();
+        }
         enqueueOfflineAction('DRIVER_END_TRIP', {
           endpoint: `/api/trips/${activeTrip.id}/${aborted ? 'abort' : 'end'}`,
           method: aborted ? 'POST' : 'PATCH',
@@ -1061,8 +965,11 @@ export default function DriverDashboardPage() {
           tripId: activeTrip.id,
         });
         setActiveTrip(null);
+        setActiveSession(null);
         writeSnapshot('driver_active_trip', null);
+        writeSnapshot('driver_session', null);
         setShowEndConfirm(false);
+        setMeterModalState(null);
         setCompletedTripSummary({
           id: activeTrip.id,
           startedAt: activeTrip.startedAt,
@@ -1074,12 +981,30 @@ export default function DriverDashboardPage() {
         });
       } else {
         setActionError(error instanceof Error ? error.message : tRef.current.driverPages.console.unableEndTrip);
+        setMeterModalState(null);
         void loadDashboardData();
       }
     } finally {
       actionInFlight.current = false;
       setIsEndingTrip(false);
     }
+  };
+
+  const handleOpenFinishTrip = () => {
+    if (!activeTrip) return;
+    if (stoppingPickup) {
+      setShowEndConfirm(true);
+      return;
+    }
+    setActionError(null);
+    setMeterModalState({
+      phase: 'POST_TRIP',
+      bookingId: activeTrip.booking?.id,
+      bookingCode: activeTrip.booking?.bookingNumber,
+      tripId: activeTrip.id,
+      plateNumber: activeTrip.vehicle.plateNumber,
+      minOdometerKm: activeTrip.startOdometerKm ?? null,
+    });
   };
 
   // Find linked booking for the active trip if available
@@ -1091,7 +1016,7 @@ export default function DriverDashboardPage() {
     <div className="min-w-0 space-y-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] text-slate-900 lg:space-y-4">
       <GreetingClock userName={session?.user?.name} roleLabel={t.nav.roles.DRIVER} />
 
-      <header className="mb-7 flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+      <header className="mb-7 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="eyebrow">{t.driverPages.console.eyebrow}</p>
           <h1 className="page-heading mt-2">{t.driverPages.console.heading}</h1>
@@ -1100,25 +1025,21 @@ export default function DriverDashboardPage() {
           </p>
         </div>
         <div className="flex flex-col items-start gap-2 sm:items-end">
-          <button
-            type="button"
-            disabled={isTogglingOnline || isStartingTrip || isLoading || Boolean(activeTrip) || Boolean(inTransitRelocation)}
-            onClick={handleToggleOnline}
-            className={`${
-              isOnline
-                ? 'inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900'
-                : 'button-primary'
-            } min-h-12 w-full disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto`}
-          >
-            {isTogglingOnline ? <Spinner size="sm" /> : <Icon name={isOnline ? 'check' : 'signal'} />}
-            {isOnline ? t.driverPages.console.onlineGoOfflineBtn : t.driverPages.console.goOnlineBtn}
-          </button>
-          <p className="text-xs font-medium leading-relaxed text-slate-500">
-            {activeTrip || inTransitRelocation
-              ? t.driverPages.console.finishBeforeOfflineHint
-              : isOnline
-              ? t.driverPages.console.sharingOnHint
-              : t.driverPages.console.sharingOffHint}
+          <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700">
+            <span
+              aria-hidden="true"
+              className={`size-2 rounded-full ${
+                activeTrip || inTransitRelocation ? 'bg-success-600' : 'bg-brand-600'
+              }`}
+            />
+            <span>
+              {activeTrip || inTransitRelocation
+                ? t.driverPages.console.trackingActive
+                : t.driverPages.console.standbyReadyTag}
+            </span>
+          </div>
+          <p className="max-w-xs text-xs font-medium leading-relaxed text-slate-500 sm:text-right">
+            {t.driverPages.console.autoTrackingHint}
           </p>
         </div>
       </header>
@@ -1250,54 +1171,13 @@ export default function DriverDashboardPage() {
 
               <button
                 type="button"
-                onClick={() => setShowEndConfirm(true)}
+                onClick={handleOpenFinishTrip}
                 className="hidden min-h-12 cursor-pointer items-center justify-center gap-2 rounded-lg border border-danger-200 bg-white px-5 text-sm font-semibold text-danger-700 transition-colors hover:border-danger-300 hover:bg-danger-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 sm:inline-flex"
               >
-                <Icon name="close" className="size-4" />
-                {stoppingPickup ? t.driverPages.console.stopPickupBtn : t.driverPages.console.endTripBtn}
+                <Icon name={stoppingPickup ? 'close' : 'camera'} className="size-4" />
+                {stoppingPickup ? t.driverPages.console.stopPickupBtn : t.driverPages.console.finishAndProofBtn}
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Persistent online banner when NOT on an active trip */}
-      {!activeTrip && isOnline && (
-        <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="flex items-start gap-3">
-            <span className="relative mt-1.5 flex size-2.5 shrink-0" aria-hidden="true">
-              <span className="absolute inset-0 rounded-full bg-success-600" />
-              <span className="absolute inset-0 rounded-full bg-success-600 status-ping" />
-            </span>
-            <div>
-              <span className="block text-sm font-semibold tracking-tight text-slate-900">
-                {t.driverPages.console.onlineAndSharing}
-              </span>
-              {activeSession?.vehicle && (
-                <p className="mt-0.5 text-xs font-medium text-slate-500">
-                  {t.driverPages.history.colVehicle}:{' '}
-                  <span className="font-mono font-semibold text-slate-800 tabular-nums">
-                    {activeSession.vehicle.plateNumber}
-                  </span>{' '}
-                  &middot; {activeSession.vehicle.brand} {activeSession.vehicle.model}
-                </p>
-              )}
-              <p className="mt-1 text-xs font-medium leading-relaxed text-slate-500">
-                {t.driverPages.console.eligibleHint}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 sm:self-center">
-            <GPSBadge accuracyM={currentPosition?.accuracyM} signal={signalStatus} />
-            <button
-              type="button"
-              disabled={isTogglingOnline || isStartingTrip}
-              onClick={handleToggleOnline}
-              className="button-secondary"
-            >
-              {isTogglingOnline ? <Spinner size="sm" /> : t.driverPages.console.goOfflineBtn}
-            </button>
           </div>
         </div>
       )}
@@ -1518,6 +1398,18 @@ export default function DriverDashboardPage() {
               {/* Route details */}
               <TripRoute pickup={activeTrip.booking.pickupLocation} destination={activeTrip.booking.destination} />
 
+              {activeTrip.booking.notes?.trim() && (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-300 border-l-4 border-l-brand-700 bg-amber-50 p-3 text-xs text-amber-950">
+                  <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-amber-700" />
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-brand-700">
+                      {t.driverPages.console.notesHighlightLabel}
+                    </span>
+                    <p className="mt-0.5 wrap-anywhere font-medium leading-relaxed">{activeTrip.booking.notes}</p>
+                  </div>
+                </div>
+              )}
+
               {/* Driver live navigation map */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1696,11 +1588,11 @@ export default function DriverDashboardPage() {
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-5">
             <button
               type="button"
-              onClick={() => setShowEndConfirm(true)}
+              onClick={handleOpenFinishTrip}
               className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-danger-200 bg-white px-6 text-sm font-semibold text-danger-700 transition-colors hover:border-danger-300 hover:bg-danger-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 sm:w-auto"
             >
-              <Icon name="close" className="size-4" />
-              {stoppingPickup ? t.driverPages.console.stopPickupBtn : t.driverPages.console.finishAndEndBtn}
+              <Icon name={stoppingPickup ? 'close' : 'camera'} className="size-4" />
+              {stoppingPickup ? t.driverPages.console.stopPickupBtn : t.driverPages.console.finishAndProofBtn}
             </button>
           </div>
         </section>
@@ -1858,6 +1750,18 @@ export default function DriverDashboardPage() {
 
                       <TripRoute pickup={b.pickupLocation} destination={b.destination} />
 
+                      {b.notes?.trim() && (
+                        <div className="flex items-start gap-2 rounded-lg border border-amber-300 border-l-4 border-l-brand-700 bg-amber-50 p-2.5 text-xs text-amber-950">
+                          <Icon name="alert" className="mt-0.5 size-3.5 shrink-0 text-amber-700" />
+                          <div className="min-w-0">
+                            <span className="block text-[9px] font-bold uppercase tracking-wider text-brand-700">
+                              {t.driverPages.console.notesHighlightLabel}
+                            </span>
+                            <p className="mt-0.5 wrap-anywhere font-medium leading-snug">{b.notes}</p>
+                          </div>
+                        </div>
+                      )}
+
                       <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-600">
                         {t.userPages.bookings.departureLabel}:{' '}
                         <span className="font-mono tabular-nums">
@@ -1881,287 +1785,19 @@ export default function DriverDashboardPage() {
 
                     <button
                       type="button"
-                      onClick={() => handleStartBookingTrip(b)}
-                      disabled={isStartingTrip || isTogglingOnline || isLoading || !['APPROVED', 'DRIVER_ASSIGNED'].includes(b.status)}
+                      onClick={() => handleOpenStartMeterModal(b)}
+                      disabled={isStartingTrip || isLoading || !['APPROVED', 'DRIVER_ASSIGNED'].includes(b.status)}
                       aria-busy={isStartingTrip}
                       className="button-primary w-full"
                     >
-                      {isStartingTrip ? <Spinner size="sm" /> : <Icon name="arrow" />}
-                      <span>{isStartingTrip ? startLabel : t.driverPages.console.startTripToPickupBtn}</span>
+                      {isStartingTrip ? <Spinner size="sm" /> : <Icon name="camera" className="size-4" />}
+                      <span>{isStartingTrip ? startLabel : t.driverPages.console.startTripProofBtn}</span>
                     </button>
                   </div>
                 ))}
               </div>
             )}
             {startError && <ErrorBanner message={startError} onDismiss={() => setStartError(null)} />}
-          </section>
-
-          {/* Pool selection for going online */}
-          <section id="vehicle-selection" className="surface space-y-4 p-4 sm:p-5" aria-label={t.driverPages.console.vehicleSelectionAria}>
-            <div>
-              <h2 className="section-title">{t.driverPages.console.selectPoolHeading}</h2>
-              <p className="mt-2 text-sm font-medium leading-relaxed text-slate-500">
-                {t.driverPages.console.selectPoolSub}
-              </p>
-            </div>
-
-            <div className="max-w-md space-y-3">
-              {/* Hub location filter */}
-              <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-                    <Icon name="pin" className="size-3.5 text-brand-600" />
-                    {t.driverPages.console.filterHubLabel}
-                  </span>
-                  {selectedLocationId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedLocationId('');
-                        void fetchPoolVehicles('');
-                      }}
-                      className="cursor-pointer text-[11px] font-semibold text-brand-700 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
-                    >
-                      {t.driverPages.console.resetFilterBtn}
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedLocationId('');
-                      void fetchPoolVehicles('');
-                    }}
-                    className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
-                      !selectedLocationId
-                        ? 'border-brand-200 bg-brand-50 text-brand-700'
-                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
-                    }`}
-                  >
-                    {t.driverPages.console.allHubsPill}
-                  </button>
-                  {locations.map((loc) => {
-                    const isSelected = selectedLocationId === loc.id;
-                    return (
-                      <button
-                        key={loc.id}
-                        type="button"
-                        onClick={() => {
-                          const next = isSelected ? '' : loc.id;
-                          setSelectedLocationId(next);
-                          void fetchPoolVehicles(next);
-                        }}
-                        className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
-                          isSelected
-                            ? 'border-brand-200 bg-brand-50 text-brand-700'
-                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
-                        }`}
-                      >
-                        <span>{loc.name}</span>
-                        <span
-                          className={`ml-1.5 rounded border px-1 font-mono text-[10px] tabular-nums ${
-                            isSelected
-                              ? 'border-brand-200 bg-white text-brand-700'
-                              : 'border-slate-200 bg-slate-50 text-slate-500'
-                          }`}
-                        >
-                          {loc.code}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="vehicle-plate"
-                  className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500"
-                >
-                  {selectedLocationId
-                    ? format(t.driverPages.console.searchPlateLabel, {
-                        hub: locations.find((l) => l.id === selectedLocationId)?.name || 'hub',
-                      })
-                    : t.driverPages.console.searchPlateGeneric}
-                </label>
-                <input
-                  id="vehicle-plate"
-                  type="text"
-                  placeholder={t.driverPages.console.searchPlatePlaceholder}
-                  value={manualPlate}
-                  disabled={isStartingTrip || isTogglingOnline}
-                  onChange={(e) => searchVehicle(e.target.value)}
-                  className="min-h-12 w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 font-mono text-base font-medium text-slate-900 outline-none transition placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 disabled:cursor-not-allowed disabled:opacity-60"
-                />
-              </div>
-
-              {poolVehicles.length > 0 && !selectedVehicle && !manualPlate && (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-                      {t.driverPages.console.availableInPool} <span className="font-mono tabular-nums">({poolVehicles.length})</span>
-                    </p>
-                    {selectedLocationId && (
-                      <span className="text-[11px] font-medium text-slate-500">
-                        {format(t.driverPages.console.hubPrefix, {
-                          name: locations.find((l) => l.id === selectedLocationId)?.name || '',
-                        })}
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {poolVehicles.map((v) => {
-                      const hub = v.currentOperationalLocation || v.homeLocation;
-                      return (
-                        <button
-                          key={v.id}
-                          type="button"
-                          onClick={() => {
-                            vehicleSearchRequest.current += 1;
-                            setStartError(null);
-                            setSelectedVehicle(v);
-                            setManualPlate(`${v.plateNumber} (${v.brand} ${v.model})`);
-                            setMatchingVehicles([]);
-                          }}
-                          className="flex cursor-pointer flex-col items-start gap-1.5 rounded-lg border border-slate-200 bg-white p-3 text-left transition-colors hover:border-brand-200 hover:bg-brand-50/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
-                        >
-                          <div className="flex w-full flex-wrap items-center justify-between gap-1">
-                            <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                              {v.plateNumber}
-                            </span>
-                            {hub && (
-                              <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-                                {hub.name} ({hub.code})
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-xs font-medium text-slate-500">
-                            {v.brand} {v.model} &middot;{' '}
-                            <span className="tabular-nums">{v.seatingCapacity}</span> {t.common.seats}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {poolVehicles.length === 0 && !selectedVehicle && !manualPlate && selectedLocationId && (
-                <div className="rounded-xl border border-dashed border-slate-300 p-4 text-center">
-                  <p className="text-xs font-medium text-slate-500">
-                    {format(t.driverPages.console.noPoolVehicles, {
-                      hub: locations.find((l) => l.id === selectedLocationId)?.name || t.driverPages.console.thisHubFallback,
-                    })}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedLocationId('');
-                      void fetchPoolVehicles('');
-                    }}
-                    className="mt-2 cursor-pointer text-xs font-semibold text-brand-700 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
-                  >
-                    {t.driverPages.console.showAllHubVehiclesBtn}
-                  </button>
-                </div>
-              )}
-
-              {matchingVehicles.length > 0 && !selectedVehicle && (
-                <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
-                  {matchingVehicles.map((v) => {
-                    const hub = v.currentOperationalLocation || v.homeLocation;
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() => {
-                          vehicleSearchRequest.current += 1;
-                          setStartError(null);
-                          setSelectedVehicle(v);
-                          setManualPlate(`${v.plateNumber} (${v.brand} ${v.model})`);
-                          setMatchingVehicles([]);
-                        }}
-                        className="flex min-h-14 w-full cursor-pointer flex-wrap items-center justify-between gap-3 p-3.5 text-left text-sm transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-slate-900"
-                      >
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                              {v.plateNumber}
-                            </span>
-                            {hub && (
-                              <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-                                {hub.name} ({hub.code})
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-xs font-medium text-slate-500">
-                            {v.brand} {v.model}
-                          </span>
-                        </div>
-                        <StatusBadge status={v.status} />
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {selectedVehicle && (
-                <div className="space-y-3 rounded-xl border border-brand-200 bg-brand-50/40 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-base font-semibold text-slate-900 tabular-nums">
-                          {selectedVehicle.plateNumber}
-                        </span>
-                        {(selectedVehicle.currentOperationalLocation || selectedVehicle.homeLocation) && (
-                          <span className="rounded border border-brand-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-brand-700">
-                            {(selectedVehicle.currentOperationalLocation || selectedVehicle.homeLocation)?.name}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-xs font-medium text-slate-500">
-                        {selectedVehicle.brand} {selectedVehicle.model} (
-                        <span className="tabular-nums">{selectedVehicle.seatingCapacity}</span> {t.common.seats})
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isStartingTrip || isTogglingOnline}
-                      onClick={() => {
-                        vehicleSearchRequest.current += 1;
-                        setStartError(null);
-                        setSelectedVehicle(null);
-                        setManualPlate('');
-                      }}
-                      className="inline-flex min-h-9 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {t.driverPages.console.changeBtn}
-                    </button>
-                  </div>
-                  {!isOnline ? (
-                    <button
-                      type="button"
-                      onClick={handleToggleOnline}
-                      disabled={isTogglingOnline || isStartingTrip || isLoading}
-                      className="button-primary w-full"
-                    >
-                      {isTogglingOnline ? <Spinner size="sm" /> : <Icon name="signal" />}
-                      <span>{t.driverPages.console.goOnlineWithUnitBtn}</span>
-                    </button>
-                  ) : (
-                    <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
-                      {t.driverPages.console.switchUnitOfflineHint}
-                    </p>
-                  )}
-                  <p role="status" aria-live="polite" className="text-[11px] font-medium leading-relaxed text-slate-500">
-                    {t.driverPages.console.hintKeepOpen}
-                  </p>
-                </div>
-              )}
-              {startError && <ErrorBanner message={startError} />}
-            </div>
           </section>
         </div>
       )}
@@ -2184,17 +1820,45 @@ export default function DriverDashboardPage() {
         isLoading={Boolean(confirmCompleteRelocation && relocationActionId === confirmCompleteRelocation.id)}
       />
 
-      {/* Confirmation dialog to end trip */}
+      {/* Confirmation dialog to abort pickup trip before passenger boards */}
       <ConfirmDialog
         isOpen={showEndConfirm}
         onClose={() => setShowEndConfirm(false)}
-        onConfirm={handleEndTrip}
-        title={stoppingPickup ? t.driverPages.console.confirmStopTitle : t.driverPages.console.confirmFinishTitle}
-        message={stoppingPickup ? t.driverPages.console.confirmStopDesc : t.driverPages.console.confirmFinishDesc}
-        confirmLabel={stoppingPickup ? t.driverPages.console.confirmStopBtn : t.driverPages.console.confirmFinishBtn}
+        onConfirm={() => void handleEndTrip()}
+        title={t.driverPages.console.confirmStopTitle}
+        message={t.driverPages.console.confirmStopDesc}
+        confirmLabel={t.driverPages.console.confirmStopBtn}
         isDestructive={true}
         isLoading={isEndingTrip}
       />
+
+      {/* In-App Camera Modal (Pre-Trip Start / Post-Trip End Meter Proof) */}
+      {meterModalState && (
+        <InAppMeterCameraModal
+          isOpen={Boolean(meterModalState)}
+          phase={meterModalState.phase}
+          bookingId={meterModalState.bookingId}
+          bookingCode={meterModalState.bookingCode}
+          tripId={meterModalState.tripId}
+          plateNumber={meterModalState.plateNumber}
+          driverName={session?.user?.name || t.nav.roles.DRIVER}
+          minOdometerKm={meterModalState.minOdometerKm}
+          initialLat={currentPosition?.lat ?? null}
+          initialLng={currentPosition?.lng ?? null}
+          initialAccuracyM={currentPosition?.accuracyM ?? null}
+          onClose={() => setMeterModalState(null)}
+          onComplete={async (result) => {
+            if (meterModalState.phase === 'PRE_TRIP') {
+              await startTripWith(
+                { bookingId: meterModalState.bookingId ?? undefined, vehicleId: meterModalState.vehicleId },
+                result
+              );
+            } else {
+              await handleEndTrip(result);
+            }
+          }}
+        />
+      )}
 
       {/* Trip completed summary modal */}
       {completedTripSummary && (

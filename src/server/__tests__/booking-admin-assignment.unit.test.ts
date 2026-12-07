@@ -249,4 +249,94 @@ describe('Option 1: Manual Admin Booking & Assignment Workflow', () => {
       expect.objectContaining({ type: 'TRIP_ASSIGNED' })
     );
   });
+
+  it('3. Admin can independently assign an OFFLINE driver (no DriverSession) and any AVAILABLE vehicle across hubs', async () => {
+    mocks.auth.mockResolvedValue({ user: { id: 'admin-1' } });
+    mocks.user.mockResolvedValue({
+      id: 'admin-1',
+      name: 'Admin GA',
+      email: 'admin@kcic.co.id',
+      isActive: true,
+      role: { code: 'ADMIN' },
+    });
+
+    mocks.queryRawUnsafe.mockResolvedValue([
+      { id: 'bk-2', status: BookingStatus.PENDING },
+    ]);
+
+    mocks.bookingFindUniqueOrThrow.mockResolvedValue({
+      id: 'bk-2',
+      bookingNumber: 'BK-2026-0002',
+      status: BookingStatus.PENDING,
+      departureAt: new Date(Date.now() + 86400000),
+      expectedReturnAt: new Date(Date.now() + 90000000),
+      passengerCount: 2,
+      vehicleId: null,
+      vehiclePreferenceId: null,
+      operationalLocationId: 'loc-halim',
+      operationalLocation: { id: 'loc-halim', name: 'Halim' },
+      userId: 'user-1',
+    });
+
+    // Driver has NO active DriverSession and status is OFFLINE, with no pre-linked vehicle
+    const offlineDriver = {
+      id: 'driver-offline-1',
+      userId: 'u-driver-offline',
+      currentVehicleId: null,
+      status: DriverStatus.OFFLINE,
+      user: { id: 'u-driver-offline', isActive: true, name: 'Driver Seven' },
+      sessions: [],
+    };
+    mocks.driverFindUnique.mockResolvedValue(offlineDriver);
+    mocks.driverFindUniqueOrThrow.mockResolvedValue(offlineDriver);
+
+    // Vehicle is AVAILABLE at a different hub
+    const poolVehicle = {
+      id: 'veh-pool-9',
+      plateNumber: 'B 9090 KC',
+      status: VehicleStatus.AVAILABLE,
+      seatingCapacity: 7,
+      currentDriverId: null,
+      homeLocationId: 'loc-tegalluar',
+      currentLocationId: 'loc-tegalluar',
+      homeLocation: { id: 'loc-tegalluar', name: 'Tegalluar', code: 'TGL' },
+      currentOperationalLocation: { id: 'loc-tegalluar', name: 'Tegalluar', code: 'TGL' },
+    };
+    mocks.vehicleFindUnique.mockResolvedValue(poolVehicle);
+    mocks.vehicleFindUniqueOrThrow.mockResolvedValue(poolVehicle);
+    mocks.driverSessionFindFirst.mockResolvedValue(null);
+    mocks.tripFindFirst.mockResolvedValue(null);
+    mocks.vehicleUpdate.mockResolvedValue({});
+    mocks.bookingOfferUpdateMany.mockResolvedValue({ count: 0 });
+
+    mocks.bookingUpdate.mockResolvedValue({
+      id: 'bk-2',
+      bookingNumber: 'BK-2026-0002',
+      status: BookingStatus.DRIVER_ASSIGNED,
+      driverId: 'driver-offline-1',
+      vehicleId: 'veh-pool-9',
+      userId: 'user-1',
+      user: { id: 'user-1', name: 'User KCIC', email: 'user@kcic.co.id', phone: '0812' },
+      driver: { id: 'driver-offline-1', user: { id: 'u-driver-offline', name: 'Driver Seven' } },
+      vehicle: poolVehicle,
+    });
+
+    const req = new NextRequest('http://localhost:3000/api/admin/bookings/bk-2/manual-assign', {
+      method: 'POST',
+      body: JSON.stringify({
+        driverId: 'driver-offline-1',
+        vehicleId: 'veh-pool-9',
+      }),
+    });
+
+    const res = await manualAssignRoute(req, {
+      params: Promise.resolve({ id: 'bk-2' }),
+    });
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.data.status).toBe(BookingStatus.DRIVER_ASSIGNED);
+    expect(json.data.driverId).toBe('driver-offline-1');
+    expect(json.data.vehicleId).toBe('veh-pool-9');
+  });
 });

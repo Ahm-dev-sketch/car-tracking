@@ -12,6 +12,7 @@ import {
   BookingStatus,
   MovementStatus,
   DriverSessionStatus,
+  FuelLevel,
   Prisma,
 } from '@prisma/client';
 
@@ -26,12 +27,24 @@ export interface StartTripInput {
   vehicleId?: string | null;
   startLat: number;
   startLng: number;
+  startOdometerKm?: number;
+  startFuelLevel?: FuelLevel;
+  startDashboardPhotoUrl?: string;
+  startPhotoCapturedAt?: Date;
+  startPhotoLat?: number | null;
+  startPhotoLng?: number | null;
 }
 
 export interface EndTripInput {
   endLat?: number | null;
   endLng?: number | null;
   distanceMeters?: number | null;
+  endOdometerKm?: number;
+  endFuelLevel?: FuelLevel;
+  endDashboardPhotoUrl?: string;
+  endPhotoCapturedAt?: Date;
+  endPhotoLat?: number | null;
+  endPhotoLng?: number | null;
 }
 
 export interface AbortTripInput {
@@ -121,6 +134,26 @@ export async function startTrip(
   if (!Number.isFinite(input.startLat) || !Number.isFinite(input.startLng) || input.startLat < -90 || input.startLat > 90 || input.startLng < -180 || input.startLng > 180) {
     throw new ApiError(400, 'INVALID_COORDINATES', 'Valid starting GPS coordinates are required');
   }
+
+  const validFuelLevels = new Set<string>(['EMPTY', 'QUARTER', 'HALF', 'THREE_QUARTERS', 'FULL']);
+  if (
+    input.startOdometerKm === undefined ||
+    input.startOdometerKm === null ||
+    !Number.isInteger(input.startOdometerKm) ||
+    input.startOdometerKm < 0
+  ) {
+    throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Odometer awal (KM) wajib diisi');
+  }
+  if (!input.startFuelLevel || !validFuelLevels.has(input.startFuelLevel)) {
+    throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Level BBM awal wajib dipilih');
+  }
+  if (!input.startDashboardPhotoUrl || !input.startDashboardPhotoUrl.trim()) {
+    throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Foto bukti meteran awal wajib diambil lewat kamera aplikasi');
+  }
+  const startOdometerKm = input.startOdometerKm;
+  const startFuelLevel = input.startFuelLevel;
+  const startDashboardPhotoUrl = input.startDashboardPhotoUrl.trim();
+  const startPhotoCapturedAt = input.startPhotoCapturedAt ?? new Date();
 
   const trip = await prisma.$transaction(async (tx) => {
     if (input.bookingId) {
@@ -229,7 +262,21 @@ export async function startTrip(
       await tx.booking.update({ where: { id: booking.id }, data: { status: BookingStatus.DRIVER_EN_ROUTE } });
     }
     return tx.trip.create({
-      data: { bookingId: booking?.id ?? null, vehicleId, driverId, startedAt: new Date(), startLat: input.startLat, startLng: input.startLng, status: TripStatus.ACTIVE },
+      data: {
+        bookingId: booking?.id ?? null,
+        vehicleId,
+        driverId,
+        startedAt: new Date(),
+        startLat: input.startLat,
+        startLng: input.startLng,
+        startOdometerKm,
+        startFuelLevel,
+        startDashboardPhotoUrl,
+        startPhotoCapturedAt,
+        startPhotoLat: input.startPhotoLat ?? input.startLat,
+        startPhotoLng: input.startPhotoLng ?? input.startLng,
+        status: TripStatus.ACTIVE,
+      },
       include: tripMutationInclude,
     });
   }, { maxWait: 15000, timeout: 20000 });
@@ -284,6 +331,34 @@ async function closeTrip(
     if (status === TripStatus.COMPLETED && trip.booking && trip.booking.status !== BookingStatus.IN_PROGRESS) {
       throw new ApiError(409, 'PASSENGER_TRIP_NOT_STARTED', 'Mark arrival and passenger boarding before completing this booking. Stop the pickup trip instead if it cannot continue.');
     }
+    if (status === TripStatus.COMPLETED) {
+      const validFuelLevels = new Set<string>(['EMPTY', 'QUARTER', 'HALF', 'THREE_QUARTERS', 'FULL']);
+      if (
+        input.endOdometerKm === undefined ||
+        input.endOdometerKm === null ||
+        !Number.isInteger(input.endOdometerKm) ||
+        input.endOdometerKm < 0
+      ) {
+        throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Odometer akhir (KM) wajib diisi');
+      }
+      if (!input.endFuelLevel || !validFuelLevels.has(input.endFuelLevel)) {
+        throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Level BBM akhir wajib dipilih');
+      }
+      if (!input.endDashboardPhotoUrl || !input.endDashboardPhotoUrl.trim()) {
+        throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Foto bukti meteran akhir wajib diambil lewat kamera aplikasi');
+      }
+      if (
+        trip.startOdometerKm !== null &&
+        trip.startOdometerKm !== undefined &&
+        input.endOdometerKm < trip.startOdometerKm
+      ) {
+        throw new ApiError(
+          400,
+          'INVALID_ODOMETER',
+          `Odometer akhir (${input.endOdometerKm} km) tidak boleh lebih kecil daripada odometer awal (${trip.startOdometerKm} km)`
+        );
+      }
+    }
     const endedAt = new Date();
     if (trip.bookingId) {
       await tx.booking.update({
@@ -296,44 +371,46 @@ async function closeTrip(
     });
     const reserved = (status === TripStatus.ABORTED && trip.bookingId) || Boolean(reservation);
 
-    const activeSession = await tx.driverSession.findFirst({
-      where: { driverId: trip.driverId, status: DriverSessionStatus.ACTIVE },
+    // Trip lifecycle owns session & telemetry: ending/aborting the trip closes the active session cleanly.
+    await tx.vehicleAssignment.updateMany({
+      where: { unassignedAt: null, OR: [{ driverId: trip.driverId }, { vehicleId: trip.vehicleId }] },
+      data: { unassignedAt: endedAt, reason: 'Trip closed; returned to pool' },
     });
-
-    if (activeSession) {
-      // Driver stays AVAILABLE (online) on standby; shift session remains active until manually toggled from dashboard
-      await tx.vehicle.update({
-        where: { id: trip.vehicleId },
-        data: { status: reserved ? VehicleStatus.RESERVED : VehicleStatus.AVAILABLE, currentDriverId: trip.driverId },
-      });
-      await tx.driver.update({
-        where: { id: trip.driverId },
-        data: { status: DriverStatus.AVAILABLE, currentVehicleId: trip.vehicleId },
-      });
-      await tx.vehicleLocation.updateMany({
-        where: { OR: [{ vehicleId: trip.vehicleId }, { driverId: trip.driverId }] },
-        data: { movement: MovementStatus.STOPPED },
-      });
-    } else {
-      // No active session: release vehicle and driver back to pool
-      await tx.vehicleAssignment.updateMany({
-        where: { unassignedAt: null, OR: [{ driverId: trip.driverId }, { vehicleId: trip.vehicleId }] },
-        data: { unassignedAt: endedAt, reason: 'Trip closed; returned to pool' },
-      });
-      await tx.vehicle.update({ where: { id: trip.vehicleId }, data: { status: reserved ? VehicleStatus.RESERVED : VehicleStatus.AVAILABLE, currentDriverId: null } });
-      await tx.driver.update({ where: { id: trip.driverId }, data: { status: DriverStatus.OFFLINE, currentVehicleId: null } });
-      await tx.driverSession.updateMany({
-        where: { driverId: trip.driverId, status: DriverSessionStatus.ACTIVE },
-        data: { status: DriverSessionStatus.ENDED, endedAt },
-      });
-      await tx.vehicleLocation.updateMany({
-        where: { OR: [{ vehicleId: trip.vehicleId }, { driverId: trip.driverId }] },
-        data: { movement: MovementStatus.OFFLINE },
-      });
-    }
+    await tx.vehicle.update({
+      where: { id: trip.vehicleId },
+      data: { status: reserved ? VehicleStatus.RESERVED : VehicleStatus.AVAILABLE, currentDriverId: null },
+    });
+    await tx.driver.update({
+      where: { id: trip.driverId },
+      data: { status: DriverStatus.OFFLINE, currentVehicleId: null },
+    });
+    await tx.driverSession.updateMany({
+      where: { driverId: trip.driverId, status: DriverSessionStatus.ACTIVE },
+      data: { status: DriverSessionStatus.ENDED, endedAt },
+    });
+    await tx.vehicleLocation.updateMany({
+      where: { OR: [{ vehicleId: trip.vehicleId }, { driverId: trip.driverId }] },
+      data: { movement: MovementStatus.OFFLINE },
+    });
     return tx.trip.update({
       where: { id: trip.id },
-      data: { status, endedAt, endLat: input.endLat ?? undefined, endLng: input.endLng ?? undefined, distanceMeters: input.distanceMeters ?? undefined },
+      data: {
+        status,
+        endedAt,
+        endLat: input.endLat ?? undefined,
+        endLng: input.endLng ?? undefined,
+        distanceMeters: input.distanceMeters ?? undefined,
+        ...(status === TripStatus.COMPLETED
+          ? {
+              endOdometerKm: input.endOdometerKm,
+              endFuelLevel: input.endFuelLevel,
+              endDashboardPhotoUrl: input.endDashboardPhotoUrl?.trim(),
+              endPhotoCapturedAt: input.endPhotoCapturedAt ?? endedAt,
+              endPhotoLat: input.endPhotoLat ?? input.endLat ?? null,
+              endPhotoLng: input.endPhotoLng ?? input.endLng ?? null,
+            }
+          : {}),
+      },
       include: tripMutationInclude,
     });
   }, { maxWait: 15000, timeout: 20000 });

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling } from '@/lib/errors';
 import { getSessionUser, requireRole } from '@/lib/auth-guard';
-import { listCandidates } from '@/server/dispatch/service';
+import { getManualAssignmentOptions } from '@/server/dispatch/service';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,8 +11,12 @@ export const GET = withErrorHandling(
     requireRole(user, 'ADMIN');
 
     const { bookingId } = await params;
-    const candidates = await listCandidates(user.id, bookingId);
+    const options = await getManualAssignmentOptions(user.id, bookingId);
 
-    return NextResponse.json({ data: candidates });
+    return NextResponse.json({
+      data: options.candidates,
+      availableDrivers: options.availableDrivers,
+      availableVehicles: options.availableVehicles,
+    });
   }
 );

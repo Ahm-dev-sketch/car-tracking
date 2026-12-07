@@ -8,10 +8,11 @@ import { Drawer } from '@/components/ui/Drawer';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Icon } from '@/components/ui/Icon';
 import { ExportReportModal } from '@/components/admin/ExportReportModal';
+import { TripEvidencePanel, type TripMeterEvidenceData } from '@/components/admin/TripEvidencePanel';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateStatus } from '@/lib/i18n';
 
-interface AdminTrip {
+interface AdminTrip extends TripMeterEvidenceData {
   id: string;
   status: string;
   startedAt: string;
@@ -322,6 +323,8 @@ export default function AdminTripsPage() {
                 <div className="text-slate-600">{selectedTrip.booking.purpose}</div>
               </div>
             )}
+
+            <TripEvidencePanel trip={selectedTrip} />
           </div>
         )}
       </Drawer>

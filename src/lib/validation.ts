@@ -477,6 +477,7 @@ export const updateBookingStatusSchema = z.object({
 });
 
 export const tripStatusEnum = z.enum(['ACTIVE', 'COMPLETED', 'ABORTED']);
+export const fuelLevelEnum = z.enum(['EMPTY', 'QUARTER', 'HALF', 'THREE_QUARTERS', 'FULL']);
 export const movementStatusEnum = z.enum([
   'MOVING',
   'STOPPED',
@@ -494,6 +495,18 @@ export const startTripSchema = z
     startLat: z.coerce.number().min(-90).max(90).optional(),
     start_lng: z.coerce.number().min(-180).max(180).optional(),
     startLng: z.coerce.number().min(-180).max(180).optional(),
+    start_odometer_km: z.coerce.number().int().min(0).max(5000000).optional(),
+    startOdometerKm: z.coerce.number().int().min(0).max(5000000).optional(),
+    start_fuel_level: fuelLevelEnum.optional(),
+    startFuelLevel: fuelLevelEnum.optional(),
+    start_dashboard_photo_url: z.string().trim().min(1).optional(),
+    startDashboardPhotoUrl: z.string().trim().min(1).optional(),
+    start_photo_captured_at: z.coerce.date().optional(),
+    startPhotoCapturedAt: z.coerce.date().optional(),
+    start_photo_lat: z.coerce.number().min(-90).max(90).optional().nullable(),
+    startPhotoLat: z.coerce.number().min(-90).max(90).optional().nullable(),
+    start_photo_lng: z.coerce.number().min(-180).max(180).optional().nullable(),
+    startPhotoLng: z.coerce.number().min(-180).max(180).optional().nullable(),
   })
   .superRefine((data, ctx) => {
     const booking = data.booking_id ?? data.bookingId;
@@ -521,12 +534,40 @@ export const startTripSchema = z
         path: ['start_lng'],
       });
     }
+    const odometerKm = data.start_odometer_km ?? data.startOdometerKm;
+    if (odometerKm === undefined || !Number.isInteger(odometerKm) || odometerKm < 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Valid starting odometer (KM) is required',
+        path: ['startOdometerKm'],
+      });
+    }
+    if (!(data.start_fuel_level ?? data.startFuelLevel)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Starting fuel level is required',
+        path: ['startFuelLevel'],
+      });
+    }
+    if (!(data.start_dashboard_photo_url ?? data.startDashboardPhotoUrl)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Pre-trip dashboard meter photo is required',
+        path: ['startDashboardPhotoUrl'],
+      });
+    }
   })
   .transform((data) => ({
     bookingId: data.booking_id ?? data.bookingId ?? null,
     vehicleId: data.vehicle_id ?? data.vehicleId ?? null,
     startLat: (data.start_lat ?? data.startLat)!,
     startLng: (data.start_lng ?? data.startLng)!,
+    startOdometerKm: (data.start_odometer_km ?? data.startOdometerKm)!,
+    startFuelLevel: (data.start_fuel_level ?? data.startFuelLevel)!,
+    startDashboardPhotoUrl: (data.start_dashboard_photo_url ?? data.startDashboardPhotoUrl)!,
+    startPhotoCapturedAt: data.start_photo_captured_at ?? data.startPhotoCapturedAt ?? new Date(),
+    startPhotoLat: data.start_photo_lat ?? data.startPhotoLat ?? null,
+    startPhotoLng: data.start_photo_lng ?? data.startPhotoLng ?? null,
   }));
 
 export const endTripSchema = z
@@ -537,11 +578,53 @@ export const endTripSchema = z
     endLng: z.coerce.number().min(-180).max(180).optional(),
     distance_meters: z.coerce.number().nonnegative().optional(),
     distanceMeters: z.coerce.number().nonnegative().optional(),
+    end_odometer_km: z.coerce.number().int().min(0).max(5000000).optional(),
+    endOdometerKm: z.coerce.number().int().min(0).max(5000000).optional(),
+    end_fuel_level: fuelLevelEnum.optional(),
+    endFuelLevel: fuelLevelEnum.optional(),
+    end_dashboard_photo_url: z.string().trim().min(1).optional(),
+    endDashboardPhotoUrl: z.string().trim().min(1).optional(),
+    end_photo_captured_at: z.coerce.date().optional(),
+    endPhotoCapturedAt: z.coerce.date().optional(),
+    end_photo_lat: z.coerce.number().min(-90).max(90).optional().nullable(),
+    endPhotoLat: z.coerce.number().min(-90).max(90).optional().nullable(),
+    end_photo_lng: z.coerce.number().min(-180).max(180).optional().nullable(),
+    endPhotoLng: z.coerce.number().min(-180).max(180).optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    const odometerKm = data.end_odometer_km ?? data.endOdometerKm;
+    if (odometerKm === undefined || !Number.isInteger(odometerKm) || odometerKm < 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Valid ending odometer (KM) is required',
+        path: ['endOdometerKm'],
+      });
+    }
+    if (!(data.end_fuel_level ?? data.endFuelLevel)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Ending fuel level is required',
+        path: ['endFuelLevel'],
+      });
+    }
+    if (!(data.end_dashboard_photo_url ?? data.endDashboardPhotoUrl)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Post-trip dashboard meter photo is required',
+        path: ['endDashboardPhotoUrl'],
+      });
+    }
   })
   .transform((data) => ({
     endLat: data.end_lat ?? data.endLat ?? null,
     endLng: data.end_lng ?? data.endLng ?? null,
     distanceMeters: data.distance_meters ?? data.distanceMeters ?? null,
+    endOdometerKm: (data.end_odometer_km ?? data.endOdometerKm)!,
+    endFuelLevel: (data.end_fuel_level ?? data.endFuelLevel)!,
+    endDashboardPhotoUrl: (data.end_dashboard_photo_url ?? data.endDashboardPhotoUrl)!,
+    endPhotoCapturedAt: data.end_photo_captured_at ?? data.endPhotoCapturedAt ?? new Date(),
+    endPhotoLat: data.end_photo_lat ?? data.endPhotoLat ?? null,
+    endPhotoLng: data.end_photo_lng ?? data.endPhotoLng ?? null,
   }));
 
 export const abortTripSchema = z.object({

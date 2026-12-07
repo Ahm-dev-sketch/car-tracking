@@ -41,6 +41,7 @@ export const GET = withErrorHandling(async () => {
                 pickupLocation: true,
                 destination: true,
                 status: true,
+                notes: true,
                 passengerCount: true,
                 pickupLat: true,
                 pickupLng: true,
@@ -102,6 +103,7 @@ export const GET = withErrorHandling(async () => {
       config: TRACKING_CONFIG,
       dispatchConfig: DISPATCH_CONFIG,
       realtimeToken,
+      serverTime: new Date().toISOString(),
       sessionState: {
         role: user?.role ?? 'DRIVER',
         activeTrip,

@@ -86,6 +86,14 @@ enum TripStatus {
   ABORTED
 }
 
+enum FuelLevel {
+  EMPTY
+  QUARTER
+  HALF
+  THREE_QUARTERS
+  FULL
+}
+
 enum MovementStatus {
   MOVING
   STOPPED
@@ -325,10 +333,22 @@ model Trip {
   endedAt          DateTime?         @map("ended_at")
   startLat         Float             @map("start_lat")
   startLng         Float             @map("start_lng")
-  endLat           Float?            @map("end_lat")
-  endLng           Float?            @map("end_lng")
-  distanceMeters   Float?            @map("distance_meters")
-  status           TripStatus        @default(ACTIVE)
+  endLat                 Float?            @map("end_lat")
+  endLng                 Float?            @map("end_lng")
+  distanceMeters         Float?            @map("distance_meters")
+  startOdometerKm        Int?              @map("start_odometer_km")
+  startFuelLevel         FuelLevel?        @map("start_fuel_level")
+  startDashboardPhotoUrl String?           @map("start_dashboard_photo_url")
+  startPhotoCapturedAt   DateTime?         @map("start_photo_captured_at")
+  startPhotoLat          Float?            @map("start_photo_lat")
+  startPhotoLng          Float?            @map("start_photo_lng")
+  endOdometerKm          Int?              @map("end_odometer_km")
+  endFuelLevel           FuelLevel?        @map("end_fuel_level")
+  endDashboardPhotoUrl   String?           @map("end_dashboard_photo_url")
+  endPhotoCapturedAt     DateTime?         @map("end_photo_captured_at")
+  endPhotoLat            Float?            @map("end_photo_lat")
+  endPhotoLng            Float?            @map("end_photo_lng")
+  status                 TripStatus        @default(ACTIVE)
   createdAt        DateTime          @default(now()) @map("created_at")
   updatedAt        DateTime          @updatedAt @map("updated_at")
 

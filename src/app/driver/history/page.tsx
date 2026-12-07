@@ -6,10 +6,11 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Pagination } from '@/components/ui/Pagination';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Drawer } from '@/components/ui/Drawer';
+import { TripEvidencePanel, type TripMeterEvidenceData } from '@/components/admin/TripEvidencePanel';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { formatBookingDateTime } from '@/lib/booking-time';
 
-interface TripItem {
+interface TripItem extends TripMeterEvidenceData {
   id: string;
   status: string;
   startedAt: string;
@@ -255,6 +256,8 @@ export default function DriverTripHistoryPage() {
                 <div className="text-slate-600">{selectedTrip.booking.purpose}</div>
               </div>
             )}
+
+            <TripEvidencePanel trip={selectedTrip} />
           </div>
         )}
       </Drawer>

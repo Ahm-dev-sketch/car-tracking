@@ -5,6 +5,7 @@ import { logAuditEvent } from '@/server/audit';
 import { notify, notifyAdmins } from '@/server/notifications/service';
 import { AuthenticatedUser } from '@/lib/auth-guard';
 import { publishEvent } from '@/server/realtime/hub';
+import { broadcastRealtimeEvent } from '@/server/realtime/supabase-broadcast';
 import { endTrip } from '@/server/trips/service';
 
 export interface BookingMutationContext {
@@ -625,7 +626,12 @@ export async function transitionBooking(
         tx, payload.driverId, payload.vehicleId ?? booking.vehicleId ?? booking.vehiclePreferenceId
       );
 
-      if (!driver.user.isActive || driver.status !== DriverStatus.AVAILABLE) {
+      const driverActiveTrip = await tx.trip.findFirst({
+        where: { driverId: payload.driverId, status: TripStatus.ACTIVE },
+        select: { id: true },
+      });
+
+      if (!driver.user.isActive || driver.status === DriverStatus.ON_TRIP || driverActiveTrip) {
         throw new ApiError(
           409,
           'DRIVER_UNAVAILABLE',
@@ -825,6 +831,12 @@ export async function transitionBooking(
           body: `You have been assigned to booking ${updated.bookingNumber}`,
           data: { bookingId: updated.id },
         });
+        await broadcastRealtimeEvent(`driver-tasks:${updated.driver.userId}`, 'assignment-updated', {
+          bookingId: updated.id,
+          bookingNumber: updated.bookingNumber,
+          status: updated.status,
+          vehicleId: updated.vehicleId,
+        });
       }
     } else if (to === BookingStatus.CANCELLED) {
       if (actor.id !== updated.userId) {
@@ -1004,6 +1016,29 @@ export async function listBookings(
             user: { select: { id: true, name: true, phone: true } },
           },
         },
+        trips: {
+          orderBy: { startedAt: 'desc' },
+          take: 1,
+          select: {
+            id: true,
+            status: true,
+            startedAt: true,
+            endedAt: true,
+            distanceMeters: true,
+            startOdometerKm: true,
+            startFuelLevel: true,
+            startDashboardPhotoUrl: true,
+            startPhotoCapturedAt: true,
+            startPhotoLat: true,
+            startPhotoLng: true,
+            endOdometerKm: true,
+            endFuelLevel: true,
+            endDashboardPhotoUrl: true,
+            endPhotoCapturedAt: true,
+            endPhotoLat: true,
+            endPhotoLng: true,
+          },
+        },
       },
     }),
   ]);
@@ -1032,6 +1067,29 @@ export async function getBookingById(
       vehicle: true,
       operationalLocation: { select: { id: true, name: true, code: true } },
       offers: { orderBy: { attemptNo: 'desc' } },
+      trips: {
+        orderBy: { startedAt: 'desc' },
+        take: 1,
+        select: {
+          id: true,
+          status: true,
+          startedAt: true,
+          endedAt: true,
+          distanceMeters: true,
+          startOdometerKm: true,
+          startFuelLevel: true,
+          startDashboardPhotoUrl: true,
+          startPhotoCapturedAt: true,
+          startPhotoLat: true,
+          startPhotoLng: true,
+          endOdometerKm: true,
+          endFuelLevel: true,
+          endDashboardPhotoUrl: true,
+          endPhotoCapturedAt: true,
+          endPhotoLat: true,
+          endPhotoLng: true,
+        },
+      },
       driver: {
         include: {
           user: { select: { id: true, name: true, phone: true } },

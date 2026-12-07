@@ -5,6 +5,7 @@ import { ApiError } from '@/lib/errors';
 import { logAuditEvent } from '@/server/audit';
 import { notify, notifyAdmins } from '@/server/notifications/service';
 import { publishEvent } from '@/server/realtime/hub';
+import { broadcastRealtimeEvent } from '@/server/realtime/supabase-broadcast';
 import { haversineDistanceMeters } from '@/server/tracking/service';
 import { TRACKING_CONFIG } from '@/server/tracking/config';
 import { assertVehicleAvailableForWindow, lockAssignmentDriver } from '@/server/bookings/service';
@@ -1263,7 +1264,12 @@ export async function manualAssignBooking(
       tx, driverId, vehicleId ?? booking.vehicleId ?? booking.vehiclePreferenceId
     );
 
-    if (!driver || !driver.user.isActive || driver.status === DriverStatus.ON_TRIP) {
+    const driverActiveTrip = await tx.trip.findFirst({
+      where: { driverId, status: TripStatus.ACTIVE },
+      select: { id: true },
+    });
+
+    if (!driver || !driver.user.isActive || driver.status === DriverStatus.ON_TRIP || driverActiveTrip) {
       throw new ApiError(409, 'DRIVER_UNAVAILABLE', 'Driver is on a trip or unavailable');
     }
 
@@ -1303,33 +1309,25 @@ export async function manualAssignBooking(
       false
     );
 
-    await assertAssignmentVehicle(tx, targetVehicleId, driverId, booking.passengerCount);
-
-    if (booking.operationalLocationId) {
-      const targetVehicle = await tx.vehicle.findUniqueOrThrow({
-        where: { id: targetVehicleId },
-        include: { homeLocation: true, currentOperationalLocation: true },
-      });
-
-      const isLocationMatched = checkLocationMatch(
-        targetVehicle,
-        booking.operationalLocationId,
-        false
-      );
-
-      if (!isLocationMatched) {
-        const vehicleLocationName =
-          targetVehicle.currentOperationalLocation?.name ||
-          targetVehicle.homeLocation?.name ||
-          'lokasi lain';
-        const bookingLocationName = booking.operationalLocation?.name || 'lokasi pesanan';
-
-        throw new ApiError(
-          400,
-          'LOCATION_MISMATCH',
-          `Kendaraan/driver berada di ${vehicleLocationName}, berbeda dengan lokasi pesanan (${bookingLocationName}). Penugasan driver antar-stasiun tidak diizinkan.`
-        );
-      }
+    const targetVehicle = await tx.vehicle.findUniqueOrThrow({
+      where: { id: targetVehicleId },
+      include: { homeLocation: true, currentOperationalLocation: true },
+    });
+    const otherSession = await tx.driverSession.findFirst({
+      where: { vehicleId: targetVehicleId, status: DriverSessionStatus.ACTIVE, driverId: { not: driverId } },
+    });
+    const otherTrip = await tx.trip.findFirst({
+      where: { vehicleId: targetVehicleId, status: TripStatus.ACTIVE, driverId: { not: driverId } },
+    });
+    if (
+      otherSession ||
+      otherTrip ||
+      (targetVehicle.status !== VehicleStatus.AVAILABLE &&
+        targetVehicle.currentDriverId &&
+        targetVehicle.currentDriverId !== driverId &&
+        (!isReassign || targetVehicle.id !== oldVehicleId))
+    ) {
+      throw new ApiError(409, 'VEHICLE_ALREADY_ASSIGNED', 'Vehicle is currently in use by another driver');
     }
 
     // Release the previous vehicle when reassigning to a different one (no-op when
@@ -1434,15 +1432,57 @@ export async function manualAssignBooking(
       body: `You have been manually assigned to booking ${result.updatedBooking.bookingNumber}`,
       data: { bookingId: result.updatedBooking.id },
     });
+
+    await broadcastRealtimeEvent(`driver-tasks:${result.driver.userId}`, 'assignment-updated', {
+      bookingId: result.updatedBooking.id,
+      bookingNumber: result.updatedBooking.bookingNumber,
+      status: result.updatedBooking.status,
+      vehicleId: result.targetVehicleId,
+    });
   }
 
   return result.updatedBooking;
 }
 
-export async function listCandidates(
+export interface ManualAssignDriverOption {
+  id: string;
+  userId: string;
+  name: string;
+  phone: string | null;
+  licenseNumber: string;
+  status: DriverStatus;
+  isOnline: boolean;
+  currentVehicle: {
+    id: string;
+    plateNumber: string;
+    brand: string;
+    model: string;
+    status: VehicleStatus;
+    homeLocation?: { id: string; name: string; code: string } | null;
+    currentOperationalLocation?: { id: string; name: string; code: string } | null;
+  } | null;
+}
+
+export interface ManualAssignVehicleOption {
+  id: string;
+  plateNumber: string;
+  brand: string;
+  model: string;
+  vehicleType: string;
+  seatingCapacity: number;
+  status: VehicleStatus;
+  homeLocation?: { id: string; name: string; code: string } | null;
+  currentOperationalLocation?: { id: string; name: string; code: string } | null;
+}
+
+export async function getManualAssignmentOptions(
   adminId: string,
   bookingId: string
-): Promise<CandidateDriver[]> {
+): Promise<{
+  candidates: CandidateDriver[];
+  availableDrivers: ManualAssignDriverOption[];
+  availableVehicles: ManualAssignVehicleOption[];
+}> {
   const admin = await prisma.user.findUnique({
     where: { id: adminId },
     include: { role: true },
@@ -1452,7 +1492,129 @@ export async function listCandidates(
     throw new ApiError(403, 'FORBIDDEN', 'Only administrators can view candidate drivers');
   }
 
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    select: {
+      id: true,
+      departureAt: true,
+      expectedReturnAt: true,
+      vehicleId: true,
+    },
+  });
+
+  if (!booking) {
+    throw new ApiError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  }
+
   const { candidates } = await findEligibleCandidates(bookingId);
+
+  const conflictWhere = {
+    id: { not: booking.id },
+    status: {
+      in: [
+        BookingStatus.APPROVED,
+        BookingStatus.DRIVER_ASSIGNED,
+        BookingStatus.DRIVER_EN_ROUTE,
+        BookingStatus.ARRIVED,
+        BookingStatus.IN_PROGRESS,
+      ],
+    },
+    departureAt: { lt: booking.expectedReturnAt },
+    expectedReturnAt: { gt: booking.departureAt },
+  };
+
+  const [conflictedDriverBookings, conflictedVehicleBookings, driversRaw, vehiclesRaw] =
+    await Promise.all([
+      prisma.booking.findMany({
+        where: { driverId: { not: null }, ...conflictWhere },
+        select: { driverId: true },
+      }),
+      prisma.booking.findMany({
+        where: { vehicleId: { not: null }, ...conflictWhere },
+        select: { vehicleId: true },
+      }),
+      prisma.driver.findMany({
+        where: {
+          status: { not: DriverStatus.ON_TRIP },
+          user: { isActive: true },
+          trips: { none: { status: TripStatus.ACTIVE } },
+        },
+        include: {
+          user: { select: { id: true, name: true, phone: true } },
+          sessions: { where: { status: DriverSessionStatus.ACTIVE }, select: { id: true }, take: 1 },
+          currentVehicle: {
+            select: {
+              id: true,
+              plateNumber: true,
+              brand: true,
+              model: true,
+              status: true,
+              homeLocation: { select: { id: true, name: true, code: true } },
+              currentOperationalLocation: { select: { id: true, name: true, code: true } },
+            },
+          },
+        },
+        orderBy: { user: { name: 'asc' } },
+      }),
+      prisma.vehicle.findMany({
+        where: {
+          OR: [
+            { status: VehicleStatus.AVAILABLE },
+            ...(booking.vehicleId ? [{ id: booking.vehicleId }] : []),
+          ],
+          trips: { none: { status: TripStatus.ACTIVE } },
+          relocations: { none: { status: 'IN_TRANSIT' } },
+        },
+        include: {
+          homeLocation: { select: { id: true, name: true, code: true } },
+          currentOperationalLocation: { select: { id: true, name: true, code: true } },
+        },
+        orderBy: { plateNumber: 'asc' },
+      }),
+    ]);
+
+  const conflictedDriverIds = new Set(
+    conflictedDriverBookings.map((b) => b.driverId).filter((id): id is string => Boolean(id))
+  );
+  const conflictedVehicleIds = new Set(
+    conflictedVehicleBookings.map((b) => b.vehicleId).filter((id): id is string => Boolean(id))
+  );
+
+  const availableDrivers: ManualAssignDriverOption[] = driversRaw
+    .filter((d) => !conflictedDriverIds.has(d.id))
+    .map((d) => ({
+      id: d.id,
+      userId: d.userId,
+      name: d.user.name,
+      phone: d.user.phone,
+      licenseNumber: d.licenseNumber,
+      status: d.status,
+      isOnline: d.sessions.length > 0,
+      currentVehicle: d.currentVehicle,
+    }));
+
+  const availableVehicles: ManualAssignVehicleOption[] = vehiclesRaw
+    .filter((v) => !conflictedVehicleIds.has(v.id))
+    .map((v) => ({
+      id: v.id,
+      plateNumber: v.plateNumber,
+      brand: v.brand,
+      model: v.model,
+      vehicleType: v.vehicleType,
+      seatingCapacity: v.seatingCapacity,
+      status: v.status,
+      homeLocation: v.homeLocation,
+      currentOperationalLocation: v.currentOperationalLocation,
+    }));
+
+  return { candidates, availableDrivers, availableVehicles };
+}
+
+export async function listCandidates(
+  adminId: string,
+  bookingId: string
+): Promise<CandidateDriver[]> {
+  const { candidates } = await getManualAssignmentOptions(adminId, bookingId);
   return candidates;
 }
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BookingStatus, DriverSessionStatus, DriverStatus, MovementStatus, TripStatus, VehicleStatus } from '@prisma/client';
+import { BookingStatus, DriverSessionStatus, DriverStatus, FuelLevel, MovementStatus, TripStatus, VehicleStatus } from '@prisma/client';
 import type { AuthenticatedUser } from '@/lib/auth-guard';
 
 const { db, tx } = vi.hoisted(() => ({
@@ -28,8 +28,18 @@ import { logger } from '@/lib/logger';
 
 const actor: AuthenticatedUser = { id: 'driver-user', name: 'Driver', email: 'driver@example.test', role: 'DRIVER' };
 const admin: AuthenticatedUser = { ...actor, id: 'admin-user', role: 'ADMIN' };
-const startInput = { bookingId: 'booking-1', startLat: 1, startLng: 2 };
-const adhocInput = { vehicleId: 'vehicle-1', startLat: 1, startLng: 2 };
+const startEvidence = {
+  startOdometerKm: 1000,
+  startFuelLevel: FuelLevel.THREE_QUARTERS,
+  startDashboardPhotoUrl: 'booking-1/pre-trip-1.jpg',
+};
+const endEvidence = {
+  endOdometerKm: 1042,
+  endFuelLevel: FuelLevel.HALF,
+  endDashboardPhotoUrl: 'booking-1/post-trip-1.jpg',
+};
+const startInput = { bookingId: 'booking-1', startLat: 1, startLng: 2, ...startEvidence };
+const adhocInput = { vehicleId: 'vehicle-1', startLat: 1, startLng: 2, ...startEvidence };
 
 function fixture() {
   return {
@@ -53,6 +63,7 @@ function fixture() {
     trip: {
       id: 'trip-1', bookingId: 'booking-1' as string | null, vehicleId: 'vehicle-1', driverId: 'driver-1',
       status: TripStatus.ACTIVE as TripStatus, endedAt: null as Date | null, distanceMeters: null as number | null,
+      startOdometerKm: 1000 as number | null,
     },
   };
 }
@@ -331,13 +342,29 @@ describe('Trip start guards under booking, vehicle, then driver locks', () => {
   });
 
   it('requires a booking or vehicle', async () => {
-    await expect(startTrip('driver-1', { startLat: 1, startLng: 2 })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(startTrip('driver-1', { startLat: 1, startLng: 2, ...startEvidence })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects startTrip when meter photo or odometer/fuel evidence is missing', async () => {
+    await expect(
+      startTrip('driver-1', { bookingId: 'booking-1', startLat: 1, startLng: 2 })
+    ).rejects.toMatchObject({ status: 400, code: 'EVIDENCE_REQUIRED' });
+    await expect(
+      startTrip('driver-1', {
+        bookingId: 'booking-1',
+        startLat: 1,
+        startLng: 2,
+        startOdometerKm: 1000,
+        startFuelLevel: FuelLevel.HALF,
+      })
+    ).rejects.toMatchObject({ status: 400, code: 'EVIDENCE_REQUIRED' });
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 });
 
 const closures = [
-  { name: 'finish', run: () => endTrip('driver-1', 'trip-1', { endLat: 3, endLng: 4, distanceMeters: 100 }), tripStatus: TripStatus.COMPLETED, bookingStatus: BookingStatus.PENDING_COMPLETION },
+  { name: 'finish', run: () => endTrip('driver-1', 'trip-1', { endLat: 3, endLng: 4, distanceMeters: 100, ...endEvidence }), tripStatus: TripStatus.COMPLETED, bookingStatus: BookingStatus.PENDING_COMPLETION },
   { name: 'abort', run: () => abortTrip(actor, 'trip-1', { reason: 'Retry' }), tripStatus: TripStatus.ABORTED, bookingStatus: BookingStatus.DRIVER_ASSIGNED },
 ];
 
@@ -424,7 +451,31 @@ describe.each(closures)('Trip $name lifecycle', ({ name, run, tripStatus, bookin
 describe('Shutdown authorization and retries', () => {
   it.each([BookingStatus.DRIVER_EN_ROUTE, BookingStatus.ARRIVED])('does not count an unboarded pickup as a completed booking (%s)', async (status) => {
     state.booking.status = status;
-    await expect(endTrip('driver-1', 'trip-1', {})).rejects.toMatchObject({ code: 'PASSENGER_TRIP_NOT_STARTED' });
+    await expect(endTrip('driver-1', 'trip-1', { ...endEvidence })).rejects.toMatchObject({ code: 'PASSENGER_TRIP_NOT_STARTED' });
+    expectNoWrites();
+  });
+
+  it('rejects endTrip without post-trip meter photo evidence', async () => {
+    state.booking.status = BookingStatus.IN_PROGRESS;
+    await expect(endTrip('driver-1', 'trip-1', {})).rejects.toMatchObject({
+      status: 400,
+      code: 'EVIDENCE_REQUIRED',
+    });
+    expectNoWrites();
+  });
+
+  it('rejects endTrip when endOdometerKm is less than startOdometerKm', async () => {
+    state.booking.status = BookingStatus.IN_PROGRESS;
+    state.trip.startOdometerKm = 1500;
+    await expect(
+      endTrip('driver-1', 'trip-1', {
+        ...endEvidence,
+        endOdometerKm: 1450,
+      })
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_ODOMETER',
+    });
     expectNoWrites();
   });
 
@@ -516,7 +567,7 @@ describe('Arrival progression', () => {
 
 const mutations = [
   { name: 'start', run: () => startTrip('driver-1', startInput) },
-  { name: 'finish', run: () => endTrip('driver-1', 'trip-1', {}) },
+  { name: 'finish', run: () => endTrip('driver-1', 'trip-1', { ...endEvidence }) },
   { name: 'abort', run: () => abortTrip(actor, 'trip-1') },
   { name: 'arrive', run: () => arriveTrip(actor, 'trip-1') },
 ];

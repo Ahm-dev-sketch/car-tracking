@@ -63,6 +63,7 @@ interface UseRealtimeChatProps {
   currentUserName?: string;
   currentUserRole?: 'USER' | 'DRIVER' | 'ADMIN' | 'SYSTEM';
   isOpen?: boolean;
+  onWaitStatusUpdated?: (payload: { bookingId: string; waitStatus?: string; status?: string }) => void;
 }
 
 export function useRealtimeChat({
@@ -72,6 +73,7 @@ export function useRealtimeChat({
   currentUserName = 'User',
   currentUserRole = 'USER',
   isOpen = false,
+  onWaitStatusUpdated,
 }: UseRealtimeChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -81,9 +83,13 @@ export function useRealtimeChat({
 
   const channelKey = bookingId ? `booking-${bookingId}` : tripId ? `trip-${tripId}` : null;
   const isOpenRef = useRef(isOpen);
+  const onWaitStatusUpdatedRef = useRef(onWaitStatusUpdated);
   useEffect(() => {
     isOpenRef.current = isOpen;
   }, [isOpen]);
+  useEffect(() => {
+    onWaitStatusUpdatedRef.current = onWaitStatusUpdated;
+  }, [onWaitStatusUpdated]);
 
   const markAsRead = useCallback(async () => {
     if (!bookingId && !tripId) return;
@@ -114,7 +120,11 @@ export function useRealtimeChat({
 
     let isMounted = true;
     const loadingTimer = setTimeout(() => {
-      if (isMounted) setIsLoading(true);
+      if (!isMounted) return;
+      setMessages([]);
+      setUnreadCount(0);
+      setError(null);
+      setIsLoading(true);
     }, 0);
 
     const fetchHistory = async () => {
@@ -209,6 +219,13 @@ export function useRealtimeChat({
             m.sender_id === currentUserId ? { ...m, is_read: true } : m
           )
         );
+      }
+    });
+
+    // Wait-confirmation status broadcast per bookingId
+    channel.on('broadcast', { event: 'wait-status-updated' }, ({ payload }) => {
+      if (payload?.bookingId) {
+        onWaitStatusUpdatedRef.current?.(payload);
       }
     });
 

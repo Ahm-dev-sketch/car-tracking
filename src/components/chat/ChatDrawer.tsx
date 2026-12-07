@@ -10,6 +10,9 @@ interface ChatDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   bookingId?: string | null;
+  bookingNumber?: string | null;
+  bookingStatus?: string | null;
+  waitStatus?: string | null;
   tripId?: string | null;
   currentUserId: string;
   currentUserName?: string;
@@ -18,6 +21,8 @@ interface ChatDrawerProps {
   partnerName: string;
   partnerRole?: string;
   onStartCall?: (partnerId: string, partnerName: string, partnerRole?: string) => void;
+  onWaitAction?: (action: 'ASK' | 'WILL_WAIT' | 'DECLINE') => Promise<void> | void;
+  isSubmittingWaitAction?: boolean;
   messages: ReturnType<typeof useRealtimeChat>['messages'];
   isLoading: boolean;
   isSending: boolean;
@@ -28,12 +33,17 @@ interface ChatDrawerProps {
 export function ChatDrawer({
   isOpen,
   onClose,
+  bookingNumber,
+  bookingStatus,
+  waitStatus,
   partnerId,
   partnerName,
   partnerRole = 'Driver',
   currentUserRole = 'USER',
   currentUserId,
   onStartCall,
+  onWaitAction,
+  isSubmittingWaitAction = false,
   messages,
   isLoading,
   isSending,
@@ -45,12 +55,45 @@ export function ChatDrawer({
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const activeChips =
-    currentUserRole === 'DRIVER' ? t.comms.quickRepliesDriver : t.comms.quickRepliesPassenger;
+    currentUserRole === 'DRIVER'
+      ? t.comms.quickRepliesDriver
+      : currentUserRole === 'ADMIN'
+      ? t.comms.quickRepliesAdmin
+      : t.comms.quickRepliesPassenger;
   const roleLabelMap: Record<string, string> = {
     DRIVER: t.comms.driverSubtitle,
     ADMIN: t.comms.adminSubtitle,
     USER: t.comms.passengerSubtitle,
   };
+
+  const getSenderRoleBadge = (role?: string | null) => {
+    switch ((role || '').toUpperCase()) {
+      case 'ADMIN':
+        return {
+          label: t.comms.roleBadgeAdmin,
+          cls: 'border-brand-200 bg-brand-50 text-brand-700',
+        };
+      case 'DRIVER':
+        return {
+          label: t.comms.roleBadgeDriver,
+          cls: 'border-sky-200 bg-sky-50 text-sky-700',
+        };
+      default:
+        return {
+          label: t.comms.roleBadgeUser,
+          cls: 'border-slate-200 bg-slate-100 text-slate-600',
+        };
+    }
+  };
+
+  const isTerminalBooking = ['COMPLETED', 'CANCELLED', 'REJECTED'].includes(bookingStatus || '');
+  const showAdminWaitPromptBtn =
+    currentUserRole === 'ADMIN' && Boolean(onWaitAction) && !isTerminalBooking;
+  const showUserWaitConfirmCard =
+    currentUserRole === 'USER' &&
+    Boolean(onWaitAction) &&
+    waitStatus === 'ASKED' &&
+    !isTerminalBooking;
 
   // Close on Escape key press
   useEffect(() => {
@@ -103,9 +146,16 @@ export function ChatDrawer({
               {partnerName.slice(0, 2).toUpperCase() || 'KC'}
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-sm font-semibold tracking-tight text-slate-900">
-                {partnerName}
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="truncate text-sm font-semibold tracking-tight text-slate-900">
+                  {partnerName}
+                </h2>
+                {bookingNumber && (
+                  <span className="shrink-0 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 tabular-nums">
+                    {bookingNumber}
+                  </span>
+                )}
+              </div>
               <div className="mt-0.5 flex items-center gap-1.5">
                 <span className="relative inline-flex size-1.5 shrink-0 rounded-full" aria-hidden="true">
                   <span className="absolute inset-0 rounded-full bg-success-600" />
@@ -222,11 +272,21 @@ export function ChatDrawer({
                           : 'rounded-bl-md border-slate-200 bg-white'
                       }`}
                     >
-                      {!isMe && (
-                        <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400">
-                          {m.sender_name || partnerName}
-                        </p>
-                      )}
+                      {(() => {
+                        const badge = getSenderRoleBadge(m.sender_role || (isMe ? currentUserRole : partnerRole));
+                        return (
+                          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-semibold text-slate-600">
+                              {m.sender_name || (isMe ? t.comms.justNow : partnerName)}
+                            </span>
+                            <span
+                              className={`rounded border px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wider ${badge.cls}`}
+                            >
+                              {badge.label}
+                            </span>
+                          </div>
+                        );
+                      })()}
                       <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-slate-800">
                         {m.message}
                       </p>
@@ -246,6 +306,77 @@ export function ChatDrawer({
             </div>
           )}
         </div>
+
+        {/* Admin Quick Action: Ask Willingness to Wait */}
+        {showAdminWaitPromptBtn && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 py-2">
+            <div className="flex items-center gap-2 text-[11px]">
+              {waitStatus === 'ASKED' && (
+                <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">
+                  {t.comms.waitStatusAskedBadge}
+                </span>
+              )}
+              {waitStatus === 'WILL_WAIT' && (
+                <span className="rounded border border-success-200 bg-success-50 px-2 py-0.5 font-semibold text-success-700">
+                  {t.comms.waitStatusWillWaitBadge}
+                </span>
+              )}
+              {waitStatus === 'DECLINED' && (
+                <span className="rounded border border-danger-200 bg-danger-50 px-2 py-0.5 font-semibold text-danger-700">
+                  {t.comms.waitStatusDeclinedBadge}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={isSubmittingWaitAction}
+              onClick={() => onWaitAction?.('ASK')}
+              className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[#991B1B] bg-white px-2.5 text-[11px] font-semibold text-[#991B1B] transition-colors hover:bg-rose-50 disabled:opacity-50"
+            >
+              {isSubmittingWaitAction ? (
+                <Spinner size="sm" />
+              ) : (
+                <Icon name="clock" className="size-3.5" />
+              )}
+              <span>{isSubmittingWaitAction ? t.comms.askingWaitBtn : t.comms.askWaitBtn}</span>
+            </button>
+          </div>
+        )}
+
+        {/* User / PIC Interactive Wait Confirmation Card */}
+        {showUserWaitConfirmCard && (
+          <div className="space-y-2 border-t border-amber-200 bg-amber-50 px-3.5 py-3 text-xs">
+            <div className="flex items-start gap-2">
+              <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-amber-700" />
+              <div>
+                <p className="font-bold text-amber-950">{t.comms.waitCardTitle}</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-amber-900">
+                  {t.comms.waitCardDesc}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={isSubmittingWaitAction}
+                onClick={() => onWaitAction?.('WILL_WAIT')}
+                className="inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#991B1B] px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
+              >
+                {isSubmittingWaitAction ? <Spinner size="sm" className="text-white" /> : <Icon name="check" className="size-3.5" />}
+                <span>{t.comms.willWaitBtn}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingWaitAction}
+                onClick={() => onWaitAction?.('DECLINE')}
+                className="inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-danger-300 bg-white px-3 text-xs font-semibold text-danger-700 transition-colors hover:bg-danger-50 disabled:opacity-50"
+              >
+                <Icon name="close" className="size-3.5" />
+                <span>{t.comms.declineWaitBtn}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Quick reply chips */}
         <div className="border-t border-slate-200 bg-white px-3 py-2">

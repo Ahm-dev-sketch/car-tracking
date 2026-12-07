@@ -116,6 +116,13 @@ enum AttendanceStatus {
   ABSENT
 }
 
+enum WaitStatus {
+  NONE
+  ASKED
+  WILL_WAIT
+  DECLINED
+}
+
 model Location {
   id        String   @id @default(cuid())
   name      String
@@ -298,6 +305,7 @@ model Booking {
   notaDinasUrl          String?       @map("nota_dinas_url")
   notaDinasFilename     String?       @map("nota_dinas_filename")
   status                BookingStatus @default(PENDING)
+  waitStatus            WaitStatus    @default(NONE) @map("wait_status")
   cancelledReason       String?       @map("cancelled_reason")
   rejectedReason        String?       @map("rejected_reason")
   rejectionSeenAt       DateTime?     @map("rejection_seen_at")

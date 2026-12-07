@@ -155,7 +155,7 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
       throw new ApiError(403, 'FORBIDDEN', FORBIDDEN_MESSAGE);
     }
     resolvedReceiverId = validated.receiverId;
-  } else if (user.role === 'DRIVER') {
+  } else if (user.role === 'DRIVER' || user.role === 'ADMIN') {
     resolvedReceiverId = booking.userId;
   } else {
     resolvedReceiverId = booking.driver?.userId ?? null;

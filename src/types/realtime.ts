@@ -18,6 +18,7 @@ export interface LocationUpdateData {
 export interface BookingUpdateData {
   bookingId: string;
   status: string;
+  waitStatus?: string;
   userId?: string | null;
 }
 

@@ -1062,7 +1062,32 @@ export async function listBookings(
     }),
   ]);
 
-  const data = rows.map((b) => redactBookingDriverPhone(b, actor));
+  const bookingIds = rows.map((r) => r.id);
+  const unreadByBooking = new Map<string, number>();
+  if (
+    bookingIds.length > 0 &&
+    typeof (prisma as { fleetChatMessage?: { groupBy?: unknown } }).fleetChatMessage?.groupBy === 'function'
+  ) {
+    const groups = await prisma.fleetChatMessage.groupBy({
+      by: ['bookingId'],
+      where: {
+        bookingId: { in: bookingIds },
+        isRead: false,
+        senderId: { not: actor.id },
+      },
+      _count: { _all: true },
+    });
+    for (const g of groups) {
+      if (g.bookingId) {
+        unreadByBooking.set(g.bookingId, g._count._all);
+      }
+    }
+  }
+
+  const data = rows.map((b) => ({
+    ...redactBookingDriverPhone(b, actor),
+    unreadChatCount: unreadByBooking.get(b.id) ?? 0,
+  }));
 
   return {
     data,

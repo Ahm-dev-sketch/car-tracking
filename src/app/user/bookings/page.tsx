@@ -31,6 +31,8 @@ import {
   getSeenRejectedIds,
   markRejectedSeenLocally,
 } from '@/lib/user-booking-badge';
+import { BookingChatDrawer } from '@/components/chat/BookingChatDrawer';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 
 interface Booking {
   id: string;
@@ -45,6 +47,13 @@ interface Booking {
   purpose: string;
   notes?: string | null;
   status: string;
+  waitStatus?: string | null;
+  unreadChatCount?: number;
+  user?: {
+    id: string;
+    name: string;
+    department?: string | null;
+  } | null;
   serviceType?: 'DROP_OFF' | 'STANDBY';
   notaDinasUrl?: string | null;
   notaDinasFilename?: string | null;
@@ -115,7 +124,110 @@ function UserBookingsContent() {
   const [apiError, setApiError] = useState<string | null>(null);
 
   // Detail Drawer
+  const { data: chatSession } = useSession();
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
+  const [chatBooking, setChatBooking] = useState<Booking | null>(null);
+  const [waitActionBookingId, setWaitActionBookingId] = useState<string | null>(null);
+  const [waitFeedbackBanner, setWaitFeedbackBanner] = useState<string | null>(null);
+
+  const applyBookingWaitUpdate = useCallback(
+    (payload: { bookingId: string; waitStatus?: string; status?: string }) => {
+      setBookings((prev) =>
+        prev.map((item) =>
+          item.id === payload.bookingId
+            ? {
+                ...item,
+                ...(payload.waitStatus !== undefined ? { waitStatus: payload.waitStatus } : {}),
+                ...(payload.status !== undefined ? { status: payload.status } : {}),
+              }
+            : item
+        )
+      );
+      setSelectedBooking((prev) =>
+        prev && prev.id === payload.bookingId
+          ? {
+              ...prev,
+              ...(payload.waitStatus !== undefined ? { waitStatus: payload.waitStatus } : {}),
+              ...(payload.status !== undefined ? { status: payload.status } : {}),
+            }
+          : prev
+      );
+      setChatBooking((prev) =>
+        prev && prev.id === payload.bookingId
+          ? {
+              ...prev,
+              ...(payload.waitStatus !== undefined ? { waitStatus: payload.waitStatus } : {}),
+              ...(payload.status !== undefined ? { status: payload.status } : {}),
+            }
+          : prev
+      );
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (status !== 'authenticated' || !isSupabaseConfigured) return;
+    const channel = supabase
+      .channel('fleet-bookings:updates')
+      .on('broadcast', { event: 'booking-wait-status' }, (msg) => {
+        const payload = msg?.payload as
+          | { bookingId?: string; waitStatus?: string; status?: string }
+          | undefined;
+        if (payload?.bookingId) {
+          applyBookingWaitUpdate({
+            bookingId: payload.bookingId,
+            waitStatus: payload.waitStatus,
+            status: payload.status,
+          });
+        }
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [status, applyBookingWaitUpdate]);
+
+  const handleOpenChat = (b: Booking) => {
+    setChatBooking(b);
+    if (b.unreadChatCount && b.unreadChatCount > 0) {
+      setBookings((prev) =>
+        prev.map((item) => (item.id === b.id ? { ...item, unreadChatCount: 0 } : item))
+      );
+    }
+  };
+
+  const handleWaitConfirmAction = async (b: Booking, action: 'WILL_WAIT' | 'DECLINE') => {
+    setWaitActionBookingId(b.id);
+    setApiError(null);
+    setWaitFeedbackBanner(null);
+    try {
+      const res = await fetch(`/api/bookings/${b.id}/wait-status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setApiError(json?.error?.message || t.userPages.bookings.waitConfirmTitle);
+        return;
+      }
+      applyBookingWaitUpdate({
+        bookingId: b.id,
+        waitStatus: json?.data?.waitStatus,
+        status: json?.data?.status,
+      });
+      setWaitFeedbackBanner(
+        action === 'DECLINE'
+          ? t.userPages.bookings.waitDeclinedToast
+          : t.userPages.bookings.waitConfirmedToast
+      );
+    } catch {
+      setApiError(t.userPages.bookings.waitConfirmTitle);
+    } finally {
+      setWaitActionBookingId(null);
+    }
+  };
 
   // Cancel Confirmation
   const [cancellingBooking, setCancellingBooking] = useState<Booking | null>(null);
@@ -567,6 +679,43 @@ function UserBookingsContent() {
             ) : (
               <StatusBadge status={b.status} hasNotaDinas={Boolean(b.notaDinasUrl)} />
             )}
+            {b.waitStatus === 'ASKED' && !['COMPLETED', 'CANCELLED', 'REJECTED'].includes(b.status) && (
+              <div
+                className="mt-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2 text-left"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center gap-1 text-[11px] font-semibold text-amber-900">
+                  <Icon name="clock" className="size-3.5 shrink-0 text-amber-700" />
+                  <span>{t.userPages.bookings.waitConfirmTitle}</span>
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={waitActionBookingId === b.id}
+                    onClick={() => handleWaitConfirmAction(b, 'WILL_WAIT')}
+                    className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <Icon name="check" className="size-3" />
+                    <span>{t.userPages.bookings.willWaitConfirmBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={waitActionBookingId === b.id}
+                    onClick={() => handleWaitConfirmAction(b, 'DECLINE')}
+                    className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded border border-danger-300 bg-white px-2 py-1 text-[11px] font-semibold text-danger-700 transition-colors hover:bg-danger-50 disabled:opacity-50"
+                  >
+                    <Icon name="close" className="size-3" />
+                    <span>{t.userPages.bookings.declineWaitCancelBtn}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+            {b.waitStatus === 'WILL_WAIT' && (
+              <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                <Icon name="check" className="size-3" />
+                <span>{t.userPages.bookings.waitStatusWillWaitTag}</span>
+              </span>
+            )}
             {etaStr && (
               <div className="text-[10px] tabular-nums text-slate-500">
                 {format(t.userPages.bookings.etaPrefix, { eta: etaStr })}
@@ -617,6 +766,21 @@ function UserBookingsContent() {
                   : b.notaDinasUrl
                   ? t.userPages.bookings.replaceNotaBtn
                   : t.userPages.bookings.uploadNotaBtn}
+              </button>
+            )}
+            {b.status !== 'OFFLINE_PENDING' && (
+              <button
+                type="button"
+                onClick={() => handleOpenChat(b)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+              >
+                <Icon name="message" className="size-3.5" />
+                <span>{t.userPages.bookings.chatAdminDriverBtn}</span>
+                {(b.unreadChatCount ?? 0) > 0 && (
+                  <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+                    {b.unreadChatCount}
+                  </span>
+                )}
               </button>
             )}
             <button
@@ -754,6 +918,23 @@ function UserBookingsContent() {
         </div>
       </div>
 
+      {waitFeedbackBanner && (
+        <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
+          <div className="flex items-center gap-2">
+            <Icon name="check" className="size-4 shrink-0 text-emerald-600" />
+            <span>{waitFeedbackBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setWaitFeedbackBanner(null)}
+            className="cursor-pointer rounded p-1 text-emerald-700 hover:bg-emerald-100"
+            aria-label={t.common.close}
+          >
+            <Icon name="close" className="size-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Table */}
       <DataTable
         columns={columns}
@@ -821,6 +1002,21 @@ function UserBookingsContent() {
                     </span>
                   </button>
                 )}
+                {selectedBooking.status !== 'OFFLINE_PENDING' && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenChat(selectedBooking)}
+                    className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+                  >
+                    <Icon name="message" className="size-3.5" />
+                    <span>{t.userPages.bookings.chatAdminDriverBtn}</span>
+                    {(selectedBooking.unreadChatCount ?? 0) > 0 && (
+                      <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+                        {selectedBooking.unreadChatCount}
+                      </span>
+                    )}
+                  </button>
+                )}
               </div>
               {[
                 'PENDING',
@@ -846,6 +1042,59 @@ function UserBookingsContent() {
       >
         {selectedBooking && (
           <div className="space-y-4 text-sm">
+            {selectedBooking.waitStatus === 'ASKED' &&
+              !['COMPLETED', 'CANCELLED', 'REJECTED'].includes(selectedBooking.status) && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5">
+                  <div className="flex items-start gap-2">
+                    <Icon name="clock" className="mt-0.5 size-4 shrink-0 text-amber-700" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-amber-900">
+                        {t.userPages.bookings.waitConfirmTitle}
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-amber-800">
+                        {t.userPages.bookings.waitConfirmDesc}
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={waitActionBookingId === selectedBooking.id}
+                          onClick={() => handleWaitConfirmAction(selectedBooking, 'WILL_WAIT')}
+                          className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          <Icon name="check" className="size-3.5" />
+                          <span>{t.userPages.bookings.willWaitConfirmBtn}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={waitActionBookingId === selectedBooking.id}
+                          onClick={() => handleWaitConfirmAction(selectedBooking, 'DECLINE')}
+                          className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-danger-300 bg-white px-3 text-xs font-semibold text-danger-700 transition-colors hover:bg-danger-50 disabled:opacity-50"
+                        >
+                          <Icon name="close" className="size-3.5" />
+                          <span>{t.userPages.bookings.declineWaitCancelBtn}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+            {selectedBooking.waitStatus === 'WILL_WAIT' && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+                <div className="flex items-center gap-1.5">
+                  <Icon name="check" className="size-4" />
+                  <span>{t.userPages.bookings.waitStatusWillWaitTag}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenChat(selectedBooking)}
+                  className="cursor-pointer text-xs font-semibold text-brand-700 hover:underline"
+                >
+                  {t.userPages.bookings.chatAdminDriverBtn}
+                </button>
+              </div>
+            )}
+
             {/* Dispatch progress visual */}
             <DispatchProgress
               status={selectedBooking.status}
@@ -1276,6 +1525,18 @@ function UserBookingsContent() {
         }}
         initialLocationId={locationFilter || undefined}
       />
+
+      {/* User/PIC <-> Admin Direct Chat Drawer */}
+      {chatBooking && (
+        <BookingChatDrawer
+          booking={chatBooking}
+          currentUserId={chatSession?.user?.id || chatBooking.user?.id || ''}
+          currentUserName={chatSession?.user?.name || chatBooking.user?.name || 'PIC'}
+          currentUserRole="USER"
+          onClose={() => setChatBooking(null)}
+          onBookingUpdated={applyBookingWaitUpdate}
+        />
+      )}
     </div>
   );
 }

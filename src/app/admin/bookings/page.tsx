@@ -16,6 +16,8 @@ import { DispatchProgress, formatEta } from '@/components/booking/DispatchProgre
 import { Icon } from '@/components/ui/Icon';
 import { ExportReportModal } from '@/components/admin/ExportReportModal';
 import { TripEvidencePanel, type TripMeterEvidenceData } from '@/components/admin/TripEvidencePanel';
+import { BookingChatDrawer } from '@/components/chat/BookingChatDrawer';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateServiceType, translateStatus } from '@/lib/i18n';
 import {
@@ -44,6 +46,8 @@ interface AdminBooking {
   purpose: string;
   notes?: string | null;
   status: string;
+  waitStatus?: string | null;
+  unreadChatCount?: number;
   serviceType?: 'DROP_OFF' | 'STANDBY';
   notaDinasUrl?: string | null;
   notaDinasFilename?: string | null;
@@ -77,6 +81,7 @@ interface AdminBooking {
     id: string;
     licenseNumber: string;
     user: {
+      id?: string;
       name: string;
       phone: string;
     };
@@ -114,8 +119,10 @@ interface LocationOption {
 function AdminBookingsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { status } = useSession();
+  const { data: session, status } = useSession();
   const { locale, t, format } = useTranslation();
+  const currentUserId = session?.user?.id || '';
+  const currentUserName = session?.user?.name || 'Admin Dispatch';
 
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
   const [locations, setLocations] = useState<LocationOption[]>([]);
@@ -135,6 +142,7 @@ function AdminBookingsContent() {
 
   // Detail Drawer
   const [selectedBooking, setSelectedBooking] = useState<AdminBooking | null>(null);
+  const [chatBooking, setChatBooking] = useState<AdminBooking | null>(null);
 
   // Intervention / Candidates Modal
   const [interventionBooking, setInterventionBooking] = useState<AdminBooking | null>(null);
@@ -327,6 +335,101 @@ interface FleetDriverOption {
       window.removeEventListener('online', syncAndRefetch);
     };
   }, [fetchBookings, page]);
+
+  const applyBookingWaitUpdate = useCallback(
+    (payload: { bookingId: string; waitStatus?: string; status?: string }) => {
+      setBookings((prev) =>
+        prev.map((item) =>
+          item.id === payload.bookingId
+            ? {
+                ...item,
+                ...(payload.waitStatus !== undefined ? { waitStatus: payload.waitStatus } : {}),
+                ...(payload.status !== undefined ? { status: payload.status } : {}),
+              }
+            : item
+        )
+      );
+      setSelectedBooking((prev) =>
+        prev && prev.id === payload.bookingId
+          ? {
+              ...prev,
+              ...(payload.waitStatus !== undefined ? { waitStatus: payload.waitStatus } : {}),
+              ...(payload.status !== undefined ? { status: payload.status } : {}),
+            }
+          : prev
+      );
+      setChatBooking((prev) =>
+        prev && prev.id === payload.bookingId
+          ? {
+              ...prev,
+              ...(payload.waitStatus !== undefined ? { waitStatus: payload.waitStatus } : {}),
+              ...(payload.status !== undefined ? { status: payload.status } : {}),
+            }
+          : prev
+      );
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (status !== 'authenticated' || !isSupabaseConfigured) return;
+    const channel = supabase
+      .channel('fleet-bookings:updates')
+      .on('broadcast', { event: 'booking-wait-status' }, (msg) => {
+        const payload = msg?.payload as
+          | { bookingId?: string; waitStatus?: string; status?: string }
+          | undefined;
+        if (payload?.bookingId) {
+          applyBookingWaitUpdate({
+            bookingId: payload.bookingId,
+            waitStatus: payload.waitStatus,
+            status: payload.status,
+          });
+        }
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [status, applyBookingWaitUpdate]);
+
+  const handleOpenChat = (b: AdminBooking) => {
+    setChatBooking(b);
+    if (b.unreadChatCount && b.unreadChatCount > 0) {
+      setBookings((prev) =>
+        prev.map((item) => (item.id === b.id ? { ...item, unreadChatCount: 0 } : item))
+      );
+    }
+  };
+
+  const renderWaitStatusBadge = (waitStatus?: string | null) => {
+    if (waitStatus === 'ASKED') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+          <Icon name="clock" className="size-3" />
+          <span>{t.adminPages.bookings.waitStatusAsked}</span>
+        </span>
+      );
+    }
+    if (waitStatus === 'WILL_WAIT') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+          <Icon name="check" className="size-3" />
+          <span>{t.adminPages.bookings.waitStatusWillWait}</span>
+        </span>
+      );
+    }
+    if (waitStatus === 'DECLINED') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded border border-danger-200 bg-danger-50 px-1.5 py-0.5 text-[10px] font-semibold text-danger-700">
+          <Icon name="close" className="size-3" />
+          <span>{t.adminPages.bookings.waitStatusDeclined}</span>
+        </span>
+      );
+    }
+    return null;
+  };
 
   // Open manual assign / candidates modal
   const handleOpenIntervention = async (b: AdminBooking, reassign = false) => {
@@ -786,6 +889,7 @@ interface FleetDriverOption {
       cell: (b) => (
         <div className="space-y-1">
           <StatusBadge status={b.status} hasNotaDinas={Boolean(b.notaDinasUrl)} />
+          {renderWaitStatusBadge(b.waitStatus)}
           {b.status === 'PENDING_COMPLETION' && b.rejectedReason && (
             <div className="inline-flex items-center gap-1 rounded border border-danger-200 bg-danger-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-danger-700">
               {t.adminPages.bookings.notaRejectedTag}
@@ -894,6 +998,19 @@ interface FleetDriverOption {
                 </span>
               )
             )}
+            <button
+              type="button"
+              onClick={() => handleOpenChat(b)}
+              className="relative inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+            >
+              <Icon name="message" className="size-3.5" />
+              <span>{t.adminPages.bookings.chatPicBtn}</span>
+              {(b.unreadChatCount ?? 0) > 0 && (
+                <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+                  {b.unreadChatCount}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => setSelectedBooking(b)}
@@ -1239,6 +1356,19 @@ interface FleetDriverOption {
                     )}
                   </>
                 )}
+                <button
+                  type="button"
+                  onClick={() => handleOpenChat(selectedBooking)}
+                  className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+                >
+                  <Icon name="message" className="size-3.5" />
+                  <span>{t.adminPages.bookings.chatPicBtn}</span>
+                  {(selectedBooking.unreadChatCount ?? 0) > 0 && (
+                    <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+                      {selectedBooking.unreadChatCount}
+                    </span>
+                  )}
+                </button>
               </div>
               {[
                 'PENDING',
@@ -1273,6 +1403,19 @@ interface FleetDriverOption {
               etaEstimated={selectedBooking.etaEstimated}
               hasNotaDinas={Boolean(selectedBooking.notaDinasUrl)}
             />
+
+            {selectedBooking.waitStatus && selectedBooking.waitStatus !== 'NONE' && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                {renderWaitStatusBadge(selectedBooking.waitStatus)}
+                <button
+                  type="button"
+                  onClick={() => handleOpenChat(selectedBooking)}
+                  className="cursor-pointer text-xs font-semibold text-brand-700 hover:underline"
+                >
+                  {t.adminPages.bookings.chatPicBtn}
+                </button>
+              </div>
+            )}
 
             {/* Service Type & Operational Hub */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
@@ -2034,6 +2177,18 @@ interface FleetDriverOption {
         onClose={() => setIsExportModalOpen(false)}
         locations={locations}
       />
+
+      {/* Admin <-> User/PIC Direct Chat Drawer */}
+      {chatBooking && (
+        <BookingChatDrawer
+          booking={chatBooking}
+          currentUserId={currentUserId}
+          currentUserName={currentUserName}
+          currentUserRole="ADMIN"
+          onClose={() => setChatBooking(null)}
+          onBookingUpdated={applyBookingWaitUpdate}
+        />
+      )}
     </div>
   );
 }

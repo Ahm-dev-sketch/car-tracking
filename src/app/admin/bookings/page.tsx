@@ -53,6 +53,7 @@ interface AdminBooking {
   status: string;
   waitStatus?: string | null;
   unreadChatCount?: number;
+  vehiclePreferenceId?: string | null;
   serviceType?: 'DROP_OFF' | 'STANDBY';
   notaDinasUrl?: string | null;
   notaDinasFilename?: string | null;
@@ -202,6 +203,8 @@ interface FleetDriverOption {
     phone?: string | null;
     isActive?: boolean;
   } | null;
+  homeLocation?: HubLocationRef | null;
+  effectiveLocation?: HubLocationRef | null;
   currentVehicle?: AvailableVehicleOption | null;
 }
 
@@ -228,6 +231,7 @@ interface FleetDriverOption {
     return () => clearTimeout(timer);
   }, [status]);
   const [vehicleLocationFilter, setVehicleLocationFilter] = useState('');
+  const [driverLocationFilter, setDriverLocationFilter] = useState('');
 
   // Reject Pending Booking state
   const [rejectingPendingBooking, setRejectingPendingBooking] = useState<AdminBooking | null>(null);
@@ -438,6 +442,7 @@ interface FleetDriverOption {
 
   // Open manual assign / candidates modal
   const handleOpenIntervention = async (b: AdminBooking, reassign = false) => {
+    const initialHubId = b.operationalLocation?.id || '';
     setInterventionBooking(b);
     setIsReassign(reassign);
     setCandidates([]);
@@ -447,7 +452,8 @@ interface FleetDriverOption {
     setSelectedAssignVehicleId(b.vehicle?.id || '');
     setInterventionError(null);
     setLoadingCandidates(true);
-    setVehicleLocationFilter('');
+    setVehicleLocationFilter(initialHubId);
+    setDriverLocationFilter(initialHubId);
 
     let candidatesLoaded = false;
     let driversLoaded = false;
@@ -501,6 +507,12 @@ interface FleetDriverOption {
       if (vehiclesLoaded) {
         setAvailableVehicles(mergedVehicles);
         await saveSnapshot('vehicle_list', mergedVehicles);
+        if (!b.vehicle?.id && b.vehiclePreferenceId) {
+          const preferred = mergedVehicles.find((v) => v.id === b.vehiclePreferenceId);
+          if (preferred) {
+            setSelectedAssignVehicleId(preferred.id);
+          }
+        }
       }
     } catch {
       // network failure / offline → fall back to snapshots below
@@ -1778,10 +1790,30 @@ interface FleetDriverOption {
                 {/* 1. Independent Driver + Vehicle Selection */}
                 {(() => {
                   const nonWorkingStatuses = new Set(['LEAVE', 'SICK', 'PERMISSION', 'ABSENT']);
+                  const getDriverHub = (d: FleetDriverOption) =>
+                    d.effectiveLocation ||
+                    d.currentVehicle?.currentOperationalLocation ||
+                    d.currentVehicle?.homeLocation ||
+                    d.homeLocation ||
+                    null;
+                  const getVehicleHub = (v: AvailableVehicleOption) =>
+                    v.currentOperationalLocation || v.homeLocation || null;
+
                   const selectedDriverObj = fleetDrivers.find((d) => d.id === selectedAssignDriverId);
                   const selectedDriverBlocked =
                     Boolean(selectedDriverObj?.attendanceStatus) &&
                     nonWorkingStatuses.has(String(selectedDriverObj?.attendanceStatus));
+
+                  const filteredDrivers = driverLocationFilter
+                    ? fleetDrivers.filter((d) => {
+                        const hub = getDriverHub(d);
+                        return (
+                          hub?.id === driverLocationFilter ||
+                          d.homeLocation?.id === driverLocationFilter
+                        );
+                      })
+                    : fleetDrivers;
+
                   const filteredVehicles = vehicleLocationFilter
                     ? availableVehicles.filter(
                         (v) =>
@@ -1791,7 +1823,7 @@ interface FleetDriverOption {
                     : availableVehicles;
                   const chosenVehicleObj = availableVehicles.find((v) => v.id === selectedAssignVehicleId);
                   const orderHub = interventionBooking.operationalLocation;
-                  const chosenHub = chosenVehicleObj?.currentOperationalLocation || chosenVehicleObj?.homeLocation;
+                  const chosenHub = chosenVehicleObj ? getVehicleHub(chosenVehicleObj) : undefined;
                   const showHubMismatchNotice = Boolean(
                     orderHub &&
                       chosenHub &&
@@ -1812,12 +1844,37 @@ interface FleetDriverOption {
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
-                          <label
-                            htmlFor="assign-driver-select"
-                            className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-slate-600"
-                          >
-                            {t.adminPages.bookings.assignDriverLabel}
-                          </label>
+                          <div className="mb-1.5 flex items-center justify-between gap-2">
+                            <label
+                              htmlFor="assign-driver-select"
+                              className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600"
+                            >
+                              {t.adminPages.bookings.assignDriverLabel}
+                            </label>
+                            <select
+                              aria-label={t.adminPages.bookings.driverPoolLabel}
+                              value={driverLocationFilter}
+                              onChange={(e) => setDriverLocationFilter(e.target.value)}
+                              className="cursor-pointer rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-700"
+                            >
+                              <option value="">
+                                {format(t.adminPages.bookings.allLocationsCount, {
+                                  count: fleetDrivers.length,
+                                })}
+                              </option>
+                              {locations.map((loc) => {
+                                const hubCount = fleetDrivers.filter((d) => {
+                                  const hub = getDriverHub(d);
+                                  return hub?.id === loc.id || d.homeLocation?.id === loc.id;
+                                }).length;
+                                return (
+                                  <option key={loc.id} value={loc.id}>
+                                    {loc.name} ({loc.code}) ({hubCount})
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
                           <select
                             id="assign-driver-select"
                             value={selectedAssignDriverId}
@@ -1826,12 +1883,13 @@ interface FleetDriverOption {
                           >
                             <option value="">
                               {format(t.adminPages.bookings.assignDriverPlaceholder, {
-                                count: fleetDrivers.length,
+                                count: filteredDrivers.length,
                               })}
                             </option>
-                            {fleetDrivers.map((d) => {
+                            {filteredDrivers.map((d) => {
                               const dName = d.name || d.user?.name || t.adminPages.bookings.driverFallback;
                               const dPhone = d.phone || d.user?.phone;
+                              const dHub = getDriverHub(d);
                               const isBlockedAttendance =
                                 Boolean(d.attendanceStatus) &&
                                 nonWorkingStatuses.has(String(d.attendanceStatus));
@@ -1848,6 +1906,7 @@ interface FleetDriverOption {
                                   disabled={isBlockedAttendance}
                                 >
                                   {dName}
+                                  {dHub ? ` [${dHub.code || dHub.name}]` : ''}
                                   {dPhone ? ` (${dPhone})` : ''} — {statusTag} · {attTag}
                                 </option>
                               );
@@ -1866,6 +1925,26 @@ interface FleetDriverOption {
                                 <span className="text-[11px] text-slate-500">
                                   ({selectedDriverObj.attendanceNotes})
                                 </span>
+                              )}
+                            </div>
+                          )}
+                          {filteredDrivers.length === 0 && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-warning-700">
+                              <span>
+                                {driverLocationFilter
+                                  ? t.adminPages.bookings.noAvailableDriversInHub
+                                  : t.adminPages.bookings.noAvailableDriversAny}
+                              </span>
+                              {driverLocationFilter && fleetDrivers.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDriverLocationFilter('')}
+                                  className="cursor-pointer font-semibold text-brand-700 underline hover:text-brand-800"
+                                >
+                                  {format(t.adminPages.bookings.showAllHubOptionsBtn, {
+                                    count: fleetDrivers.length,
+                                  })}
+                                </button>
                               )}
                             </div>
                           )}
@@ -1890,11 +1969,18 @@ interface FleetDriverOption {
                                   count: availableVehicles.length,
                                 })}
                               </option>
-                              {locations.map((loc) => (
-                                <option key={loc.id} value={loc.id}>
-                                  {loc.name} ({loc.code})
-                                </option>
-                              ))}
+                              {locations.map((loc) => {
+                                const hubCount = availableVehicles.filter(
+                                  (v) =>
+                                    v.currentOperationalLocation?.id === loc.id ||
+                                    v.homeLocation?.id === loc.id
+                                ).length;
+                                return (
+                                  <option key={loc.id} value={loc.id}>
+                                    {loc.name} ({loc.code}) ({hubCount})
+                                  </option>
+                                );
+                              })}
                             </select>
                           </div>
 
@@ -1910,7 +1996,7 @@ interface FleetDriverOption {
                               })}
                             </option>
                             {filteredVehicles.map((v) => {
-                              const hub = v.currentOperationalLocation || v.homeLocation;
+                              const hub = getVehicleHub(v);
                               return (
                                 <option key={v.id} value={v.id}>
                                   {v.plateNumber} — {v.brand} {v.model}
@@ -1948,11 +2034,24 @@ interface FleetDriverOption {
                       )}
 
                       {filteredVehicles.length === 0 && (
-                        <p className="text-[11px] font-medium text-warning-700">
-                          {vehicleLocationFilter
-                            ? t.adminPages.bookings.noAvailableVehiclesInHub
-                            : t.adminPages.bookings.noAvailableVehiclesAny}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-warning-700">
+                          <span>
+                            {vehicleLocationFilter
+                              ? t.adminPages.bookings.noAvailableVehiclesInHub
+                              : t.adminPages.bookings.noAvailableVehiclesAny}
+                          </span>
+                          {vehicleLocationFilter && availableVehicles.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setVehicleLocationFilter('')}
+                              className="cursor-pointer font-semibold text-brand-700 underline hover:text-brand-800"
+                            >
+                              {format(t.adminPages.bookings.showAllHubOptionsBtn, {
+                                count: availableVehicles.length,
+                              })}
+                            </button>
+                          )}
+                        </div>
                       )}
 
                       <div className="flex justify-end pt-1">

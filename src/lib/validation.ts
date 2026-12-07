@@ -192,6 +192,8 @@ export const createDriverSchema = z
     password: z.string().min(8, 'Password must be at least 8 characters'),
     license_number: z.string().trim().min(1, 'License number is required').optional(),
     licenseNumber: z.string().trim().min(1, 'License number is required').optional(),
+    home_location_id: z.string().trim().min(1).optional().nullable(),
+    homeLocationId: z.string().trim().min(1).optional().nullable(),
     status: driverStatusEnum.optional().default('OFFLINE'),
   })
   .superRefine((data, ctx) => {
@@ -205,12 +207,14 @@ export const createDriverSchema = z
   })
   .transform((data) => {
     const licenseNumber = (data.license_number ?? data.licenseNumber)!.trim();
+    const homeLocationId = data.home_location_id ?? data.homeLocationId;
     return {
       email: data.email,
       name: data.name,
       phone: data.phone,
       password: data.password,
       licenseNumber,
+      ...(homeLocationId !== undefined ? { homeLocationId } : {}),
       status: data.status,
     };
   });
@@ -218,11 +222,15 @@ export const createDriverSchema = z
 export const updateDriverSchema = z.object({
   license_number: z.string().trim().min(1).optional(),
   licenseNumber: z.string().trim().min(1).optional(),
+  home_location_id: z.string().trim().min(1).optional().nullable(),
+  homeLocationId: z.string().trim().min(1).optional().nullable(),
   status: driverStatusEnum.optional(),
 }).transform((data) => {
   const licenseNumber = data.license_number ?? data.licenseNumber;
+  const homeLocationId = data.home_location_id !== undefined ? data.home_location_id : data.homeLocationId;
   return {
     ...(licenseNumber ? { licenseNumber } : {}),
+    ...(homeLocationId !== undefined ? { homeLocationId } : {}),
     ...(data.status ? { status: data.status } : {}),
   };
 });

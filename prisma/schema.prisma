@@ -135,6 +135,7 @@ model Location {
 
   homeVehicles               Vehicle[]           @relation("VehicleHomeLocation")
   currentVehicles            Vehicle[]           @relation("VehicleCurrentLocation")
+  homeDrivers                Driver[]            @relation("DriverHomeLocation")
   bookings                   Booking[]
   relocationsFrom            VehicleRelocation[] @relation("RelocationFromLocation")
   relocationsTo              VehicleRelocation[] @relation("RelocationToLocation")
@@ -224,6 +225,8 @@ model Driver {
   status           DriverStatus        @default(OFFLINE)
   currentVehicleId String?             @unique @map("current_vehicle_id")
   currentVehicle   Vehicle?            @relation("DriverCurrentVehicle", fields: [currentVehicleId], references: [id], onDelete: SetNull)
+  homeLocationId   String?             @map("home_location_id")
+  homeLocation     Location?           @relation("DriverHomeLocation", fields: [homeLocationId], references: [id], onDelete: SetNull)
   drivenVehicle    Vehicle?            @relation("VehicleCurrentDriver")
   createdAt        DateTime            @default(now()) @map("created_at")
   updatedAt        DateTime            @updatedAt @map("updated_at")
@@ -238,6 +241,7 @@ model Driver {
   relocations      VehicleRelocation[]
   attendances      DriverAttendance[]
 
+  @@index([homeLocationId])
   @@map("drivers")
 }
 

@@ -1474,6 +1474,8 @@ export interface ManualAssignDriverOption {
   attendanceStatus: AttendanceStatus | null;
   attendanceNotes: string | null;
   attendanceDate: string;
+  homeLocation?: { id: string; name: string; code: string } | null;
+  effectiveLocation?: { id: string; name: string; code: string } | null;
   currentVehicle: {
     id: string;
     plateNumber: string;
@@ -1563,6 +1565,7 @@ export async function getManualAssignmentOptions(
         },
         include: {
           user: { select: { id: true, name: true, phone: true } },
+          homeLocation: { select: { id: true, name: true, code: true } },
           sessions: { where: { status: DriverSessionStatus.ACTIVE }, select: { id: true }, take: 1 },
           currentVehicle: {
             select: {
@@ -1609,6 +1612,14 @@ export async function getManualAssignmentOptions(
     .filter((d) => !conflictedDriverIds.has(d.id))
     .map((d) => {
       const att = attendanceMap.get(d.id);
+      const driverWithLoc = d as typeof d & {
+        homeLocation?: { id: string; name: string; code: string } | null;
+      };
+      const effectiveLocation =
+        d.currentVehicle?.currentOperationalLocation ??
+        d.currentVehicle?.homeLocation ??
+        driverWithLoc.homeLocation ??
+        null;
       return {
         id: d.id,
         userId: d.userId,
@@ -1620,6 +1631,8 @@ export async function getManualAssignmentOptions(
         attendanceStatus: att?.status ?? null,
         attendanceNotes: att?.notes ?? null,
         attendanceDate: bookingDateKey,
+        homeLocation: driverWithLoc.homeLocation ?? null,
+        effectiveLocation,
         currentVehicle: d.currentVehicle,
       };
     });

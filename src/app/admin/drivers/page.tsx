@@ -27,6 +27,8 @@ interface DriverItem {
   licenseNumber: string;
   status: string;
   currentVehicleId?: string | null;
+  homeLocationId?: string | null;
+  homeLocation?: OperationalLocation | null;
   user: {
     id: string;
     email: string;
@@ -73,6 +75,7 @@ function AdminDriversContent() {
   const [phone, setPhone] = useState('');
   const [licenseNumber, setLicenseNumber] = useState('');
   const [password, setPassword] = useState('');
+  const [addHomeLocationId, setAddHomeLocationId] = useState('');
   const [isSubmittingAdd, setIsSubmittingAdd] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
@@ -80,6 +83,7 @@ function AdminDriversContent() {
   const [editingDriver, setEditingDriver] = useState<DriverItem | null>(null);
   const [editLicense, setEditLicense] = useState('');
   const [editStatus, setEditStatus] = useState('OFFLINE');
+  const [editHomeLocationId, setEditHomeLocationId] = useState('');
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -216,6 +220,7 @@ function AdminDriversContent() {
           email: email.trim().toLowerCase(),
           phone: phone.trim(),
           licenseNumber: licenseNumber.trim().toUpperCase(),
+          homeLocationId: addHomeLocationId || null,
           password,
         }),
       });
@@ -226,6 +231,7 @@ function AdminDriversContent() {
         setEmail('');
         setPhone('');
         setLicenseNumber('');
+        setAddHomeLocationId('');
         setPassword('');
         fetchDrivers(1);
       } else {
@@ -246,11 +252,12 @@ function AdminDriversContent() {
     setEditError(null);
 
     try {
-      const res = await fetch(`/api/drivers/${editingDriver.id}`, {
+      const res = await fetch(`/api/admin/drivers/${editingDriver.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           licenseNumber: editLicense.trim().toUpperCase(),
+          homeLocationId: editHomeLocationId || null,
           status: editStatus,
         }),
       });
@@ -416,7 +423,16 @@ function AdminDriversContent() {
             </div>
           </div>
         ) : (
-          <span className="text-xs italic text-slate-400">{t.adminPages.drivers.unassignedLabel}</span>
+          <div className="space-y-1">
+            <span className="block text-xs italic text-slate-400">{t.adminPages.drivers.unassignedLabel}</span>
+            {d.homeLocation && (
+              <LocationBadge
+                type="home"
+                name={d.homeLocation.name}
+                code={d.homeLocation.code}
+              />
+            )}
+          </div>
         ),
     },
     {
@@ -451,6 +467,7 @@ function AdminDriversContent() {
               setEditingDriver(d);
               setEditLicense(d.licenseNumber);
               setEditStatus(d.status);
+              setEditHomeLocationId(d.homeLocationId || d.homeLocation?.id || '');
               setEditError(null);
             }}
             className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
@@ -693,6 +710,20 @@ function AdminDriversContent() {
             </FormField>
           </div>
 
+          <FormField label={t.adminPages.drivers.homeHubLabel}>
+            <select
+              value={addHomeLocationId}
+              onChange={(e) => setAddHomeLocationId(e.target.value)}
+            >
+              <option value="">{t.adminPages.drivers.homeHubPlaceholder}</option>
+              {locations.map((loc) => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.name} ({loc.code})
+                </option>
+              ))}
+            </select>
+          </FormField>
+
           <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-3">
             <button
               type="button"
@@ -741,6 +772,20 @@ function AdminDriversContent() {
             >
               <option value="OFFLINE">{t.adminPages.drivers.offlineOption}</option>
               <option value="AVAILABLE">{t.adminPages.drivers.availableOption}</option>
+            </select>
+          </FormField>
+
+          <FormField label={t.adminPages.drivers.homeHubLabel}>
+            <select
+              value={editHomeLocationId}
+              onChange={(e) => setEditHomeLocationId(e.target.value)}
+            >
+              <option value="">{t.adminPages.drivers.homeHubPlaceholder}</option>
+              {locations.map((loc) => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.name} ({loc.code})
+                </option>
+              ))}
             </select>
           </FormField>
 

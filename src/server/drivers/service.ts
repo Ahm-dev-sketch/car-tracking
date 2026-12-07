@@ -16,11 +16,13 @@ export interface CreateDriverInput {
   phone: string;
   password: string;
   licenseNumber: string;
+  homeLocationId?: string | null;
   status?: DriverStatus;
 }
 
 export interface UpdateDriverInput {
   licenseNumber?: string;
+  homeLocationId?: string | null;
   status?: DriverStatus;
 }
 
@@ -80,6 +82,7 @@ export async function createDriver(
       data: {
         userId: user.id,
         licenseNumber,
+        homeLocationId: input.homeLocationId ?? null,
         status: input.status ?? DriverStatus.OFFLINE,
       },
       include: {
@@ -90,6 +93,13 @@ export async function createDriver(
             name: true,
             phone: true,
             isActive: true,
+          },
+        },
+        homeLocation: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
           },
         },
         currentVehicle: {
@@ -136,6 +146,13 @@ export async function getDriverById(id: string) {
           phone: true,
           isActive: true,
           avatarUrl: true,
+        },
+      },
+      homeLocation: {
+        select: {
+          id: true,
+          name: true,
+          code: true,
         },
       },
       currentVehicle: {
@@ -215,6 +232,12 @@ export async function updateDriver(
       }
     }
 
+    if (input.homeLocationId !== undefined) {
+      data.homeLocation = input.homeLocationId
+        ? { connect: { id: input.homeLocationId } }
+        : { disconnect: true };
+    }
+
     if (input.status && (input.status !== existing.status || input.status === DriverStatus.OFFLINE)) {
       const activeTrip = await tx.trip.findFirst({ where: { driverId: id, status: 'ACTIVE' } });
       if (existing.status === DriverStatus.ON_TRIP || activeTrip) {
@@ -273,6 +296,13 @@ export async function updateDriver(
             name: true,
             phone: true,
             isActive: true,
+          },
+        },
+        homeLocation: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
           },
         },
         currentVehicle: {
@@ -409,23 +439,32 @@ export async function listDrivers(filters: DriverQueryFilters) {
     where.currentVehicleId = null;
   }
 
+  const andFilters: Prisma.DriverWhereInput[] = [];
+
   if (filters.locationId) {
-    where.currentVehicle = {
+    andFilters.push({
       OR: [
         { homeLocationId: filters.locationId },
-        { currentLocationId: filters.locationId },
+        { currentVehicle: { is: { homeLocationId: filters.locationId } } },
+        { currentVehicle: { is: { currentLocationId: filters.locationId } } },
       ],
-    };
+    });
   }
 
   if (filters.search) {
     const s = filters.search.trim();
-    where.OR = [
-      { licenseNumber: { contains: s, mode: 'insensitive' } },
-      { user: { name: { contains: s, mode: 'insensitive' } } },
-      { user: { email: { contains: s, mode: 'insensitive' } } },
-      { user: { phone: { contains: s, mode: 'insensitive' } } },
-    ];
+    andFilters.push({
+      OR: [
+        { licenseNumber: { contains: s, mode: 'insensitive' } },
+        { user: { name: { contains: s, mode: 'insensitive' } } },
+        { user: { email: { contains: s, mode: 'insensitive' } } },
+        { user: { phone: { contains: s, mode: 'insensitive' } } },
+      ],
+    });
+  }
+
+  if (andFilters.length > 0) {
+    where.AND = andFilters;
   }
 
   let orderBy: Prisma.DriverOrderByWithRelationInput = { createdAt: 'desc' };
@@ -453,6 +492,13 @@ export async function listDrivers(filters: DriverQueryFilters) {
             name: true,
             phone: true,
             isActive: true,
+          },
+        },
+        homeLocation: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
           },
         },
         currentVehicle: {

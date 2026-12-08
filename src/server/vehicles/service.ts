@@ -2,6 +2,7 @@ import { Prisma, BookingStatus, VehicleStatus, VehicleType, Transmission } from 
 import type { AuthenticatedUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { ApiError } from '@/lib/errors';
+import { invalidateCachePrefix } from '@/lib/server-cache';
 import { logAuditEvent } from '@/server/audit';
 
 export interface VehicleMutationContext {
@@ -315,6 +316,8 @@ export async function createVehicle(
     userAgent: ctx?.userAgent,
   });
 
+  await invalidateCachePrefix('vehicles');
+
   return vehicle;
 }
 
@@ -408,6 +411,11 @@ export async function updateVehicle(
     userAgent: ctx?.userAgent,
   });
 
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
+
   return vehicle;
 }
 
@@ -480,6 +488,11 @@ export async function deleteVehicle(
     ip: ctx?.ip,
     userAgent: ctx?.userAgent,
   });
+
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
 
   return vehicle;
 }

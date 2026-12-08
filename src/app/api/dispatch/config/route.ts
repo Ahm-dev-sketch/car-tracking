@@ -8,10 +8,13 @@ export const dynamic = 'force-dynamic';
 export const GET = withErrorHandling(async () => {
   await getSessionUser();
 
-  return NextResponse.json({
-    config: {
-      ...DISPATCH_CONFIG,
-      etaMode: 'haversine_estimate',
+  return NextResponse.json(
+    {
+      config: {
+        ...DISPATCH_CONFIG,
+        etaMode: 'haversine_estimate',
+      },
     },
-  });
+    { headers: { 'Cache-Control': 'private, max-age=60, stale-while-revalidate=300' } },
+  );
 });

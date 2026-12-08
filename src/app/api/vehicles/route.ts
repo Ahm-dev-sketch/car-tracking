@@ -4,9 +4,11 @@ import { getSessionUser, requireRole } from '@/lib/auth-guard';
 import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
 import { getClientContext } from '@/lib/request-context';
 import { createVehicleSchema, vehicleQuerySchema } from '@/lib/validation';
+import { getOrSetCached } from '@/lib/server-cache';
 import { listVehicles, createVehicle } from '@/server/vehicles/service';
 
 export const dynamic = 'force-dynamic';
+const VEHICLES_CACHE_TTL_MS = 45_000;
 
 export const GET = withErrorHandling(async (req: NextRequest) => {
   const { searchParams } = new URL(req.url);
@@ -41,7 +43,37 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   }
 
   try {
-    const result = user ? await listVehicles({ ...query, isAdmin, actor: user }) : { data: [], pagination: { page: 1, limit: 10, total: 0, totalPages: 1 } };
+    if (!user) {
+      return NextResponse.json({ data: [], pagination: { page: 1, limit: 10, total: 0, totalPages: 1 } });
+    }
+
+    if (query.search?.trim()) {
+      const result = await listVehicles({ ...query, isAdmin, actor: user });
+      return NextResponse.json(result);
+    }
+
+    const visibilityScope = isAdmin
+      ? 'admin'
+      : user.role === 'DRIVER'
+        ? `driver:${user.id}`
+        : `user:${user.id}`;
+    const cacheSubkey = [
+      visibilityScope,
+      query.page ?? 1,
+      query.limit ?? 10,
+      query.seats ?? '',
+      query.status ?? '',
+      query.locationId ?? '',
+      query.sortBy ?? '',
+      query.sortOrder ?? '',
+    ].join(':');
+
+    const result = await getOrSetCached(
+      'vehicles',
+      cacheSubkey,
+      VEHICLES_CACHE_TTL_MS,
+      () => listVehicles({ ...query, isAdmin, actor: user }),
+    );
     return NextResponse.json(result);
   } catch (err: unknown) {
     console.error('[Vehicles API] GET:', err);

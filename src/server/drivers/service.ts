@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { Prisma, DriverStatus, RoleCode } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ApiError } from '@/lib/errors';
+import { invalidateCachePrefix } from '@/lib/server-cache';
 import { logAuditEvent } from '@/server/audit';
 
 export interface DriverMutationContext {
@@ -130,6 +131,8 @@ export async function createDriver(
     ip: ctx?.ip,
     userAgent: ctx?.userAgent,
   });
+
+  await invalidateCachePrefix('drivers');
 
   return driver;
 }
@@ -338,6 +341,11 @@ export async function updateDriver(
     userAgent: ctx?.userAgent,
   });
 
+  await Promise.all([
+    invalidateCachePrefix('drivers'),
+    invalidateCachePrefix('vehicles'),
+  ]);
+
   return updated;
 }
 
@@ -418,6 +426,11 @@ export async function deactivateDriver(
     ip: ctx?.ip,
     userAgent: ctx?.userAgent,
   });
+
+  await Promise.all([
+    invalidateCachePrefix('drivers'),
+    invalidateCachePrefix('vehicles'),
+  ]);
 
   return result;
 }

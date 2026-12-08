@@ -11,6 +11,7 @@ import {
 import type { AuthenticatedUser } from '@/lib/auth-guard';
 import { ApiError } from '@/lib/errors';
 import { prisma } from '@/lib/prisma';
+import { invalidateCachePrefix } from '@/lib/server-cache';
 import { ensureVehicleAssignment } from '@/server/assignments/service';
 import { logAuditEvent } from '@/server/audit';
 import { notify, notifyAdmins } from '@/server/notifications/service';
@@ -617,6 +618,11 @@ export async function startRelocation(
     data: { relocationId: updated.id, relocationCode: updated.relocationCode },
   }).catch(() => {});
 
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
+
   return updated;
 }
 
@@ -729,6 +735,11 @@ export async function completeRelocation(
     data: { relocationId: updated.id, relocationCode: updated.relocationCode },
   }).catch(() => {});
 
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
+
   return updated;
 }
 
@@ -823,6 +834,11 @@ export async function cancelRelocation(
       data: { relocationId: updated.id, relocationCode: updated.relocationCode },
     }).catch(() => {});
   }
+
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
 
   return updated;
 }

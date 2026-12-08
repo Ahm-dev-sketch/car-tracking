@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ApiError } from '@/lib/errors';
+import { invalidateCachePrefix } from '@/lib/server-cache';
 import { logAuditEvent } from '@/server/audit';
 import { assertDriverCanDeactivate } from '@/server/drivers/service';
 import { normalizeDepartmentName } from '@/lib/departments';
@@ -134,6 +135,8 @@ export async function createUser(
     userAgent: ctx?.userAgent,
   });
 
+  await invalidateCachePrefix('drivers');
+
   return user;
 }
 
@@ -228,6 +231,8 @@ export async function updateUser(
     ip: ctx?.ip,
     userAgent: ctx?.userAgent,
   });
+
+  await invalidateCachePrefix('drivers');
 
   return user;
 }

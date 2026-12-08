@@ -4,9 +4,11 @@ import { getSessionUser, requireRole } from '@/lib/auth-guard';
 import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
 import { getClientContext } from '@/lib/request-context';
 import { createDriverSchema, driverQuerySchema } from '@/lib/validation';
+import { getOrSetCached } from '@/lib/server-cache';
 import { createDriver, listDrivers } from '@/server/drivers/service';
 
 export const dynamic = 'force-dynamic';
+const DRIVERS_CACHE_TTL_MS = 45_000;
 
 export const GET = withErrorHandling(async (req: NextRequest) => {
   const user = await getSessionUser();
@@ -25,7 +27,28 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   });
 
   try {
-    const result = await listDrivers(query);
+    if (query.search?.trim()) {
+      const result = await listDrivers(query);
+      return NextResponse.json(result);
+    }
+
+    const cacheSubkey = [
+      'admin',
+      query.page ?? 1,
+      query.limit ?? 10,
+      query.status ?? '',
+      query.locationId ?? '',
+      query.assignment ?? '',
+      query.sortBy ?? '',
+      query.sortOrder ?? '',
+    ].join(':');
+
+    const result = await getOrSetCached(
+      'drivers',
+      cacheSubkey,
+      DRIVERS_CACHE_TTL_MS,
+      () => listDrivers(query),
+    );
     return NextResponse.json(result);
   } catch (error: unknown) {
     if (error instanceof ApiError) throw error;

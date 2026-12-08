@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { ApiError } from '@/lib/errors';
+import { invalidateCachePrefix } from '@/lib/server-cache';
 import { logger } from '@/lib/logger';
 import { logAuditEvent } from '@/server/audit';
 import { ensureVehicleAssignment } from '@/server/assignments/service';
@@ -313,6 +314,11 @@ export async function startTrip(
       }),
     ]);
   }
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
+
   return trip;
 }
 
@@ -461,6 +467,11 @@ export async function endTrip(
       }),
     ]);
   }
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
+
   return updatedTrip;
 }
 
@@ -486,6 +497,11 @@ export async function abortTrip(
   } catch (err) {
     console.warn('[Audit Log Warning]:', err);
   }
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
+
   return updatedTrip;
 }
 

@@ -51,16 +51,33 @@ function createPrismaClient(): PrismaClient {
   }
 
   const isServerless = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+  const configuredMax = Number.parseInt(process.env.PG_POOL_MAX ?? '', 10);
+  const poolMax = Number.isFinite(configuredMax) && configuredMax >= 1
+    ? Math.min(10, configuredMax)
+    : isServerless
+      ? 3
+      : 5;
+
+  if (
+    process.env.VERCEL === '1' &&
+    connectionString.includes(':5432/') &&
+    !connectionString.includes('pgbouncer=true')
+  ) {
+    console.warn(
+      '[Prisma Pool Warning]: Production Vercel DATABASE_URL uses direct port 5432 without pgbouncer=true. Switch DATABASE_URL to Supabase Transaction Pooler (port 6543, ?pgbouncer=true&connection_limit=1) to prevent connection exhaustion.'
+    );
+  }
 
   // Singleton pg.Pool attached to globalThis across warm serverless invocations
   if (!globalForPrisma.pgPool) {
     const pool = new pg.Pool({
       connectionString,
-      // In serverless, a modest pool (3) avoids read requests queueing on a single client
-      // within a warm invocation; still bounded to prevent connection-pool exhaustion on free-tier Supabase.
-      max: isServerless ? 3 : 5,
+      // Keep max connections tight per lambda (default 3) so concurrent Vercel instances
+      // do not exhaust Supabase / Postgres connection limits.
+      max: poolMax,
       connectionTimeoutMillis: 20000, // 20s timeout tolerance for serverless cold-starts & connection queues
-      idleTimeoutMillis: 15000,
+      idleTimeoutMillis: isServerless ? 10000 : 15000,
+      allowExitOnIdle: isServerless,
     });
 
     // Ensure @prisma/adapter-pg transactions never fire concurrent client.query() on one pg.Client

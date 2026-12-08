@@ -1,6 +1,7 @@
 import { Prisma, VehicleStatus, DriverStatus, BookingStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ApiError } from '@/lib/errors';
+import { invalidateCachePrefix } from '@/lib/server-cache';
 import { logAuditEvent } from '@/server/audit';
 
 export interface AssignmentContext {
@@ -209,6 +210,11 @@ export async function assignVehicle(
       userAgent: ctx?.userAgent,
     });
 
+    await Promise.all([
+      invalidateCachePrefix('vehicles'),
+      invalidateCachePrefix('drivers'),
+    ]);
+
     return serializeAssignment(result);
   } catch (err: unknown) {
     if (
@@ -352,6 +358,11 @@ export async function unassignVehicle(
     ip: ctx?.ip,
     userAgent: ctx?.userAgent,
   });
+
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
 
   return serializeAssignment(result);
 }

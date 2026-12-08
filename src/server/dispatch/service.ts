@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { getCached, setCached } from '@/lib/server-cache';
+import { getCached, invalidateCachePrefix, setCached } from '@/lib/server-cache';
 import { ensureVehicleAssignment } from '@/server/assignments/service';
 import { ApiError } from '@/lib/errors';
 import { logAuditEvent } from '@/server/audit';
@@ -950,6 +950,11 @@ export async function acceptOffer(
     data: { bookingId: result.updatedBooking.id, driverId },
   });
 
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
+
   return { success: true, booking: result.updatedBooking, offer: result.acceptedOffer };
 }
 
@@ -1460,6 +1465,11 @@ export async function manualAssignBooking(
     });
   }
 
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
+
   return result.updatedBooking;
 }
 
@@ -1776,6 +1786,11 @@ export async function startDriverSession(
     userAgent: ctx?.userAgent,
   });
 
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
+
   return session;
 }
 
@@ -1879,6 +1894,10 @@ export async function endDriverSession(
   );
 
   if (result.alreadyEnded) {
+    await Promise.all([
+      invalidateCachePrefix('vehicles'),
+      invalidateCachePrefix('drivers'),
+    ]);
     return { status: 'OFFLINE', alreadyEnded: true };
   }
   const { session, ended, offers } = result;
@@ -1916,6 +1935,11 @@ export async function endDriverSession(
     ip: ctx?.ip,
     userAgent: ctx?.userAgent,
   });
+
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
 
   if (session.vehicleId) {
     try {

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { Prisma, BookingStatus, VehicleStatus, DriverStatus, OfferStatus, DriverSessionStatus, TripStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ApiError } from '@/lib/errors';
+import { invalidateCachePrefix } from '@/lib/server-cache';
 import { logAuditEvent } from '@/server/audit';
 import { notify, notifyAdmins } from '@/server/notifications/service';
 import { AuthenticatedUser } from '@/lib/auth-guard';
@@ -894,6 +895,11 @@ export async function transitionBooking(
   });
 
   // 4. Audit logging (non-blocking)
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
+
   void Promise.resolve(
     logAuditEvent({
       actorUserId: ctx?.actorUserId ?? actor.id,

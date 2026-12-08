@@ -51,3 +51,7 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# tutorial generation
+tutorial-kcic-fleet.mp4
+/scripts/generate-tutorial/

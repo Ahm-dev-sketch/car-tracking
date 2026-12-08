@@ -7,7 +7,6 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Spinner } from '@/components/ui/Spinner';
 import { Icon as LoginIcon } from '@/components/ui/Icon';
 import { SplitTextReveal } from '@/components/ui/SplitTextReveal';
-import { resetInstallDismissal } from '@/components/providers/InstallPrompt';
 import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 
@@ -74,9 +73,6 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
         }
         return;
       }
-
-      // Reset install dismissal state so the prompt is ready to offer on new session
-      resetInstallDismissal();
 
       // Resolve target by role
       let target = '/user';
@@ -185,6 +181,7 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
             <LoginIcon name="mail" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <input
               id="email"
+              name="email"
               type="email"
               required
               autoComplete="email"
@@ -204,6 +201,7 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
             <LoginIcon name="lock" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <input
               id="password"
+              name="password"
               type={showPassword ? 'text' : 'password'}
               required
               autoComplete="current-password"

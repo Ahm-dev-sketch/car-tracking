@@ -585,16 +585,16 @@ p { text-wrap: pretty; }
 }
 .install-toast {
   position: fixed;
-  inset-inline: 1rem;
-  bottom: var(--mobile-nav-space);
+  inset-inline: 0.75rem;
+  bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
   z-index: var(--layer-toast);
-  max-width: 27rem;
+  max-width: 28rem;
   margin-inline: auto;
   border: 1px solid #e2e8f0;
   border-radius: 0.875rem;
   background: #ffffff;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
-  animation: sheet-arrive 300ms ease both;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  animation: sheet-arrive 250ms ease both;
 }
 .tracking-layout { display: grid; gap: 1.25rem; }
 .tracking-map {
@@ -674,7 +674,7 @@ p { text-wrap: pretty; }
   .app-header { padding-inline: 2rem; }
   .app-main { padding: 2.75rem 2rem 3rem; }
   .mobile-dock { display: none; }
-  .install-toast { left: auto; right: 2rem; bottom: 2rem; width: 27rem; }
+  .install-toast { left: auto; right: 1.5rem; bottom: 1.5rem; width: 25rem; }
   .tracking-layout { grid-template-columns: minmax(0, 1fr) 23rem; align-items: start; }
   .tracking-map { height: min(65dvh, 42rem); min-height: 30rem; }
 }

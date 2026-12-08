@@ -11,6 +11,7 @@ import { ExportReportModal } from '@/components/admin/ExportReportModal';
 import { TripEvidencePanel, type TripMeterEvidenceData } from '@/components/admin/TripEvidencePanel';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateStatus } from '@/lib/i18n';
+import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
 
 interface AdminTrip extends TripMeterEvidenceData {
   id: string;
@@ -61,10 +62,13 @@ export default function AdminTripsPage() {
   const [locations, setLocations] = useState<Array<{ id: string; name: string; code: string }>>([]);
 
   useEffect(() => {
-    fetch('/api/locations')
-      .then((res) => (res.ok ? res.json() : { data: [] }))
-      .then((json) => setLocations(json.data || []))
-      .catch(() => {});
+    let active = true;
+    void fetchOperationalLocationsCached().then((list) => {
+      if (active) setLocations(list);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const fetchTrips = useCallback(async (targetPage = 1) => {

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useSession } from 'next-auth/react';
 import { useGeolocation, GeoPoint } from '@/hooks/useGeolocation';
 import { useRealtime } from '@/hooks/useRealtime';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { GPSBadge } from '@/components/ui/GPSBadge';
 import { MovementBadge } from '@/components/ui/MovementBadge';
@@ -518,31 +519,30 @@ export default function DriverDashboardPage() {
     }
   }, [fetchOffers, status]);
 
-  useEffect(() => {
-    if (status !== 'authenticated') return;
-    let refreshing = false;
-    const refresh = async () => {
-      if (refreshing || actionInFlight.current || document.visibilityState === 'hidden') return;
-      refreshing = true;
-      try { await loadDashboardData(); } finally { refreshing = false; }
-    };
-    // Stagger initial load so dashboard and offers don't hit pool at exact same millisecond
-    const initialTimer = setTimeout(() => {
-      void refresh();
-    }, 150);
-    const interval = setInterval(() => { void refresh(); }, 15000);
-    const offerInterval = setInterval(() => {
-      if (!actionInFlight.current && document.visibilityState !== 'hidden') void fetchOffers();
-    }, 12000); // Throttled to 12s to prevent serverless connection pool exhaustion
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      clearTimeout(initialTimer);
-      dashboardRequest.current += 1;
-      clearInterval(interval);
-      clearInterval(offerInterval);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [loadDashboardData, fetchOffers, status]);
+  const pollDashboard = useCallback(async () => {
+    if (actionInFlight.current) return;
+    await loadDashboardData();
+  }, [loadDashboardData]);
+
+  const pollOffersOnly = useCallback(async () => {
+    if (actionInFlight.current) return;
+    await fetchOffers();
+  }, [fetchOffers]);
+
+  useVisibilityPolling(pollDashboard, {
+    intervalMs: 35_000,
+    cooldownMs: 8_000,
+    initialDelayMs: 150,
+    immediate: true,
+    enabled: status === 'authenticated',
+  });
+
+  useVisibilityPolling(pollOffersOnly, {
+    intervalMs: 30_000,
+    cooldownMs: 8_000,
+    immediate: false,
+    enabled: status === 'authenticated',
+  });
 
   // Instant Supabase Realtime subscription for Admin booking assignments
   const driverUserId = (session?.user as { id?: string } | undefined)?.id;

@@ -43,7 +43,9 @@ export function GreetingClock({
   useEffect(() => {
     const init = window.setTimeout(() => setNow(new Date()), 0);
     const timer = window.setInterval(() => {
-      setNow(new Date());
+      if (typeof document === 'undefined' || !document.hidden) {
+        setNow(new Date());
+      }
     }, 1000);
     return () => {
       window.clearTimeout(init);

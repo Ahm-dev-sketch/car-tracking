@@ -33,6 +33,7 @@ import {
 } from '@/lib/user-booking-badge';
 import { BookingChatDrawer } from '@/components/chat/BookingChatDrawer';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
 
 interface Booking {
   id: string;
@@ -248,35 +249,18 @@ function UserBookingsContent() {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  // Fetch locations
+  // Fetch locations (5-minute cached client fetch with offline fallback)
   useEffect(() => {
     if (status !== 'authenticated') return;
-    async function loadLocations() {
-      const applySnapshot = () => {
-        const cached = getSnapshot<LocationOption[]>('locations_list');
-        if (cached && cached.length > 0) setLocations(cached);
-      };
-
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        applySnapshot();
-        return;
+    let active = true;
+    void fetchOperationalLocationsCached().then((list) => {
+      if (active) {
+        setLocations(list.map((loc) => ({ ...loc, isActive: true })));
       }
-
-      try {
-        const res = await fetch('/api/locations');
-        if (res.ok) {
-          const json = await res.json();
-          const list: LocationOption[] = json.data || [];
-          setLocations(list);
-          saveSnapshot('locations_list', list);
-        } else {
-          applySnapshot();
-        }
-      } catch {
-        applySnapshot();
-      }
-    }
-    loadLocations();
+    });
+    return () => {
+      active = false;
+    };
   }, [status]);
 
   const syncUrlParams = useCallback((newParams: Record<string, string>) => {
@@ -873,6 +857,7 @@ function UserBookingsContent() {
             {trackableUnit?.vehicle && (
               <Link
                 href={`/user/tracking?vehicleId=${trackableUnit.vehicle.id}`}
+                prefetch={false}
                 className="inline-flex min-h-11 items-center rounded-lg bg-brand-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
               >
                 {t.userPages.bookings.trackBtn}
@@ -1103,6 +1088,7 @@ function UserBookingsContent() {
                   selectedBooking.vehicle && (
                     <Link
                       href={`/user/tracking?vehicleId=${selectedBooking.vehicle.id}`}
+                      prefetch={false}
                       className="inline-flex min-h-9 items-center rounded-lg bg-brand-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
                     >
                       {t.userPages.bookings.trackLiveBtn}
@@ -1326,6 +1312,7 @@ function UserBookingsContent() {
                         {unitTrackable && unit.vehicle && (
                           <Link
                             href={`/user/tracking?vehicleId=${unit.vehicle.id}`}
+                            prefetch={false}
                             className="inline-flex min-h-8 items-center rounded-lg bg-brand-600 px-2.5 text-[11px] font-semibold text-white hover:bg-brand-700"
                           >
                             {t.userPages.bookings.trackBtn}
@@ -1584,6 +1571,7 @@ function UserBookingsContent() {
                   </span>
                   <Link
                     href={`/user/tracking?vehicleId=${selectedBooking.vehicle?.id || ''}`}
+                    prefetch={false}
                     className="font-semibold text-brand-600 underline-offset-2 hover:text-brand-700 hover:underline"
                   >
                     {t.userPages.bookings.openTrackingChatBtn}

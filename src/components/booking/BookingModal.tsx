@@ -16,6 +16,8 @@ import { enqueueOfflineAction } from '@/lib/offline-sync';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { formatBookingDateTime } from '@/lib/booking-time';
 import { looksLikeGoogleMapsUrl, isShortLink, parseGoogleMapsUrl } from '@/lib/google-maps-url';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
+import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
 
 export interface LocationOption {
   id: string;
@@ -139,7 +141,6 @@ export function BookingModal({
   const [isResolvingLink, setIsResolvingLink] = useState(false);
   const [destinationLinkError, setDestinationLinkError] = useState<string | null>(null);
 
-  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const locationsLoadedRef = useRef(false);
   const userManuallySelectedRef = useRef(false);
   const initialDestinationHandledRef = useRef(false);
@@ -262,7 +263,6 @@ export function BookingModal({
   // Reset or initialize on open
   useEffect(() => {
     if (!isOpen) {
-      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
       locationsLoadedRef.current = false;
       userManuallySelectedRef.current = false;
       initialDestinationHandledRef.current = false;
@@ -341,21 +341,18 @@ export function BookingModal({
       }
     }, 0);
 
-    // Fetch operational locations
+    // Fetch operational locations (5-minute cached client fetch)
     async function loadLocations() {
       if (locations.length === 0) setLoadingLocations(true);
       try {
-        const res = await fetch('/api/locations');
-        if (res.ok) {
-          const json = await res.json();
-          const list: LocationOption[] = json.data || [];
-          setLocations(list);
-          if (list.length > 0 && !operationalLocationId && !initialLocationId && !initialVehiclePreference && !userManuallySelectedRef.current) {
-            setOperationalLocationId(list[0].id);
-          }
-          // Re-evaluate nearest hub once location list is loaded
-          requestUserLocation(list);
+        const raw = await fetchOperationalLocationsCached();
+        const list: LocationOption[] = raw.map((loc) => ({ ...loc, isActive: true }));
+        setLocations(list);
+        if (list.length > 0 && !operationalLocationId && !initialLocationId && !initialVehiclePreference && !userManuallySelectedRef.current) {
+          setOperationalLocationId(list[0].id);
         }
+        // Re-evaluate nearest hub once location list is loaded
+        requestUserLocation(list);
       } catch {
         // ignore
       } finally {
@@ -462,16 +459,19 @@ export function BookingModal({
   };
 
   // Live polling for dispatch progress when booking submitted
-  useEffect(() => {
-    if (!submittedBooking || !submittedBooking.id) return;
+  const terminalStatuses = ['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_DRIVER_AVAILABLE'];
+  const isSubmittedActive = Boolean(
+    isOpen &&
+      submittedBooking?.id &&
+      !terminalStatuses.includes(submittedBooking.status || '')
+  );
 
-    const bookingId = submittedBooking.id;
-    const terminalStatuses = ['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_DRIVER_AVAILABLE'];
-
-    const poll = async () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  const submittedBookingId = submittedBooking?.id;
+  const pollSubmittedBooking = useCallback(
+    async (signal: AbortSignal) => {
+      if (!submittedBookingId) return;
       try {
-        const res = await fetch(`/api/bookings/${bookingId}`);
+        const res = await fetch(`/api/bookings/${submittedBookingId}`, { signal });
         if (res.ok) {
           const json = await res.json();
           const updated = json.data || json.booking || json;
@@ -479,21 +479,20 @@ export function BookingModal({
             ...(prev ?? {}),
             ...updated,
           }));
-
-          if (terminalStatuses.includes(updated.status)) {
-            if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-          }
         }
       } catch {
         // ignore polling error
       }
-    };
+    },
+    [submittedBookingId]
+  );
 
-    pollIntervalRef.current = setInterval(poll, 5000); // 5s interval with visibility protection
-    return () => {
-      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-    };
-  }, [submittedBooking]);
+  useVisibilityPolling(pollSubmittedBooking, {
+    intervalMs: 10_000,
+    cooldownMs: 5_000,
+    immediate: false,
+    enabled: isSubmittedActive,
+  });
 
   const handleSubmit = async (e?: React.FormEvent, overrideVehiclePreferenceId?: string) => {
     if (e) e.preventDefault();
@@ -1292,6 +1291,7 @@ export function BookingModal({
             ) : (
               <select
                 id="operationalLocation"
+                name="operationalLocationId"
                 value={operationalLocationId}
                 onChange={(e) => {
                   userManuallySelectedRef.current = true;
@@ -1326,7 +1326,9 @@ export function BookingModal({
               <div className="min-w-0 space-y-1">
                 <input
                   id="pickupLocation"
+                  name="pickupLocation"
                   type="text"
+                  autoComplete="street-address"
                   required
                   value={pickupLocation}
                   onChange={(e) => setPickupLocation(e.target.value)}
@@ -1371,7 +1373,9 @@ export function BookingModal({
               <div className="relative min-w-0">
                 <input
                   id="destination"
+                  name="destination"
                   type="text"
+                  autoComplete="off"
                   required
                   value={destination}
                   onChange={(e) => handleDestinationChange(e.target.value)}
@@ -1506,6 +1510,7 @@ export function BookingModal({
                   </label>
                   <input
                     id="dropOffDate"
+                    name="dropOffDate"
                     type="date"
                     required
                     value={dropOffDate}
@@ -1519,6 +1524,7 @@ export function BookingModal({
                   </label>
                   <input
                     id="dropOffTime"
+                    name="dropOffTime"
                     type="time"
                     required
                     value={dropOffTime}
@@ -1536,6 +1542,7 @@ export function BookingModal({
               <FormField label={t.bookingModal.standbyStartLabel} name="departureAt" required>
                 <input
                   id="departureAt"
+                  name="departureAt"
                   type="datetime-local"
                   required
                   value={departureAt}
@@ -1547,6 +1554,7 @@ export function BookingModal({
               <FormField label={t.bookingModal.standbyEndLabel} name="expectedReturnAt" required>
                 <input
                   id="expectedReturnAt"
+                  name="expectedReturnAt"
                   type="datetime-local"
                   required
                   value={expectedReturnAt}
@@ -1574,7 +1582,9 @@ export function BookingModal({
             <FormField label={t.bookingModal.passengerNameLabel} name="passengerName">
               <input
                 id="passengerName"
+                name="passengerName"
                 type="text"
+                autoComplete="name"
                 value={passengerName}
                 onChange={(e) => setPassengerName(e.target.value)}
                 placeholder={t.bookingModal.passengerNamePlaceholder}
@@ -1584,7 +1594,9 @@ export function BookingModal({
             <FormField label={t.bookingModal.passengerPhoneLabel} name="passengerPhone">
               <input
                 id="passengerPhone"
+                name="passengerPhone"
                 type="tel"
+                autoComplete="tel"
                 value={passengerPhone}
                 onChange={(e) => setPassengerPhone(e.target.value)}
                 placeholder={t.bookingModal.passengerPhonePlaceholder}
@@ -1598,6 +1610,7 @@ export function BookingModal({
             <FormField label={t.bookingModal.passengersLabel} name="passengerCount" required>
               <input
                 id="passengerCount"
+                name="passengerCount"
                 type="number"
                 inputMode="numeric"
                 min={1}
@@ -1632,7 +1645,9 @@ export function BookingModal({
               >
                 <input
                   id="purpose"
+                  name="purpose"
                   type="text"
+                  autoComplete="off"
                   required={serviceType === 'STANDBY'}
                   value={purpose}
                   onChange={(e) => setPurpose(e.target.value)}
@@ -1710,7 +1725,10 @@ export function BookingModal({
             ) : (
               <div className="space-y-1.5">
                 <input
+                  id="primaryVehicleSearch"
+                  name="primaryVehicleSearch"
                   type="text"
+                  autoComplete="off"
                   placeholder={t.bookingModal.searchPlatePlaceholder}
                   value={vehicleSearchQuery}
                   onChange={(e) => setVehicleSearchQuery(e.target.value)}
@@ -1816,7 +1834,10 @@ export function BookingModal({
                   ) : (
                     <div className="space-y-1.5">
                       <input
+                        id={`unitVehicleSearch-${idx}`}
+                        name={`unitVehicleSearch-${idx}`}
                         type="text"
+                        autoComplete="off"
                         placeholder={t.bookingModal.unitAutoAssignLabel}
                         value={isSearchingThis ? extraVehicleQuery : ''}
                         onFocus={() => {

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Spinner } from '@/components/ui/Spinner';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -95,28 +96,34 @@ export default function UserOverviewPage() {
     [t.common.networkError, t.userPages.bookings.failedLoad],
   );
 
+  const pollUserOverview = useCallback(async () => {
+    await loadData(true);
+  }, [loadData]);
+
   useEffect(() => {
     if (status !== 'authenticated') return;
     const initTimer = setTimeout(() => {
       void loadData(false);
     }, 0);
 
-    const handleRefresh = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    const handleBookingChange = () => {
       void loadData(true);
     };
 
-    window.addEventListener('bookings:changed', handleRefresh);
-    window.addEventListener('focus', handleRefresh);
-    document.addEventListener('visibilitychange', handleRefresh);
+    window.addEventListener('bookings:changed', handleBookingChange);
 
     return () => {
       clearTimeout(initTimer);
-      window.removeEventListener('bookings:changed', handleRefresh);
-      window.removeEventListener('focus', handleRefresh);
-      document.removeEventListener('visibilitychange', handleRefresh);
+      window.removeEventListener('bookings:changed', handleBookingChange);
     };
   }, [status, loadData]);
+
+  useVisibilityPolling(pollUserOverview, {
+    intervalMs: 45_000,
+    cooldownMs: 8_000,
+    immediate: false,
+    enabled: status === 'authenticated',
+  });
 
   const activeBooking = selectActiveFocusBooking(bookings);
   const needsNotaUpload =
@@ -273,13 +280,14 @@ export default function UserOverviewPage() {
                 </div>
 
                 <div className="mt-auto flex flex-col gap-2 pt-6 min-[380px]:flex-row">
-                  <Link href="/user/bookings" className={`${secondaryAction} flex-1`}>
+                  <Link href="/user/bookings" prefetch={false} className={`${secondaryAction} flex-1`}>
                     {t.userPages.home.viewBookingBtn}
                     <OverviewIcon name="arrow" className="h-4 w-4" />
                   </Link>
                   {needsNotaUpload ? (
                     <Link
                       href={`/user/bookings?upload=${activeBooking.id}`}
+                      prefetch={false}
                       className={`${primaryAction} flex-1`}
                     >
                       <OverviewIcon name="download" className="h-4 w-4 rotate-180" />
@@ -435,6 +443,7 @@ export default function UserOverviewPage() {
             </div>
             <Link
               href="/user/bookings"
+              prefetch={false}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
             >
               {t.userPages.home.viewAllBtn}
@@ -461,7 +470,7 @@ export default function UserOverviewPage() {
               <p className="mt-2 max-w-sm text-sm font-medium leading-relaxed text-slate-500">
                 {t.userPages.home.emptyDesc}
               </p>
-              <Link href="/user/vehicles" className={`${secondaryAction} mt-6`}>
+              <Link href="/user/vehicles" prefetch={false} className={`${secondaryAction} mt-6`}>
                 {t.userPages.home.browseVehiclesBtn}
                 <OverviewIcon name="arrow" className="h-4 w-4" />
               </Link>
@@ -541,6 +550,7 @@ export default function UserOverviewPage() {
                     )}
                     <Link
                       href="/user/bookings"
+                      prefetch={false}
                       className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
                     >
                       {t.userPages.home.detailsBtn}

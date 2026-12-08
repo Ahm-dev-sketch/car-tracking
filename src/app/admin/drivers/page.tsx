@@ -15,6 +15,8 @@ import { Icon } from '@/components/ui/Icon';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateStatus } from '@/lib/i18n';
 import { DriverAttendancePanel } from '@/components/admin/DriverAttendancePanel';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
+import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
 
 interface OperationalLocation {
   id: string;
@@ -113,20 +115,15 @@ function AdminDriversContent() {
   const [deactivatingDriver, setDeactivatingDriver] = useState<DriverItem | null>(null);
   const [isDeactivating, setIsDeactivating] = useState(false);
 
-  // Load locations
+  // Load locations (5-minute cached client fetch)
   useEffect(() => {
-    async function loadLocations() {
-      try {
-        const res = await fetch('/api/locations');
-        if (res.ok) {
-          const json = await res.json();
-          setLocations(json.data || []);
-        }
-      } catch {
-        // ignore
-      }
-    }
-    loadLocations();
+    let active = true;
+    void fetchOperationalLocationsCached().then((list) => {
+      if (active) setLocations(list);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const searchRef = useRef(search);
@@ -193,18 +190,19 @@ function AdminDriversContent() {
   }, [fetchDrivers, syncUrlParams, statusFilter, locationFilter, activeTab]);
 
   // Keep driver statuses, assigned vehicles, and availability live without manual page refresh
-  useEffect(() => {
-    const isInteracting = isAddOpen || editingDriver || assigningDriver || unassigningDriver || deactivatingDriver;
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible' && !isInteracting) {
-        void fetchDrivers(page, true);
-      }
-    }, 20000);
+  const isInteracting = Boolean(
+    isAddOpen || editingDriver || assigningDriver || unassigningDriver || deactivatingDriver
+  );
+  const pollDrivers = useCallback(async () => {
+    await fetchDrivers(page, true);
+  }, [fetchDrivers, page]);
 
-    return () => {
-      clearInterval(interval);
-    };
-  }, [fetchDrivers, page, isAddOpen, editingDriver, assigningDriver, unassigningDriver, deactivatingDriver]);
+  useVisibilityPolling(pollDrivers, {
+    intervalMs: 35_000,
+    cooldownMs: 8_000,
+    immediate: false,
+    enabled: !isInteracting,
+  });
 
   const handleCreateDriver = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -583,7 +581,10 @@ function AdminDriversContent() {
               <Icon name="search" className="size-4 text-slate-400" />
             </span>
             <input
+              id="drivers-search"
+              name="search"
               type="text"
+              autoComplete="off"
               placeholder={t.adminPages.drivers.searchPlaceholder}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -599,6 +600,8 @@ function AdminDriversContent() {
           <div className="flex items-center gap-1.5">
             <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.drivers.hubLabel}</span>
             <select
+              id="drivers-location-filter"
+              name="locationFilter"
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
               className="min-h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
@@ -615,6 +618,8 @@ function AdminDriversContent() {
           <div className="flex items-center gap-1.5">
             <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.drivers.statusLabel}</span>
             <select
+              id="drivers-status-filter"
+              name="statusFilter"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="min-h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
@@ -656,7 +661,10 @@ function AdminDriversContent() {
         <form onSubmit={handleCreateDriver} className="space-y-4">
           <FormField label={t.adminPages.drivers.fullNameLabel} required>
             <input
+              id="create-driver-name"
+              name="name"
               type="text"
+              autoComplete="name"
               required
               placeholder={t.adminPages.drivers.namePlaceholder}
               value={name}
@@ -667,7 +675,10 @@ function AdminDriversContent() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label={t.adminPages.drivers.emailLabel} required>
               <input
+                id="create-driver-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 required
                 placeholder={t.adminPages.drivers.emailPlaceholder}
                 value={email}
@@ -677,7 +688,10 @@ function AdminDriversContent() {
 
             <FormField label={t.adminPages.drivers.phoneLabel} required>
               <input
+                id="create-driver-phone"
+                name="phone"
                 type="tel"
+                autoComplete="tel"
                 required
                 placeholder={t.adminPages.drivers.phonePlaceholder}
                 value={phone}
@@ -690,7 +704,10 @@ function AdminDriversContent() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label={t.adminPages.drivers.licenseLabel} required>
               <input
+                id="create-driver-license"
+                name="licenseNumber"
                 type="text"
+                autoComplete="off"
                 required
                 placeholder={t.adminPages.drivers.licensePlaceholder}
                 value={licenseNumber}
@@ -701,7 +718,10 @@ function AdminDriversContent() {
 
             <FormField label={t.adminPages.drivers.passwordLabel} required hint={t.adminPages.drivers.passwordHint}>
               <input
+                id="create-driver-password"
+                name="password"
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={8}
                 value={password}
@@ -712,6 +732,8 @@ function AdminDriversContent() {
 
           <FormField label={t.adminPages.drivers.homeHubLabel}>
             <select
+              id="create-driver-home-hub"
+              name="homeLocationId"
               value={addHomeLocationId}
               onChange={(e) => setAddHomeLocationId(e.target.value)}
             >
@@ -757,7 +779,10 @@ function AdminDriversContent() {
         <form onSubmit={handleEditDriver} className="space-y-4">
           <FormField label={t.adminPages.drivers.licenseLabel} required>
             <input
+              id="edit-driver-license"
+              name="editLicense"
               type="text"
+              autoComplete="off"
               required
               value={editLicense}
               onChange={(e) => setEditLicense(e.target.value.toUpperCase())}
@@ -767,6 +792,8 @@ function AdminDriversContent() {
 
           <FormField label={t.adminPages.drivers.dutyStatusLabel} required>
             <select
+              id="edit-driver-status"
+              name="editStatus"
               value={editStatus}
               onChange={(e) => setEditStatus(e.target.value)}
             >
@@ -777,6 +804,8 @@ function AdminDriversContent() {
 
           <FormField label={t.adminPages.drivers.homeHubLabel}>
             <select
+              id="edit-driver-home-hub"
+              name="editHomeLocationId"
               value={editHomeLocationId}
               onChange={(e) => setEditHomeLocationId(e.target.value)}
             >

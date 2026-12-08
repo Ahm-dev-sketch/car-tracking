@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { Icon } from '@/components/ui/Icon';
 import { useTranslation } from '@/components/providers/LanguageProvider';
@@ -12,10 +12,12 @@ interface BeforeInstallPromptEvent extends Event {
 
 type StandaloneNavigator = Navigator & { standalone?: boolean };
 
-// Cooldown between "Later" dismissals during ordinary browsing (3 minutes)
-const DISMISS_COOLDOWN_MS = 3 * 60 * 1000;
+export const INSTALL_DISMISS_STORAGE_KEY = 'fleettrack_install_dismissed_at';
+export const IOS_DISMISS_STORAGE_KEY = 'fleettrack_ios_dismissed_at';
+/** Persist "Later" / close dismissal for 7 days across sessions and page navigations. */
+export const INSTALL_DISMISS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-// Module-level global store so beforeinstallprompt event is NEVER lost across navigations or auth changes
+// Module-level global store so beforeinstallprompt event is NEVER lost across navigations
 let globalDeferredPrompt: BeforeInstallPromptEvent | null = null;
 const promptSubscribers = new Set<() => void>();
 
@@ -55,7 +57,6 @@ if (typeof window !== 'undefined') {
 
 export function isAppStandalone(): boolean {
   if (typeof window === 'undefined') return false;
-  // True standalone mode check (app opened as installed PWA window)
   const isStandalone =
     window.matchMedia('(display-mode: standalone)').matches ||
     (navigator as StandaloneNavigator).standalone === true;
@@ -64,7 +65,6 @@ export function isAppStandalone(): boolean {
     return true;
   }
 
-  // If running inside browser tab and beforeinstallprompt is ready, app is not installed
   if (globalDeferredPrompt) {
     try {
       localStorage.removeItem('fleettrack_app_installed');
@@ -78,16 +78,17 @@ export function isAppStandalone(): boolean {
 }
 
 /**
- * Resets any "Later" dismiss state so the install prompt can reappear immediately.
- * Called automatically on login, logout, and when navigating between auth states.
+ * Clears PWA install dismissal flags.
+ * Only called on explicit user sign-out so a user's 7-day dismissal persists across
+ * ordinary page navigation, reloads, and re-logins.
  */
 export function resetInstallDismissal() {
   if (typeof window === 'undefined') return;
   try {
-    sessionStorage.removeItem('fleettrack_install_dismissed_at');
-    sessionStorage.removeItem('fleettrack_ios_dismissed_at');
-    localStorage.removeItem('fleettrack_install_dismissed');
-    localStorage.removeItem('fleettrack_ios_install_dismissed');
+    localStorage.removeItem(INSTALL_DISMISS_STORAGE_KEY);
+    localStorage.removeItem(IOS_DISMISS_STORAGE_KEY);
+    sessionStorage.removeItem(INSTALL_DISMISS_STORAGE_KEY);
+    sessionStorage.removeItem(IOS_DISMISS_STORAGE_KEY);
     if (!window.matchMedia('(display-mode: standalone)').matches) {
       localStorage.removeItem('fleettrack_app_installed');
     }
@@ -97,14 +98,36 @@ export function resetInstallDismissal() {
   }
 }
 
-export function isInstallDismissed(): boolean {
+export function dismissInstallPrompt(nowMs = Date.now()): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(INSTALL_DISMISS_STORAGE_KEY, String(nowMs));
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+export function dismissIosPrompt(nowMs = Date.now()): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(IOS_DISMISS_STORAGE_KEY, String(nowMs));
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+function checkDismissedTimestamp(storageKey: string, nowMs = Date.now()): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    const dismissedAt = sessionStorage.getItem('fleettrack_install_dismissed_at');
-    if (!dismissedAt) return false;
-    const elapsed = Date.now() - Number(dismissedAt);
-    if (elapsed > DISMISS_COOLDOWN_MS) {
-      sessionStorage.removeItem('fleettrack_install_dismissed_at');
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return false;
+    const dismissedAt = Number(raw);
+    if (!Number.isFinite(dismissedAt) || dismissedAt <= 0) {
+      localStorage.removeItem(storageKey);
+      return false;
+    }
+    if (nowMs - dismissedAt >= INSTALL_DISMISS_TTL_MS) {
+      localStorage.removeItem(storageKey);
       return false;
     }
     return true;
@@ -113,32 +136,22 @@ export function isInstallDismissed(): boolean {
   }
 }
 
-export function isIosDismissed(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    const dismissedAt = sessionStorage.getItem('fleettrack_ios_dismissed_at');
-    if (!dismissedAt) return false;
-    const elapsed = Date.now() - Number(dismissedAt);
-    if (elapsed > DISMISS_COOLDOWN_MS) {
-      sessionStorage.removeItem('fleettrack_ios_dismissed_at');
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
+export function isInstallDismissed(nowMs = Date.now()): boolean {
+  return checkDismissedTimestamp(INSTALL_DISMISS_STORAGE_KEY, nowMs);
+}
+
+export function isIosDismissed(nowMs = Date.now()): boolean {
+  return checkDismissedTimestamp(IOS_DISMISS_STORAGE_KEY, nowMs);
 }
 
 /**
- * Floating Install Prompt Banner
- * Appears on first visit, every re-login, on logout, and after "Later" cooldown.
+ * Compact Floating Install Prompt Banner
+ * Respects a 7-day localStorage dismissal across routes and sits cleanly above mobile bottom navigation.
  */
 export function InstallPrompt() {
   const { t } = useTranslation();
-  const { status } = useSession();
-  const prevStatusRef = useRef(status);
   const [promptAvailable, setPromptAvailable] = useState(false);
-  const [isDismissed, setIsDismissed] = useState(false);
+  const [isDismissed, setIsDismissed] = useState(true);
   const [isInstalled, setIsInstalled] = useState(false);
 
   const checkState = useCallback(() => {
@@ -147,44 +160,25 @@ export function InstallPrompt() {
     setIsDismissed(isInstallDismissed());
   }, []);
 
-  // Resolve client-only state after mount so the server-rendered HTML (all false)
-  // matches the client's first render and hydration does not mismatch. Deferred via
-  // a zero-delay timeout so setState does not run synchronously in the effect body.
   useEffect(() => {
     const id = window.setTimeout(checkState, 0);
     return () => window.clearTimeout(id);
   }, [checkState]);
 
-  // Listen to session status changes (Login & Logout trigger reset)
-  useEffect(() => {
-    if (prevStatusRef.current !== status) {
-      prevStatusRef.current = status;
-      // When transitioning from unauthenticated -> authenticated (login)
-      // OR authenticated -> unauthenticated (logout), reset dismiss
-      resetInstallDismissal();
-      checkState();
-    }
-  }, [status, checkState]);
-
-  // Subscribe to module prompt changes and custom reset events
   useEffect(() => {
     promptSubscribers.add(checkState);
 
-    const handleCustomReset = () => {
+    const handleSync = () => {
       checkState();
     };
 
-    window.addEventListener('fleettrack:reset-install', handleCustomReset);
-    window.addEventListener('storage', handleCustomReset);
-
-    // Periodic check to clear cooldown
-    const interval = setInterval(checkState, 15000);
+    window.addEventListener('fleettrack:reset-install', handleSync);
+    window.addEventListener('storage', handleSync);
 
     return () => {
       promptSubscribers.delete(checkState);
-      window.removeEventListener('fleettrack:reset-install', handleCustomReset);
-      window.removeEventListener('storage', handleCustomReset);
-      clearInterval(interval);
+      window.removeEventListener('fleettrack:reset-install', handleSync);
+      window.removeEventListener('storage', handleSync);
     };
   }, [checkState]);
 
@@ -206,75 +200,59 @@ export function InstallPrompt() {
   };
 
   const handleDismissLater = () => {
-    try {
-      sessionStorage.setItem('fleettrack_install_dismissed_at', String(Date.now()));
-    } catch {
-      // ignore
-    }
+    dismissInstallPrompt();
     setIsDismissed(true);
   };
 
-  // If already running in standalone PWA or marked installed, never show
-  if (isInstalled) return null;
-
-  // Show if prompt is available and not currently dismissed in cooldown
-  if (!promptAvailable || isDismissed) return null;
+  if (isInstalled || !promptAvailable || isDismissed) return null;
 
   return (
     <aside
-      className="install-toast overflow-hidden rounded-2xl border border-slate-200 bg-white"
+      className="install-toast overflow-hidden rounded-xl border border-slate-200 bg-white"
       aria-label={t.install.ariaLabel}
     >
-      {/* KCIC accent rule */}
-      <div className="h-0.5 w-full bg-brand-600" aria-hidden="true" />
-      <div className="flex flex-col gap-4 p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/icons/icon-192.png"
-              alt="KCIC Fleet"
-              width={40}
-              height={40}
-              className="size-10 shrink-0 rounded-xl shadow-xs"
-            />
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-                {t.install.eyebrow}
-              </p>
-              <h2 className="mt-1 text-base font-semibold tracking-tight text-slate-900">
-                {t.install.title}
-              </h2>
-              <p className="mt-1 text-xs font-medium leading-relaxed text-slate-500">
-                {t.install.description}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleDismissLater}
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
-            aria-label={t.install.closeAria}
-          >
-            <Icon name="close" className="size-4" />
-          </button>
+      <div className="h-0.5 w-full bg-[#991B1B]" aria-hidden="true" />
+      <div className="flex items-center gap-2.5 px-3 py-2.5 sm:px-3.5">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/icons/icon-192.png"
+          alt="KCIC Fleet"
+          width={32}
+          height={32}
+          className="size-8 shrink-0 rounded-lg shadow-xs"
+        />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-xs font-semibold tracking-tight text-slate-900 sm:text-sm">
+            {t.install.title}
+          </h2>
+          <p className="truncate text-[11px] font-medium text-slate-500">
+            {t.install.description}
+          </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={handleInstallClick}
-            className="flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-[#991B1B] px-2.5 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
           >
+            <Icon name="download" className="size-3.5" />
             <span>{t.install.installNow}</span>
-            <Icon name="download" className="size-4" />
           </button>
           <button
             type="button"
             onClick={handleDismissLater}
-            className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+            className="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 whitespace-nowrap transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
           >
             {t.install.laterLong}
+          </button>
+          <button
+            type="button"
+            onClick={handleDismissLater}
+            className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+            aria-label={t.install.closeAria}
+          >
+            <Icon name="close" className="size-3.5" />
           </button>
         </div>
       </div>
@@ -284,13 +262,13 @@ export function InstallPrompt() {
 
 /**
  * iOS Safari Add to Home Screen Hint
- * Reappears after cooldown, reset on login & logout.
+ * Persists dismissal in localStorage for 7 days.
  */
 export function IosInstallHint() {
   const { t } = useTranslation();
   const { status } = useSession();
   const [isIosEligible, setIsIosEligible] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissed, setDismissed] = useState(true);
 
   useEffect(() => {
     const isIos =
@@ -309,22 +287,21 @@ export function IosInstallHint() {
 
   return (
     <aside
-      className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm"
+      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 text-sm"
       aria-label={t.install.iosAria}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/icons/apple-touch-icon.png"
           alt="KCIC Fleet"
-          width={36}
-          height={36}
-          className="size-9 shrink-0 rounded-lg shadow-xs"
+          width={32}
+          height={32}
+          className="size-8 shrink-0 rounded-lg shadow-xs"
         />
-        <div className="leading-relaxed">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">{t.install.iosEyebrow}</p>
-          <p className="mt-1 text-sm font-semibold tracking-tight text-slate-900">{t.install.iosTitle}</p>
-          <p className="mt-1 text-xs font-medium leading-relaxed text-slate-500">
+        <div className="min-w-0 leading-snug">
+          <p className="truncate text-xs font-semibold tracking-tight text-slate-900">{t.install.iosTitle}</p>
+          <p className="truncate text-[11px] font-medium text-slate-500">
             {t.install.iosStepPrefix} <strong className="font-semibold text-slate-700">{t.install.iosStepShare}</strong> {t.install.iosStepMid}{' '}
             <strong className="font-semibold text-slate-700 underline decoration-brand-300 underline-offset-2">{t.install.iosStepAction}</strong>.
           </p>
@@ -334,16 +311,12 @@ export function IosInstallHint() {
         type="button"
         onClick={() => {
           setDismissed(true);
-          try {
-            sessionStorage.setItem('fleettrack_ios_dismissed_at', String(Date.now()));
-          } catch {
-            // ignore
-          }
+          dismissIosPrompt();
         }}
-        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+        className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
         aria-label={t.install.iosDismissAria}
       >
-        <Icon name="close" className="size-4" />
+        <Icon name="close" className="size-3.5" />
       </button>
     </aside>
   );

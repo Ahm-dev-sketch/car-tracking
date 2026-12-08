@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { Spinner } from '@/components/ui/Spinner';
 import { RelativeTime } from '@/components/ui/RelativeTime';
 import { InterventionQueue } from '@/components/admin/InterventionQueue';
@@ -88,22 +89,24 @@ export default function AdminOverviewPage() {
     }
   }, []);
 
+  const pollStats = useCallback(async () => {
+    await loadStats(false);
+  }, [loadStats]);
+
   useEffect(() => {
     if (status !== 'authenticated') return;
     const initTimer = setTimeout(() => {
       void loadStats(true);
     }, 0);
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void loadStats(false);
-      }
-    }, 20000);
-
-    return () => {
-      clearTimeout(initTimer);
-      clearInterval(interval);
-    };
+    return () => clearTimeout(initTimer);
   }, [status, loadStats]);
+
+  useVisibilityPolling(pollStats, {
+    intervalMs: 35_000,
+    cooldownMs: 8_000,
+    immediate: false,
+    enabled: status === 'authenticated',
+  });
 
   const selectedLoc = stats?.byLocation.find((l) => l.locationId === selectedLocationId);
 
@@ -150,7 +153,7 @@ export default function AdminOverviewPage() {
           <Link href={`/admin/fleet${selectedLocationId ? `?locationId=${selectedLocationId}` : ''}`} className="button-primary">
             <Icon name="pin" />{t.adminPages.dashboard.liveMapBtn}
           </Link>
-          <Link href={`/admin/bookings${selectedLocationId ? `?locationId=${selectedLocationId}` : ''}`} className="button-secondary">
+          <Link href={`/admin/bookings${selectedLocationId ? `?locationId=${selectedLocationId}` : ''}`} prefetch={false} className="button-secondary">
             <Icon name="calendar" />{t.adminPages.dashboard.manageBookingsBtn}
           </Link>
         </div>
@@ -312,7 +315,7 @@ export default function AdminOverviewPage() {
                     : t.adminPages.dashboard.activeTripsDescAll}
                 </p>
               </div>
-              <Link href={`/admin/fleet${selectedLocationId ? `?locationId=${selectedLocationId}` : ''}`} className="button-secondary">
+              <Link href={`/admin/fleet${selectedLocationId ? `?locationId=${selectedLocationId}` : ''}`} prefetch={false} className="button-secondary">
                 {t.adminPages.dashboard.liveMapBtn}<Icon name="arrow" className="size-4" />
               </Link>
             </div>
@@ -412,9 +415,9 @@ export default function AdminOverviewPage() {
                         </div>
                       </dl>
                       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-slate-200/80 pt-2.5">
-                        <Link href={`/admin/vehicles?locationId=${loc.locationId}`} className="inline-flex items-center gap-1 rounded-md px-1 text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">{t.adminPages.dashboard.vehiclesLink}<Icon name="arrow" className="size-3" /></Link>
-                        <Link href={`/admin/bookings?locationId=${loc.locationId}`} className="inline-flex items-center gap-1 rounded-md px-1 text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">{t.adminPages.dashboard.bookingsLink}<Icon name="arrow" className="size-3" /></Link>
-                        <Link href={`/admin/fleet?locationId=${loc.locationId}`} className="inline-flex items-center gap-1 rounded-md px-1 text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">{t.adminPages.dashboard.mapLink}<Icon name="arrow" className="size-3" /></Link>
+                        <Link href={`/admin/vehicles?locationId=${loc.locationId}`} prefetch={false} className="inline-flex items-center gap-1 rounded-md px-1 text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">{t.adminPages.dashboard.vehiclesLink}<Icon name="arrow" className="size-3" /></Link>
+                        <Link href={`/admin/bookings?locationId=${loc.locationId}`} prefetch={false} className="inline-flex items-center gap-1 rounded-md px-1 text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">{t.adminPages.dashboard.bookingsLink}<Icon name="arrow" className="size-3" /></Link>
+                        <Link href={`/admin/fleet?locationId=${loc.locationId}`} prefetch={false} className="inline-flex items-center gap-1 rounded-md px-1 text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">{t.adminPages.dashboard.mapLink}<Icon name="arrow" className="size-3" /></Link>
                       </div>
                     </article>
                   );

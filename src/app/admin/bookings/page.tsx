@@ -32,6 +32,7 @@ import {
   enqueueOfflineAction,
   processOfflineQueue,
 } from '@/lib/offline-sync';
+import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
 
 interface AdminBooking {
   id: string;
@@ -308,30 +309,15 @@ interface UnitAssignDraft {
   // Export Report Excel Modal
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
-  // Fetch locations
+  // Fetch locations (5-minute cached client fetch)
   useEffect(() => {
-    async function loadLocations() {
-      try {
-        const res = await fetch('/api/locations');
-        if (res.ok) {
-          const json = await res.json();
-          const raw: LocationOption[] = json.data || [];
-          const uniqueLocations = Array.from(
-            new Map(raw.map((loc) => [loc.code || loc.name, loc])).values()
-          );
-          setLocations(uniqueLocations);
-          await saveSnapshot('locations_list', uniqueLocations);
-          return;
-        }
-      } catch {
-        // network failure / offline → fall back to snapshot below
-      }
-      const cached = await getSnapshot<LocationOption[]>('locations_list');
-      if (cached?.length) {
-        setLocations(cached);
-      }
-    }
-    loadLocations();
+    let active = true;
+    void fetchOperationalLocationsCached().then((list) => {
+      if (active) setLocations(list);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const syncUrlParams = useCallback((newParams: Record<string, string>) => {

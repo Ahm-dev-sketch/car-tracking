@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Spinner } from '@/components/ui/Spinner';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -83,20 +84,22 @@ export function InterventionQueue({ onAssigned }: { onAssigned?: () => void }) {
     }
   }, []);
 
+  const pollInterventions = useCallback(async () => {
+    await fetchInterventions(false);
+  }, [fetchInterventions]);
+
   useEffect(() => {
     const initTimer = setTimeout(() => {
       void fetchInterventions(true);
     }, 0);
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        void fetchInterventions(false);
-      }
-    }, 20000);
-    return () => {
-      clearTimeout(initTimer);
-      clearInterval(interval);
-    };
+    return () => clearTimeout(initTimer);
   }, [fetchInterventions]);
+
+  useVisibilityPolling(pollInterventions, {
+    intervalMs: 35_000,
+    cooldownMs: 8_000,
+    immediate: false,
+  });
 
   // Fetch candidates when a booking is selected
   useEffect(() => {

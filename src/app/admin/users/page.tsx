@@ -484,7 +484,10 @@ export default function AdminUsersPage() {
         <form onSubmit={handleCreateSubmit} className="space-y-4">
           <FormField label={t.adminPages.users.fullNameLabel} required>
             <input
+              id="create-user-name"
+              name="name"
               type="text"
+              autoComplete="name"
               required
               placeholder={t.adminPages.users.namePlaceholder}
               value={formName}
@@ -495,7 +498,10 @@ export default function AdminUsersPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label={t.adminPages.users.emailLabel} required>
               <input
+                id="create-user-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 required
                 placeholder={t.adminPages.users.emailPlaceholder}
                 value={formEmail}
@@ -505,7 +511,10 @@ export default function AdminUsersPage() {
 
             <FormField label={t.adminPages.users.phoneLabel} required>
               <input
+                id="create-user-phone"
+                name="phone"
                 type="tel"
+                autoComplete="tel"
                 required
                 placeholder={t.adminPages.users.phonePlaceholder}
                 value={formPhone}
@@ -518,6 +527,8 @@ export default function AdminUsersPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label={t.adminPages.users.assignRoleLabel} required>
               <select
+                id="create-user-role"
+                name="roleId"
                 required
                 value={formRoleId}
                 onChange={(e) => setFormRoleId(e.target.value)}
@@ -532,7 +543,10 @@ export default function AdminUsersPage() {
 
             <FormField label={t.adminPages.users.initialPasswordLabel} required hint={t.adminPages.users.passwordHint}>
               <input
+                id="create-user-password"
+                name="password"
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={8}
                 value={formPassword}
@@ -543,7 +557,10 @@ export default function AdminUsersPage() {
 
           <FormField label={t.adminPages.users.departmentLabel} hint={t.adminPages.users.departmentHint}>
             <input
+              id="create-user-department"
+              name="department"
               type="text"
+              autoComplete="organization"
               list="kcic-departments-list"
               placeholder={t.adminPages.users.departmentPlaceholder}
               value={formDepartment}
@@ -571,6 +588,8 @@ export default function AdminUsersPage() {
                 </div>
                 <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold">
                   <input
+                    id="create-user-allow-dup-dept"
+                    name="allowDuplicateDepartment"
                     type="checkbox"
                     checked={formAllowDuplicateDept}
                     onChange={(e) => setFormAllowDuplicateDept(e.target.checked)}
@@ -615,7 +634,10 @@ export default function AdminUsersPage() {
         <form onSubmit={handleEditSubmit} className="space-y-4">
           <FormField label={t.adminPages.users.fullNameLabel} required>
             <input
+              id="edit-user-name"
+              name="editName"
               type="text"
+              autoComplete="name"
               required
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
@@ -625,7 +647,10 @@ export default function AdminUsersPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label={t.adminPages.users.phoneLabel} required>
               <input
+                id="edit-user-phone"
+                name="editPhone"
                 type="tel"
+                autoComplete="tel"
                 required
                 value={editPhone}
                 onChange={(e) => setEditPhone(e.target.value)}
@@ -635,6 +660,8 @@ export default function AdminUsersPage() {
 
             <FormField label={t.adminPages.users.assignRoleLabel} required>
               <select
+                id="edit-user-role"
+                name="editRoleId"
                 required
                 value={editRoleId}
                 onChange={(e) => setEditRoleId(e.target.value)}
@@ -650,7 +677,10 @@ export default function AdminUsersPage() {
 
           <FormField label={t.adminPages.users.departmentLabel} hint={t.adminPages.users.departmentHint}>
             <input
+              id="edit-user-department"
+              name="editDepartment"
               type="text"
+              autoComplete="organization"
               list="kcic-departments-list"
               placeholder={t.adminPages.users.departmentPlaceholder}
               value={editDepartment}
@@ -678,6 +708,8 @@ export default function AdminUsersPage() {
                 </div>
                 <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold">
                   <input
+                    id="edit-user-allow-dup-dept"
+                    name="editAllowDuplicateDepartment"
                     type="checkbox"
                     checked={editAllowDuplicateDept}
                     onChange={(e) => setEditAllowDuplicateDept(e.target.checked)}

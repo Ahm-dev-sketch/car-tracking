@@ -5,6 +5,8 @@ import { useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { FleetMap, VehicleMarkerData, RoutePoint } from '@/components/map';
 import { useRealtime } from '@/hooks/useRealtime';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
+import { fetchTrackingConfigCached } from '@/lib/client-api-cache';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { MovementBadge } from '@/components/ui/MovementBadge';
 import { GPSBadge } from '@/components/ui/GPSBadge';
@@ -77,6 +79,17 @@ function UserTrackingContent() {
   const [activeBookings, setActiveBookings] = useState<ActiveBookingInfo[]>([]);
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [trackingConfig, setTrackingConfig] = useState({ tripIntervalSec: 5, idleIntervalSec: 20 });
+
+  useEffect(() => {
+    let active = true;
+    void fetchTrackingConfigCached().then((cfg) => {
+      if (active) setTrackingConfig(cfg);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Fetch active bookings
   const fetchActiveBookings = useCallback(async (signal: AbortSignal) => {
@@ -144,35 +157,25 @@ function UserTrackingContent() {
     }
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let fetching = false;
-    const poll = async (force = false) => {
-      if (fetching) return;
-      if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      fetching = true;
-      try {
-        await Promise.all([fetchLiveTracking(controller.signal), fetchActiveBookings(controller.signal)]);
-      } finally {
-        fetching = false;
-      }
-    };
-    const handleVisibilityChange = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        void poll(true);
-      }
-    };
-    void poll(true);
-    const interval = setInterval(() => {
-      void poll();
-    }, 10000);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      controller.abort();
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [fetchLiveTracking, fetchActiveBookings]);
+  const hasActiveTrip = activeBookings.some((b) =>
+    ['DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(b.status)
+  );
+  const livePollIntervalMs = hasActiveTrip
+    ? Math.max(5_000, trackingConfig.tripIntervalSec * 1000)
+    : Math.max(10_000, Math.min(20_000, trackingConfig.idleIntervalSec * 1000));
+
+  const pollTracking = useCallback(
+    async (signal: AbortSignal) => {
+      await Promise.all([fetchLiveTracking(signal), fetchActiveBookings(signal)]);
+    },
+    [fetchLiveTracking, fetchActiveBookings]
+  );
+
+  useVisibilityPolling(pollTracking, {
+    intervalMs: livePollIntervalMs,
+    cooldownMs: 8_000,
+    immediate: true,
+  });
 
   // Connect to realtime WS
   const vehicleIds = useMemo(() => liveVehicles.map((v) => v.vehicleId), [liveVehicles]);

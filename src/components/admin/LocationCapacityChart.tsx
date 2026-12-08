@@ -417,12 +417,14 @@ export function LocationCapacityChart({
                 <div className="flex gap-1.5">
                   <Link
                     href={`/admin/vehicles?locationId=${loc.locationId}`}
+                    prefetch={false}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                   >
                     {t.admin.locationChart.fleetLink} <span className="font-mono tabular-nums">({loc.vehicles})</span>
                   </Link>
                   <Link
                     href={`/admin/bookings?locationId=${loc.locationId}`}
+                    prefetch={false}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                   >
                     {t.admin.locationChart.bookingsLink} <span className="font-mono tabular-nums">({loc.bookings})</span>

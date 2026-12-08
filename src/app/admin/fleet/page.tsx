@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'reac
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FleetMap, VehicleMarkerData, getVehicleConditionVisual } from '@/components/map';
 import { useRealtime } from '@/hooks/useRealtime';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
+import { fetchOperationalLocationsCached, fetchTrackingConfigCached } from '@/lib/client-api-cache';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LocationBadge } from '@/components/ui/LocationBadge';
 import { MovementBadge } from '@/components/ui/MovementBadge';
@@ -48,21 +50,22 @@ function AdminFleetMapContent() {
   const [statusFilter, setStatusFilter] = useState<FleetStatusFilter>('ALL');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [livePollIntervalMs, setLivePollIntervalMs] = useState(20_000);
 
-  // Load locations
+  // Load locations & live tracking config (cached for session)
   useEffect(() => {
-    async function loadLocations() {
-      try {
-        const res = await fetch('/api/locations');
-        if (res.ok) {
-          const json = await res.json();
-          setLocations(json.data || []);
-        }
-      } catch {
-        // ignore
+    let active = true;
+    void fetchOperationalLocationsCached().then((list) => {
+      if (active) setLocations(list);
+    });
+    void fetchTrackingConfigCached().then((cfg) => {
+      if (active && cfg.idleIntervalSec > 0) {
+        setLivePollIntervalMs(cfg.idleIntervalSec * 1000);
       }
-    }
-    loadLocations();
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const syncUrlParams = (newParams: Record<string, string>) => {
@@ -210,30 +213,11 @@ function AdminFleetMapContent() {
     }
   }, [locationFilter]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let fetching = false;
-    const poll = async () => {
-      if (fetching) return;
-      fetching = true;
-      try {
-        await fetchLiveFleet(controller.signal);
-      } finally {
-        fetching = false;
-      }
-    };
-    void poll();
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void poll();
-      }
-    }, 20000);
-
-    return () => {
-      controller.abort();
-      clearInterval(interval);
-    };
-  }, [fetchLiveFleet]);
+  useVisibilityPolling(fetchLiveFleet, {
+    intervalMs: livePollIntervalMs,
+    cooldownMs: 8_000,
+    immediate: true,
+  });
 
   // Admin subscribes to all realtime telemetry via useRealtime
   const { vehicles: realtimeVehicles, connectionState } = useRealtime();

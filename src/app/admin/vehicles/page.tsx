@@ -16,6 +16,8 @@ import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateStatus, translateTransmission, translateVehicleType } from '@/lib/i18n';
 import { formatBookingDateTime } from '@/lib/booking-time';
 import { FleetUtilizationPanel } from '@/components/admin/FleetUtilizationPanel';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
+import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
 
 interface OperationalLocation {
   id: string;
@@ -194,20 +196,15 @@ function AdminVehiclesContent() {
   const [isAssigning, setIsAssigning] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
 
-  // Load operational locations
+  // Load operational locations (5-minute cached client fetch)
   useEffect(() => {
-    async function loadLocations() {
-      try {
-        const res = await fetch('/api/locations');
-        if (res.ok) {
-          const json = await res.json();
-          setLocations(json.data || []);
-        }
-      } catch {
-        // ignore
-      }
-    }
-    loadLocations();
+    let active = true;
+    void fetchOperationalLocationsCached().then((list) => {
+      if (active) setLocations(list);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const searchRef = useRef(search);
@@ -309,42 +306,29 @@ function AdminVehiclesContent() {
   }, [fetchRelocations]);
 
   // Keep vehicle pool & relocations live without manual refresh
-  useEffect(() => {
-    const isInteracting =
-      isModalOpen ||
+  const isInteracting = Boolean(
+    isModalOpen ||
       deactivatingVehicle ||
       assigningVehicle ||
       isRelocateModalOpen ||
       startingRelocation ||
       completingRelocation ||
-      cancellingRelocation;
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible' && !isInteracting) {
-        if (activeTab === 'relocations') {
-          void fetchRelocations(relocationPage, true);
-        } else {
-          void fetchVehicles(page, true);
-        }
-      }
-    }, 20000);
+      cancellingRelocation
+  );
+  const pollVehiclesOrRelocations = useCallback(async () => {
+    if (activeTab === 'relocations') {
+      await fetchRelocations(relocationPage, true);
+    } else {
+      await fetchVehicles(page, true);
+    }
+  }, [activeTab, fetchRelocations, relocationPage, fetchVehicles, page]);
 
-    return () => {
-      clearInterval(interval);
-    };
-  }, [
-    fetchVehicles,
-    fetchRelocations,
-    page,
-    relocationPage,
-    activeTab,
-    isModalOpen,
-    deactivatingVehicle,
-    assigningVehicle,
-    isRelocateModalOpen,
-    startingRelocation,
-    completingRelocation,
-    cancellingRelocation,
-  ]);
+  useVisibilityPolling(pollVehiclesOrRelocations, {
+    intervalMs: 35_000,
+    cooldownMs: 8_000,
+    immediate: false,
+    enabled: !isInteracting,
+  });
 
   const handleOpenAdd = () => {
     setEditingVehicle(null);

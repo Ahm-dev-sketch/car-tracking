@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSession, signOut } from 'next-auth/react';
@@ -9,6 +9,8 @@ import { Drawer } from '@/components/ui/Drawer';
 import { Icon } from '@/components/ui/Icon';
 import { GreetingClock } from '@/components/ui/GreetingClock';
 import { resetInstallDismissal } from '@/components/providers/InstallPrompt';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
+import { fetchDeduplicated } from '@/lib/client-api-cache';
 import { onExplicitLogout } from '@/lib/auth-lifecycle';
 import { applyPendingOfflineBadgeDeduction } from '@/lib/user-booking-badge';
 import { getNavigation, isNavigationActive } from './navigation';
@@ -67,108 +69,111 @@ export function NavBar() {
     window.dispatchEvent(new Event(THEME_EVENT));
   };
 
-  useEffect(() => {
-    if (!session?.user) return;
-    let cancelled = false;
-    const loadNotifications = async () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      try {
-        const response = await fetch('/api/notifications?limit=8');
-        if (response.ok) {
+  const sessionUserId = session?.user?.id ?? '';
+  const hasSessionUser = Boolean(session?.user);
+
+  const loadNotifications = useCallback(async (signal?: AbortSignal) => {
+    if (!hasSessionUser) return;
+    try {
+      const data = await fetchDeduplicated<NotificationItem[]>(
+        'nav:notifications:limit=8',
+        async () => {
+          const response = await fetch('/api/notifications?limit=8', { signal });
+          if (!response.ok) return [];
           const json = await response.json();
-          if (!cancelled) setNotifications(json.data || []);
-        }
-      } catch {
-        // Keep the last notifications visible during a connection interruption.
-      }
-    };
-    const initialTimer = setTimeout(() => {
-      void loadNotifications();
-    }, 300);
-    const interval = setInterval(() => {
-      void loadNotifications();
-    }, 15000);
-    return () => { cancelled = true; clearTimeout(initialTimer); clearInterval(interval); };
-  }, [session?.user]);
+          return json.data || [];
+        },
+        { ttlMs: 10_000 }
+      );
+      setNotifications(data);
+    } catch {
+      // Keep the last notifications visible during a connection interruption.
+    }
+  }, [hasSessionUser]);
+
+  useVisibilityPolling(loadNotifications, {
+    intervalMs: 35_000,
+    cooldownMs: 8_000,
+    initialDelayMs: 300,
+    enabled: hasSessionUser,
+  });
 
   const isActionBadgeTarget = (href: string) =>
     (role === 'ADMIN' && href === '/admin/bookings') ||
     (role === 'USER' && href === '/user/bookings');
   const effectivePendingActionCount =
-    session?.user && (role === 'ADMIN' || role === 'USER') ? pendingActionCount : 0;
+    hasSessionUser && (role === 'ADMIN' || role === 'USER') ? pendingActionCount : 0;
   const badgeText = effectivePendingActionCount > 99 ? '99+' : effectivePendingActionCount;
   const badgeAriaLabel =
     role === 'ADMIN'
       ? format(t.nav.adminActionAria, { count: effectivePendingActionCount })
       : format(t.nav.userActionAria, { count: effectivePendingActionCount });
 
-  useEffect(() => {
-    const endpoint =
-      role === 'ADMIN'
-        ? '/api/admin/bookings/action-required'
-        : role === 'USER'
-        ? '/api/user/bookings/action-required'
-        : null;
+  const actionRequiredEndpoint =
+    role === 'ADMIN'
+      ? '/api/admin/bookings/action-required'
+      : role === 'USER'
+      ? '/api/user/bookings/action-required'
+      : null;
 
-    if (!session?.user || !endpoint) {
-      return;
-    }
-
-    let cancelled = false;
-    const loadPendingCount = async () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  const loadPendingCount = useCallback(
+    async (signal?: AbortSignal, force = false) => {
+      if (!hasSessionUser || !actionRequiredEndpoint) return;
       try {
-        const response = await fetch(endpoint);
-        if (response.ok) {
-          const json = await response.json();
-          if (!cancelled && typeof json.data?.count === 'number' && !json.warning) {
-            const count =
-              role === 'USER'
-                ? applyPendingOfflineBadgeDeduction(json.data.count, session.user.id)
-                : json.data.count;
-            setPendingActionCount(count);
-          }
+        const countValue = await fetchDeduplicated<number | null>(
+          `nav:action-required:${actionRequiredEndpoint}`,
+          async () => {
+            const response = await fetch(actionRequiredEndpoint, { signal });
+            if (!response.ok) return null;
+            const json = await response.json();
+            if (typeof json.data?.count === 'number' && !json.warning) {
+              return json.data.count as number;
+            }
+            return null;
+          },
+          { ttlMs: 10_000, force }
+        );
+        if (typeof countValue === 'number') {
+          const count =
+            role === 'USER'
+              ? applyPendingOfflineBadgeDeduction(countValue, sessionUserId)
+              : countValue;
+          setPendingActionCount(count);
         }
       } catch {
         // Keep previous count on connection interruption.
       }
-    };
+    },
+    [hasSessionUser, sessionUserId, actionRequiredEndpoint, role]
+  );
 
-    const initialTimer = setTimeout(() => {
-      void loadPendingCount();
-    }, 600);
-    const interval = setInterval(() => {
-      void loadPendingCount();
-    }, 25000);
-    const onVisibilityChange = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        void loadPendingCount();
-      }
-    };
+  useVisibilityPolling((signal) => loadPendingCount(signal, false), {
+    intervalMs: 35_000,
+    cooldownMs: 8_000,
+    initialDelayMs: 600,
+    enabled: Boolean(hasSessionUser && actionRequiredEndpoint),
+  });
+
+  useEffect(() => {
+    if (!hasSessionUser || !actionRequiredEndpoint) return;
     const onBookingChanged = (event: Event) => {
       const detail = event instanceof CustomEvent ? (event.detail as { count?: unknown } | null) : null;
       if (detail && typeof detail.count === 'number') {
         const count =
           role === 'USER'
-            ? applyPendingOfflineBadgeDeduction(detail.count, session.user.id)
+            ? applyPendingOfflineBadgeDeduction(detail.count, sessionUserId)
             : detail.count;
         setPendingActionCount(count);
         return;
       }
-      void loadPendingCount();
+      void loadPendingCount(undefined, true);
     };
 
-    document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('bookings:changed', onBookingChanged);
-
     return () => {
-      cancelled = true;
-      clearTimeout(initialTimer);
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('bookings:changed', onBookingChanged);
     };
-  }, [session?.user, session?.user?.id, role]);
+  }, [hasSessionUser, sessionUserId, actionRequiredEndpoint, role, loadPendingCount]);
 
   const markNotificationRead = async (id: string) => {
     try {
@@ -190,12 +195,13 @@ export function NavBar() {
             <span className="text-lg font-semibold tracking-tight text-slate-900">KCIC <span className="font-bold text-brand-500 dark:text-rose-400">Fleet</span></span>
           </Link>
           <nav className="hidden items-center gap-0.5 lg:flex" aria-label={t.nav.mainNavAria}>
-            {links.map((link) => {
+            {links.map((link, idx) => {
               const showBadge = isActionBadgeTarget(link.href) && effectivePendingActionCount > 0;
               return (
                 <Link
                   key={link.href}
                   href={link.href}
+                  prefetch={idx === 0 ? undefined : false}
                   className="desktop-link relative inline-flex items-center gap-1.5"
                   aria-current={isNavigationActive(pathname, link.href) ? 'page' : undefined}
                 >
@@ -232,13 +238,14 @@ export function NavBar() {
       </header>
 
       <nav className="mobile-dock" aria-label={t.nav.mobileNavAria}>
-        {dockLinks.map((link) => {
+        {dockLinks.map((link, idx) => {
           const isActive = isNavigationActive(pathname, link.href);
           const showBadge = isActionBadgeTarget(link.href) && effectivePendingActionCount > 0;
           return (
             <Link
               key={link.href}
               href={link.href}
+              prefetch={idx === 0 ? undefined : false}
               className="dock-tab"
               aria-current={isActive ? 'page' : undefined}
               aria-label={link.label}
@@ -294,6 +301,7 @@ export function NavBar() {
               <Link
                 key={link.href}
                 href={link.href}
+                prefetch={false}
                 onClick={() => setMenuOpen(false)}
                 aria-current={active ? 'page' : undefined}
                 className={`relative flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${

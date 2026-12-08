@@ -404,7 +404,10 @@ export function ChatDrawer({
           )}
           <div className="flex items-center gap-2">
             <input
+              id="chat-drawer-message"
+              name="message"
               type="text"
+              autoComplete="off"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder={format(t.comms.messagePlaceholder, { name: partnerName })}

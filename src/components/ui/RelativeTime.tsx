@@ -27,8 +27,10 @@ export function RelativeTime({ date, className = '' }: { date: Date | string | n
   useEffect(() => {
     if (!date) return;
     const interval = setInterval(() => {
-      setTick((tick) => tick + 1);
-    }, 5000);
+      if (typeof document === 'undefined' || !document.hidden) {
+        setTick((tick) => tick + 1);
+      }
+    }, 10000);
     return () => clearInterval(interval);
   }, [date]);
 
@@ -36,6 +38,7 @@ export function RelativeTime({ date, className = '' }: { date: Date | string | n
 
   return (
     <time
+      suppressHydrationWarning
       dateTime={new Date(date).toISOString()}
       title={new Date(date).toLocaleString(locale === 'id' ? 'id-ID' : 'en-US')}
       className={`text-xs tabular-nums text-slate-500 ${className}`}

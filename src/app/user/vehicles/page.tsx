@@ -13,6 +13,7 @@ import { translateTransmission, translateVehicleType } from '@/lib/i18n';
 import { BookingModal, LocationOption } from '@/components/booking/BookingModal';
 import { Icon } from '@/components/ui/Icon';
 import { MotionBentoCard } from '@/components/ui/MotionBentoCard';
+import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
 
 interface VehicleLocation {
   id: string;
@@ -88,20 +89,15 @@ function UserVehiclesContent() {
     }
   }, []);
 
-  // Fetch operational locations for filter
+  // Fetch operational locations for filter (5-minute cached client fetch)
   useEffect(() => {
-    async function fetchLocations() {
-      try {
-        const res = await fetch('/api/locations');
-        if (res.ok) {
-          const json = await res.json();
-          setLocations(json.data || []);
-        }
-      } catch {
-        // ignore
-      }
-    }
-    fetchLocations();
+    let active = true;
+    void fetchOperationalLocationsCached().then((list) => {
+      if (active) setLocations(list.map((loc) => ({ ...loc, isActive: true })));
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const searchRef = useRef('');

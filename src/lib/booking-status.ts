@@ -30,6 +30,18 @@ export const TERMINAL_STATUSES: readonly string[] = [
   'ADMIN_INTERVENTION',
 ];
 
+/**
+ * Statuses during which the user↔driver chat is open: a driver is assigned and
+ * the trip is in motion. Once the trip ends (`PENDING_COMPLETION` onward) the
+ * driver conversation is closed.
+ */
+export const DRIVER_CHAT_STATUSES: readonly string[] = [
+  'DRIVER_ASSIGNED',
+  'DRIVER_EN_ROUTE',
+  'ARRIVED',
+  'IN_PROGRESS',
+];
+
 export interface NextDepartureInput {
   status: string;
   departureAt: string | Date;

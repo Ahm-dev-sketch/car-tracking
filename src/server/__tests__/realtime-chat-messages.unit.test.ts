@@ -47,6 +47,7 @@ import { GET, POST, PATCH } from '@/app/api/chat/messages/route';
 const participantBooking = (overrides: Record<string, unknown> = {}) => ({
   id: 'b-101',
   userId: 'user-1',
+  status: 'IN_PROGRESS',
   driver: { userId: 'driver-1' },
   ...overrides,
 });
@@ -651,4 +652,43 @@ it('returns 403 when USER POST omits scope', async () => {
   const res = await POST(req, undefined);
   expect(res.status).toBe(403);
   expect(mocks.chatCreate).not.toHaveBeenCalled();
+});
+
+it('closes the DRIVER_USER thread once the trip has ended (terminal status)', async () => {
+  mocks.user.mockResolvedValue({ id: 'user-1', name: 'John', role: 'USER' });
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking({ status: 'PENDING_COMPLETION' }));
+  mocks.tripFindFirst.mockResolvedValue(null);
+  mocks.driverFindFirst.mockResolvedValue(null);
+  mocks.chatCreate.mockResolvedValue({ id: 'msg-user' });
+
+  // Driver thread closed: USER cannot write DRIVER_USER.
+  let req = new NextRequest('https://example.test/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-101', scope: 'DRIVER_USER', message: 'Ke driver' }),
+  });
+  let res = await POST(req, undefined);
+  expect(res.status).toBe(403);
+
+  // Admin thread stays open: USER can still write ADMIN_USER.
+  req = new NextRequest('https://example.test/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-101', scope: 'ADMIN_USER', message: 'Ke admin' }),
+  });
+  res = await POST(req, undefined);
+  expect(res.status).toBe(201);
+  expect(mocks.chatCreate).toHaveBeenLastCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ scope: 'ADMIN_USER' }) })
+  );
+});
+
+it('rejects DRIVER from DRIVER_USER once the trip has ended', async () => {
+  mocks.user.mockResolvedValue({ id: 'driver-1', name: 'Budi', role: 'DRIVER' });
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking({ status: 'COMPLETED' }));
+
+  const req = new NextRequest('https://example.test/api/chat/messages?bookingId=b-101');
+  const res = await GET(req, undefined);
+  expect(res.status).toBe(403);
+  expect(mocks.chatFindMany).not.toHaveBeenCalled();
 });

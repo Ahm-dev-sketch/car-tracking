@@ -23,6 +23,7 @@ import {
   formatJakartaTime,
   isLastMinuteBooking,
 } from '@/lib/booking-time';
+import { DRIVER_CHAT_STATUSES } from '@/lib/booking-status';
 import { saveSnapshot, getSnapshot, getOfflineQueue, processOfflineQueue } from '@/lib/offline-sync';
 import {
   clearPendingRejectedAcks,
@@ -115,7 +116,8 @@ function BookingChatButtons({
   variant?: 'compact' | 'full';
   onOpen: (booking: Booking, scope: ChatScope) => void;
 }) {
-  const hasDriver = Boolean(booking.driver?.user?.id);
+  const hasDriver =
+    Boolean(booking.driver?.user?.id) && DRIVER_CHAT_STATUSES.includes(booking.status);
   const unread = booking.unreadChatCount ?? 0;
   const full = variant === 'full';
 

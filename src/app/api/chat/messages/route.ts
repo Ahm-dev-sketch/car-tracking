@@ -4,6 +4,7 @@ import { getSessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { broadcastRealtimeEvent } from '@/server/realtime/supabase-broadcast';
 import { z } from 'zod';
+import { DRIVER_CHAT_STATUSES } from '@/lib/booking-status';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +28,7 @@ const sendMessageSchema = z.object({
 interface ResolvedBooking {
   id: string;
   userId: string;
+  status: string;
   driver: { userId: string } | null;
 }
 
@@ -127,7 +129,7 @@ async function authorizeChat(
 
   const booking = await prisma.booking.findUnique({
     where: { id: bid },
-    select: { id: true, userId: true, driver: { select: { userId: true } } },
+    select: { id: true, userId: true, status: true, driver: { select: { userId: true } } },
   });
 
   if (!booking) {
@@ -143,11 +145,19 @@ async function authorizeChat(
     throw new ApiError(403, 'FORBIDDEN', FORBIDDEN_MESSAGE);
   }
 
+  const allowedScopes = allowedScopesFor(user.role).filter(
+    (scope) => scope !== 'DRIVER_USER' || DRIVER_CHAT_STATUSES.includes(booking.status)
+  );
+
+  if (allowedScopes.length === 0) {
+    throw new ApiError(403, 'FORBIDDEN', FORBIDDEN_MESSAGE);
+  }
+
   return {
     bookingId: bid,
     tripId: tid,
     booking,
-    allowedScopes: allowedScopesFor(user.role),
+    allowedScopes,
   };
 }
 

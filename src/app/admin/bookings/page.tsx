@@ -122,6 +122,40 @@ interface LocationOption {
   code: string;
 }
 
+type BookingTabKey = 'ALL' | 'APPROVAL' | 'ACTIVE' | 'NOTA' | 'HISTORY';
+
+const BOOKING_TAB_STATUSES: Record<Exclude<BookingTabKey, 'ALL'>, string> = {
+  APPROVAL: 'PENDING,ADMIN_INTERVENTION',
+  ACTIVE:
+    'APPROVED,SEARCHING_DRIVER,DRIVER_NOTIFIED,DRIVER_ASSIGNED,DRIVER_EN_ROUTE,ARRIVED,IN_PROGRESS',
+  NOTA: 'PENDING_COMPLETION',
+  HISTORY: 'COMPLETED,CANCELLED,REJECTED,NO_DRIVER_AVAILABLE',
+};
+
+function resolveTabFromStatus(statusValue: string, tabParam: string | null): BookingTabKey {
+  if (tabParam === 'APPROVAL' || tabParam === 'ACTIVE' || tabParam === 'NOTA' || tabParam === 'HISTORY') {
+    return tabParam;
+  }
+  if (!statusValue) return 'ALL';
+  if (statusValue === 'PENDING' || statusValue === 'ADMIN_INTERVENTION') return 'APPROVAL';
+  if (statusValue === 'PENDING_COMPLETION') return 'NOTA';
+  if (['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_DRIVER_AVAILABLE'].includes(statusValue)) {
+    return 'HISTORY';
+  }
+  return 'ACTIVE';
+}
+
+function extractUserBookingNotes(rawNotes?: string | null): string {
+  if (!rawNotes) return '';
+  const cleaned = rawNotes
+    .replace(
+      /\[(?:Drop-off Service|Layanan Drop Off|Standby Service|Layanan Standby)\s*-[^\]]*\]/gi,
+      ''
+    )
+    .trim();
+  return cleaned;
+}
+
 function AdminBookingsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -137,10 +171,29 @@ function AdminBookingsContent() {
   const [page, setPage] = useState(1);
 
   // Filters synced with URL
-  const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || '');
+  const initialStatus = searchParams.get('status') || '';
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
+  const [statusTab, setStatusTab] = useState<BookingTabKey>(() =>
+    resolveTabFromStatus(initialStatus, searchParams.get('tab'))
+  );
   const [locationFilter, setLocationFilter] = useState(
     searchParams.get('locationId') || searchParams.get('location_id') || ''
   );
+  const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openActionMenuId) return;
+    const closeMenu = () => setOpenActionMenuId(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeMenu();
+    };
+    window.addEventListener('click', closeMenu);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('click', closeMenu);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openActionMenuId]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -300,7 +353,11 @@ interface UnitAssignDraft {
         page: String(targetPage),
         limit: '50',
       });
-      if (statusFilter) params.set('status', statusFilter);
+      if (statusFilter) {
+        params.set('status', statusFilter);
+      } else if (statusTab !== 'ALL') {
+        params.set('statuses', BOOKING_TAB_STATUSES[statusTab]);
+      }
       if (locationFilter) params.set('locationId', locationFilter);
 
       const res = await fetch(`/api/bookings?${params.toString()}`);
@@ -331,18 +388,19 @@ interface UnitAssignDraft {
     } finally {
       setIsLoading(false);
     }
-  }, [statusFilter, locationFilter, t.adminPages.bookings.failedLoad, t.adminPages.bookings.networkLoadError, t.common.offlineFallback]);
+  }, [statusFilter, statusTab, locationFilter, t.adminPages.bookings.failedLoad, t.adminPages.bookings.networkLoadError, t.common.offlineFallback]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       void fetchBookings(1);
       syncUrlParams({
         status: statusFilter,
+        tab: statusTab !== 'ALL' && !statusFilter ? statusTab : '',
         locationId: locationFilter,
       });
     }, 0);
     return () => clearTimeout(timer);
-  }, [fetchBookings, syncUrlParams, statusFilter, locationFilter]);
+  }, [fetchBookings, syncUrlParams, statusFilter, statusTab, locationFilter]);
 
   // Re-sync offline queue when connection returns or another tab signals completion
   useEffect(() => {
@@ -935,56 +993,60 @@ interface UnitAssignDraft {
     },
     {
       header: t.adminPages.bookings.colRoute,
-      cell: (b) => (
-        <div className="max-w-[240px] space-y-1.5">
-          <div>
-            <div className="truncate font-medium text-slate-900">{b.pickupLocation}</div>
-            <div className="flex items-center gap-1 truncate text-xs text-slate-500">
-              <Icon name="arrow" className="size-3 shrink-0 text-slate-400" />
-              <span className="truncate">{b.destination}</span>
-            </div>
-          </div>
-          {b.notes?.trim() && (
-            <div className="flex items-start gap-1.5 rounded-lg border border-amber-300 border-l-4 border-l-brand-700 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-950">
-              <Icon name="alert" className="mt-0.5 size-3.5 shrink-0 text-amber-700" />
-              <div className="min-w-0 leading-snug">
-                <span className="block text-[9px] font-bold uppercase tracking-wider text-brand-700">
-                  {t.adminPages.bookings.userNotesCalloutLabel}
-                </span>
-                <span className="line-clamp-2 wrap-anywhere font-medium">{b.notes}</span>
+      cell: (b) => {
+        const userNote = extractUserBookingNotes(b.notes);
+        return (
+          <div className="max-w-[230px] space-y-1">
+            <div>
+              <div className="truncate font-medium text-slate-900">{b.pickupLocation}</div>
+              <div className="flex items-center gap-1 truncate text-xs text-slate-500">
+                <Icon name="arrow" className="size-3 shrink-0 text-slate-400" />
+                <span className="truncate">{b.destination}</span>
               </div>
             </div>
-          )}
-        </div>
-      ),
+            {userNote && (
+              <div
+                title={userNote}
+                className="flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50/75 px-2 py-1 text-[11px] text-amber-950"
+              >
+                <Icon name="alert" className="size-3 shrink-0 text-amber-700" />
+                <span className="truncate font-medium">{userNote}</span>
+              </div>
+            )}
+          </div>
+        );
+      },
     },
     {
       header: t.adminPages.bookings.colBookedAt,
-      cell: (b) => (
-        <div className="text-xs tabular-nums">
-          <div className="font-medium text-slate-900">
-            {formatJakartaDate(b.createdAt, locale, { includeYear: true })}
+      cell: (b) => {
+        const isLastMinute = isLastMinuteBooking(b.createdAt, b.departureAt);
+        return (
+          <div className="space-y-0.5 text-xs tabular-nums whitespace-nowrap">
+            <div className="font-medium text-slate-900">
+              {formatJakartaDate(b.createdAt, locale, { includeYear: true })}
+            </div>
+            <div className="flex items-center gap-1.5 text-slate-500">
+              <span>{formatJakartaTime(b.createdAt, locale)}</span>
+              {isLastMinute && (
+                <span
+                  title={t.adminPages.bookings.lastMinuteTooltip}
+                  className="inline-flex items-center rounded border border-warning-200 bg-warning-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-warning-700"
+                >
+                  {t.adminPages.bookings.lastMinuteBadge}
+                </span>
+              )}
+            </div>
           </div>
-          <div className="text-slate-500">
-            {formatJakartaTime(b.createdAt, locale)}
-          </div>
-          {isLastMinuteBooking(b.createdAt, b.departureAt) && (
-            <span
-              title={t.adminPages.bookings.lastMinuteTooltip}
-              className="mt-1 inline-flex items-center rounded border border-warning-200 bg-warning-50 px-1.5 py-0.5 text-[10px] font-semibold text-warning-700"
-            >
-              {t.adminPages.bookings.lastMinuteBadge}
-            </span>
-          )}
-        </div>
-      ),
+        );
+      },
     },
     {
       header: t.adminPages.bookings.colDeparture,
       cell: (b) => (
-        <div className="text-xs tabular-nums">
+        <div className="space-y-0.5 text-xs tabular-nums whitespace-nowrap">
           <div className="font-medium text-slate-900">
-            {formatJakartaDate(b.departureAt, locale)}
+            {formatJakartaDate(b.departureAt, locale, { includeYear: true })}
           </div>
           <div className="text-slate-500">
             {formatJakartaTime(b.departureAt, locale)}
@@ -1110,6 +1172,7 @@ interface UnitAssignDraft {
     },
     {
       header: t.adminPages.bookings.colActions,
+      className: 'text-right',
       cell: (b) => {
         const packageUnits = b.groupUnits && b.groupUnits.length > 1 ? b.groupUnits : [b];
         const needsAssign = packageUnits.some((u) =>
@@ -1128,134 +1191,218 @@ interface UnitAssignDraft {
             'ADMIN_INTERVENTION',
           ].includes(u.status)
         );
+        const readyGroupCount =
+          b.groupUnits?.filter(
+            (u) => u.status === 'PENDING_COMPLETION' && Boolean(u.notaDinasUrl) && !u.rejectedReason
+          ).length ?? 0;
+        const canApproveCompletion =
+          b.status === 'PENDING_COMPLETION' && Boolean(b.notaDinasUrl) && !b.rejectedReason;
+        const isMenuOpen = openActionMenuId === b.id;
+        const unreadCount = b.unreadChatCount ?? 0;
 
-        return (
-          <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-            {needsAssign && (
-              <button
-                type="button"
-                onClick={() => handleOpenIntervention(b)}
-                className="cursor-pointer rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
-              >
-                {t.adminPages.bookings.assignDriverBtn}
-              </button>
-            )}
-            {allAssigned && (
-              <button
-                type="button"
-                onClick={() => handleOpenIntervention(b, true)}
-                className="cursor-pointer rounded-lg border border-brand-200 bg-white px-2.5 py-1 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-50"
-              >
-                {t.adminPages.bookings.reassignBtn}
-              </button>
-            )}
-            {hasPending && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRejectingPendingBooking(b);
-                  setRejectPendingReason('');
-                  setRejectPendingError(null);
-                }}
-                className="cursor-pointer rounded-lg border border-danger-200 bg-white px-2.5 py-1 text-xs font-semibold text-danger-700 transition-colors hover:bg-danger-50"
-              >
-                {t.adminPages.bookings.rejectBtn}
-              </button>
-            )}
-            {b.status === 'PENDING_COMPLETION' && (
-              b.rejectedReason ? (
-                <div className="flex items-center gap-1.5">
-                  <span className="rounded-lg border border-danger-200 bg-danger-50 px-2 py-1 text-[11px] font-medium text-danger-700">
-                    {t.adminPages.bookings.awaitingUserRevision}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRejectingBooking(b);
-                      setRejectReason(b.rejectedReason || '');
-                      setRejectError(null);
-                    }}
-                    className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
-                  >
-                    {t.adminPages.bookings.editReasonBtn}
-                  </button>
-                </div>
-              ) : b.notaDinasUrl ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleApproveCompletion(b.id)}
-                    disabled={approvingBookingId === b.id}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
-                  >
-                    {approvingBookingId === b.id && <Spinner size="sm" className="text-white" />}
-                    <span>{t.adminPages.bookings.approveDoneBtn}</span>
-                  </button>
-                  {(b.groupUnits?.filter((u) => u.status === 'PENDING_COMPLETION' && Boolean(u.notaDinasUrl) && !u.rejectedReason).length ?? 0) > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleApproveCompletion(b.id, true)}
-                      disabled={approvingBookingId === b.id}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100 disabled:opacity-50"
-                    >
-                      <span>
-                        {format(t.adminPages.bookings.approveAllGroupBtn, {
-                          count:
-                            b.groupUnits?.filter(
-                              (u) => u.status === 'PENDING_COMPLETION' && Boolean(u.notaDinasUrl) && !u.rejectedReason
-                            ).length ?? 1,
-                        })}
-                      </span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRejectingBooking(b);
-                      setRejectReason('');
-                      setRejectError(null);
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-danger-200 bg-white px-2.5 py-1 text-xs font-semibold text-danger-700 transition-colors hover:bg-danger-50"
-                  >
-                    <Icon name="close" className="size-3.5" />
-                    <span>{t.adminPages.bookings.rejectNotaBtn}</span>
-                  </button>
-                </>
-              ) : (
-                <span className="rounded-lg border border-warning-200 bg-warning-50 px-2.5 py-1 text-[11px] font-medium text-warning-700" title={t.adminPages.bookings.waitingNotaTitle}>
-                  {t.adminPages.bookings.waitingNotaTag}
-                </span>
-              )
-            )}
+        // Determine the single clearest primary CTA for this booking row
+        let primaryAction: React.ReactNode;
+        let primaryKind: 'assign' | 'approve' | 'reassign' | 'details' = 'details';
+
+        if (needsAssign) {
+          primaryKind = 'assign';
+          primaryAction = (
             <button
               type="button"
-              onClick={() => handleOpenChat(b)}
-              className="relative inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+              onClick={() => handleOpenIntervention(b)}
+              className="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg bg-[#991B1B] px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-800 whitespace-nowrap"
             >
-              <Icon name="message" className="size-3.5" />
-              <span>{t.adminPages.bookings.chatPicBtn}</span>
-              {(b.unreadChatCount ?? 0) > 0 && (
-                <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
-                  {b.unreadChatCount}
-                </span>
-              )}
+              {t.adminPages.bookings.assignDriverBtn}
             </button>
+          );
+        } else if (canApproveCompletion) {
+          primaryKind = 'approve';
+          primaryAction = (
+            <button
+              type="button"
+              onClick={() => handleApproveCompletion(b.id, readyGroupCount > 1)}
+              disabled={approvingBookingId === b.id}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-[#991B1B] px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-800 disabled:opacity-50 whitespace-nowrap"
+            >
+              {approvingBookingId === b.id && <Spinner size="sm" className="text-white" />}
+              <span>
+                {readyGroupCount > 1
+                  ? format(t.adminPages.bookings.approveAllGroupBtn, { count: readyGroupCount })
+                  : t.adminPages.bookings.approveDoneBtn}
+              </span>
+            </button>
+          );
+        } else if (allAssigned) {
+          primaryKind = 'reassign';
+          primaryAction = (
+            <button
+              type="button"
+              onClick={() => handleOpenIntervention(b, true)}
+              className="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg border border-brand-200 bg-white px-3 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-50 whitespace-nowrap"
+            >
+              {t.adminPages.bookings.reassignBtn}
+            </button>
+          );
+        } else {
+          primaryKind = 'details';
+          primaryAction = (
             <button
               type="button"
               onClick={() => setSelectedBooking(b)}
-              className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+              className="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
             >
               {t.adminPages.bookings.detailsBtn}
             </button>
-            {canCancel && (
+          );
+        }
+
+        return (
+          <div
+            className="relative inline-flex items-center justify-end gap-1.5 whitespace-nowrap"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {primaryAction}
+
+            {/* Chat Icon Trigger with unread indicator */}
+            <button
+              type="button"
+              onClick={() => handleOpenChat(b)}
+              title={t.adminPages.bookings.chatPicBtn}
+              aria-label={t.adminPages.bookings.chatPicBtn}
+              className="relative inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+            >
+              <Icon name="message" className="size-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-[#991B1B] px-1 py-0.5 text-[9px] font-bold leading-none text-white tabular-nums">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            {/* Secondary Actions Dropdown */}
+            <div className="relative">
               <button
                 type="button"
-                onClick={() => setCancellingBooking(b)}
-                className="cursor-pointer rounded-lg border border-transparent px-2.5 py-1 text-xs font-medium text-danger-700 transition-colors hover:bg-danger-50"
+                aria-haspopup="menu"
+                aria-expanded={isMenuOpen}
+                aria-label={t.adminPages.bookings.moreActionsAria}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpenActionMenuId((prev) => (prev === b.id ? null : b.id));
+                }}
+                className={`inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
+                  isMenuOpen
+                    ? 'border-slate-300 bg-slate-100 text-slate-900'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
               >
-                {t.adminPages.bookings.cancelBtn}
+                <Icon name="more" className="size-4" />
               </button>
-            )}
+
+              {isMenuOpen && (
+                <div
+                  role="menu"
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute right-0 z-30 mt-1.5 w-48 origin-top-right rounded-xl border border-slate-200 bg-white py-1 text-left shadow-lg ring-1 ring-slate-950/5"
+                >
+                  {primaryKind !== 'details' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenActionMenuId(null);
+                        setSelectedBooking(b);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Icon name="info" className="size-3.5 text-slate-400" />
+                      <span>{t.adminPages.bookings.detailsBtn}</span>
+                    </button>
+                  )}
+
+                  {primaryKind === 'approve' && readyGroupCount > 1 && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenActionMenuId(null);
+                        void handleApproveCompletion(b.id, false);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Icon name="check" className="size-3.5 text-slate-400" />
+                      <span>{t.adminPages.bookings.approveDoneBtn}</span>
+                    </button>
+                  )}
+
+                  {b.status === 'PENDING_COMPLETION' && b.notaDinasUrl && !b.rejectedReason && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenActionMenuId(null);
+                        setRejectingBooking(b);
+                        setRejectReason('');
+                        setRejectError(null);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-xs font-medium text-danger-700 hover:bg-danger-50"
+                    >
+                      <Icon name="close" className="size-3.5" />
+                      <span>{t.adminPages.bookings.rejectNotaBtn}</span>
+                    </button>
+                  )}
+
+                  {b.status === 'PENDING_COMPLETION' && b.rejectedReason && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenActionMenuId(null);
+                        setRejectingBooking(b);
+                        setRejectReason(b.rejectedReason || '');
+                        setRejectError(null);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Icon name="alert" className="size-3.5 text-slate-400" />
+                      <span>{t.adminPages.bookings.editReasonBtn}</span>
+                    </button>
+                  )}
+
+                  {hasPending && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenActionMenuId(null);
+                        setRejectingPendingBooking(b);
+                        setRejectPendingReason('');
+                        setRejectPendingError(null);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-xs font-medium text-danger-700 hover:bg-danger-50"
+                    >
+                      <Icon name="close" className="size-3.5" />
+                      <span>{t.adminPages.bookings.rejectBtn}</span>
+                    </button>
+                  )}
+
+                  {canCancel && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenActionMenuId(null);
+                        setCancellingBooking(b);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-xs font-medium text-danger-700 hover:bg-danger-50"
+                    >
+                      <Icon name="close" className="size-3.5" />
+                      <span>{t.adminPages.bookings.cancelBtn}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         );
       },
@@ -1349,87 +1496,55 @@ interface UnitAssignDraft {
         </div>
       )}
 
-      {/* Filter and quick selection bar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Quick filter pills */}
-          <button
-            type="button"
-            onClick={() => setStatusFilter('')}
-            className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-              statusFilter === ''
-                ? 'border-brand-200 bg-brand-600 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {t.adminPages.bookings.pillAll}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('PENDING')}
-            className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-              statusFilter === 'PENDING'
-                ? 'border-warning-200 bg-warning-600 text-white'
-                : 'border-slate-200 bg-white text-warning-700 hover:bg-warning-50'
-            }`}
-          >
-            {translateStatus(locale, 'PENDING')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('ADMIN_INTERVENTION')}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-              statusFilter === 'ADMIN_INTERVENTION'
-                ? 'border-warning-200 bg-warning-600 text-white'
-                : 'border-slate-200 bg-white text-warning-700 hover:bg-warning-50'
-            }`}
-          >
-            <Icon name="alert" className="size-3.5 shrink-0" />
-            <span>{t.adminPages.bookings.pillIntervention}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('SEARCHING_DRIVER')}
-            className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-              statusFilter === 'SEARCHING_DRIVER'
-                ? 'border-warning-200 bg-warning-600 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {t.adminPages.bookings.pillSearching}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('IN_PROGRESS')}
-            className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-              statusFilter === 'IN_PROGRESS'
-                ? 'border-success-200 bg-success-600 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {t.adminPages.bookings.pillInProgress}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('PENDING_COMPLETION')}
-            className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-              statusFilter === 'PENDING_COMPLETION'
-                ? 'border-warning-200 bg-warning-600 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {t.adminPages.bookings.pillPendingNota}
-          </button>
+      {/* Unified Compact Filter Bar */}
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 xl:flex-row xl:items-center xl:justify-between">
+        <div
+          role="tablist"
+          aria-label={t.adminPages.bookings.statusFilterLabel}
+          className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1"
+        >
+          {(
+            [
+              { key: 'ALL', label: t.adminPages.bookings.pillAll, nextStatus: '' },
+              { key: 'APPROVAL', label: t.adminPages.bookings.tabAwaitingApproval, nextStatus: '' },
+              { key: 'ACTIVE', label: t.adminPages.bookings.tabActive, nextStatus: '' },
+              { key: 'NOTA', label: t.adminPages.bookings.tabAwaitingNota, nextStatus: 'PENDING_COMPLETION' },
+              { key: 'HISTORY', label: t.adminPages.bookings.tabHistory, nextStatus: '' },
+            ] as const
+          ).map((tab) => {
+            const isActive = statusTab === tab.key && (!statusFilter || tab.key === 'NOTA');
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => {
+                  setStatusTab(tab.key);
+                  setStatusFilter(tab.nextStatus);
+                }}
+                className={`h-7 cursor-pointer rounded-md px-2.5 text-xs whitespace-nowrap transition-colors ${
+                  isActive
+                    ? 'bg-[#991B1B] font-semibold text-white shadow-xs'
+                    : 'font-medium text-slate-600 hover:bg-white/70 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Operational Hub filter */}
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.bookings.hubFilterLabel}</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              {t.adminPages.bookings.hubFilterLabel}
+            </span>
             <select
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
-              className="min-h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
+              className="h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
             >
               <option value="">{t.adminPages.bookings.allHubsOption}</option>
               {locations.map((loc) => (
@@ -1442,11 +1557,17 @@ interface UnitAssignDraft {
 
           {/* Status dropdown */}
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.bookings.statusFilterLabel}</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              {t.adminPages.bookings.statusFilterLabel}
+            </span>
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="min-h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
+              onChange={(e) => {
+                const nextStatus = e.target.value;
+                setStatusFilter(nextStatus);
+                setStatusTab(resolveTabFromStatus(nextStatus, null));
+              }}
+              className="h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
             >
               <option value="">{t.adminPages.bookings.allStatusesOption}</option>
               <option value="PENDING">{translateStatus(locale, 'PENDING')}</option>
@@ -1472,6 +1593,7 @@ interface UnitAssignDraft {
         data={displayedBookings}
         isLoading={isLoading}
         onRowClick={(b) => setSelectedBooking(b)}
+        hideRowActionArrow
         emptyMessage={t.adminPages.bookings.emptyMessage}
       />
 

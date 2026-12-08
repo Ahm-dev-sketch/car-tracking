@@ -19,6 +19,9 @@ interface HourlyLoadPoint {
   avgUsedUnits: number;
   peakUsedUnits: number;
   occupancyPct: number;
+  totalRequests?: number;
+  unmetRequests?: number;
+  avgRequestsPerDay?: number;
 }
 
 interface HeatmapDayRow {
@@ -28,6 +31,7 @@ interface HeatmapDayRow {
     hour: number;
     avgUsedUnits: number;
     occupancyPct: number;
+    tripCount?: number;
   }>;
 }
 
@@ -63,24 +67,50 @@ interface UtilizationResponse {
   heatmap: HeatmapDayRow[];
 }
 
-function getHeatmapCellClass(occupancyPct: number): string {
-  if (occupancyPct <= 0) {
-    return 'bg-slate-100 text-slate-400 dark:bg-slate-800/70 dark:text-slate-500';
+interface NormalizedHourPoint extends HourlyLoadPoint {
+  totalRequests: number;
+  unmetRequests: number;
+  avgRequestsPerDay: number;
+}
+
+interface HeatmapBlockCell {
+  weekday: number;
+  dayName: string;
+  startHour: number;
+  endHour: number;
+  windowLabel: string;
+  shortLabel: string;
+  tripCount: number;
+  avgUsedUnits: number;
+  occupancyPct: number;
+}
+
+const WEEKDAY_NAMES_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const WEEKDAY_NAMES_ID = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+
+function getHeatmapBlockClass(tripCount: number, maxBlockTrips: number): string {
+  if (tripCount <= 0 || maxBlockTrips <= 0) {
+    return 'border border-slate-200/80 bg-slate-50 text-slate-300';
   }
-  if (occupancyPct < 25) {
-    return 'bg-rose-100 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200';
+  const ratio = tripCount / maxBlockTrips;
+  if (ratio < 0.25) {
+    return 'border border-rose-200 bg-rose-50 text-rose-800';
   }
-  if (occupancyPct < 50) {
-    return 'bg-rose-300 text-rose-950 dark:bg-rose-800/60 dark:text-rose-100';
+  if (ratio < 0.5) {
+    return 'border border-rose-300 bg-rose-200 text-rose-950';
   }
-  if (occupancyPct < 80) {
-    return 'bg-brand-600 text-white';
+  if (ratio < 0.8) {
+    return 'border border-brand-700 bg-brand-600 text-white';
   }
-  return 'bg-[#991B1B] text-white';
+  return 'border border-[#7F1D1D] bg-[#991B1B] text-white';
+}
+
+function pad2(hour: number): string {
+  return String(hour).padStart(2, '0');
 }
 
 export function FleetUtilizationPanel({ locations }: { locations: LocationItem[] }) {
-  const { t, format } = useTranslation();
+  const { locale, t, format } = useTranslation();
   const u = t.adminPages.vehicles.utilization;
 
   const todayWib = useMemo(() => formatWibDateKey(new Date()), []);
@@ -88,16 +118,12 @@ export function FleetUtilizationPanel({ locations }: { locations: LocationItem[]
   const [customStart, setCustomStart] = useState(() => addDaysWibKey(todayWib, -6));
   const [customEnd, setCustomEnd] = useState(() => todayWib);
   const [locationId, setLocationId] = useState('');
+  const [show24h, setShow24h] = useState(false);
   const [data, setData] = useState<UtilizationResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [hoveredHour, setHoveredHour] = useState<HourlyLoadPoint | null>(null);
-  const [hoveredCell, setHoveredCell] = useState<{
-    dayName: string;
-    hour: number;
-    avgUsedUnits: number;
-    occupancyPct: number;
-  } | null>(null);
+  const [hoveredHour, setHoveredHour] = useState<NormalizedHourPoint | null>(null);
+  const [hoveredCell, setHoveredCell] = useState<HeatmapBlockCell | null>(null);
 
   const fetchUtilization = useCallback(async () => {
     setIsLoading(true);
@@ -135,30 +161,194 @@ export function FleetUtilizationPanel({ locations }: { locations: LocationItem[]
     return () => clearTimeout(timer);
   }, [fetchUtilization]);
 
-  // SVG chart scale
-  const chartScale = useMemo(() => {
-    if (!data) return { maxY: 1, yCap: 1 };
-    const maxHourly = Math.max(
-      ...data.hourly.map((h) => h.avgUsedUnits),
-      data.capacity.activeFleet,
-      1
-    );
-    return {
-      maxY: Math.ceil(maxHourly * 1.1),
-      yCap: data.capacity.activeFleet,
-    };
+  const normalizedHourly = useMemo<NormalizedHourPoint[]>(() => {
+    if (!data) return [];
+    const dayCount = Math.max(1, data.range.dayCount);
+    return data.hourly.map((point) => {
+      const fallbackRequests =
+        point.totalRequests !== undefined
+          ? point.totalRequests
+          : Math.round(point.avgUsedUnits * dayCount);
+      const avgReq =
+        point.avgRequestsPerDay !== undefined
+          ? point.avgRequestsPerDay
+          : Math.round((fallbackRequests / dayCount) * 100) / 100;
+      return {
+        ...point,
+        totalRequests: fallbackRequests,
+        unmetRequests: point.unmetRequests ?? 0,
+        avgRequestsPerDay: avgReq,
+      };
+    });
   }, [data]);
 
+  const visibleHourly = useMemo(() => {
+    if (show24h) return normalizedHourly;
+    return normalizedHourly.filter((p) => p.hour >= 5 && p.hour <= 22);
+  }, [normalizedHourly, show24h]);
+
+  // Dynamic Y-axis scaling based on actual peak bar height (never squashed to fleet capacity)
+  const chartScale = useMemo(() => {
+    const maxVal = visibleHourly.reduce(
+      (acc, h) => Math.max(acc, h.totalRequests, h.unmetRequests),
+      0
+    );
+    const maxY = Math.max(5, Math.ceil(maxVal * 1.25));
+    const step = maxY <= 10 ? 2 : Math.ceil(maxY / 5);
+    const ticks: number[] = [];
+    for (let v = 0; v <= maxY; v += step) {
+      ticks.push(v);
+    }
+    if (ticks[ticks.length - 1] < maxY) {
+      ticks.push(maxY);
+    }
+    return { maxY, ticks };
+  }, [visibleHourly]);
+
+  // Auto-generated 1-sentence operational insight callout
+  const demandInsight = useMemo(() => {
+    if (!data || normalizedHourly.length === 0) return '';
+    const maxReq = Math.max(...normalizedHourly.map((h) => h.totalRequests));
+    if (maxReq <= 0) {
+      return u.insightNoActivity;
+    }
+
+    const threshold = Math.max(1, maxReq * 0.5);
+    // Find best contiguous peak window
+    let bestStart = 0;
+    let bestEnd = 0;
+    let bestSum = -1;
+    let curStart = -1;
+    let curSum = 0;
+
+    for (let i = 0; i < normalizedHourly.length; i++) {
+      if (normalizedHourly[i].totalRequests >= threshold) {
+        if (curStart === -1) curStart = i;
+        curSum += normalizedHourly[i].totalRequests;
+        if (curSum > bestSum) {
+          bestSum = curSum;
+          bestStart = curStart;
+          bestEnd = i;
+        }
+      } else {
+        curStart = -1;
+        curSum = 0;
+      }
+    }
+
+    const windowPoints = normalizedHourly.slice(bestStart, bestEnd + 1);
+    const avgRates = windowPoints.map((p) => p.avgRequestsPerDay);
+    const avgMin = Math.min(...avgRates).toFixed(1);
+    const avgMax = Math.max(...avgRates).toFixed(1);
+    const peakTotal = windowPoints.reduce((acc, p) => acc + p.totalRequests, 0);
+    const peakUnmet = windowPoints.reduce((acc, p) => acc + p.unmetRequests, 0);
+
+    const startLabel = `${pad2(normalizedHourly[bestStart].hour)}:00`;
+    const endLabel = `${pad2((normalizedHourly[bestEnd].hour + 1) % 24)}:00`;
+
+    if (peakUnmet > 0) {
+      return format(u.insightWithPeak, {
+        start: startLabel,
+        end: endLabel,
+        avgMin,
+        avgMax,
+        peakTotal,
+        unmet: peakUnmet,
+      });
+    }
+    return format(u.insightPeakNoUnmet, {
+      start: startLabel,
+      end: endLabel,
+      avgMin,
+      avgMax,
+      peakTotal,
+    });
+  }, [data, normalizedHourly, format, u]);
+
+  // Grouped 2-hour blocks for clean, readable weekly heatmap
+  const heatmapView = useMemo(() => {
+    if (!data) {
+      return {
+        blocks: [] as Array<{ startHour: number; endHour: number; shortLabel: string; windowLabel: string }>,
+        rows: [] as Array<{ weekday: number; dayName: string; cells: HeatmapBlockCell[] }>,
+        maxBlockTrips: 0,
+        busiestLabel: u.busiestNone,
+      };
+    }
+
+    const startH = show24h ? 0 : 6;
+    const endH = show24h ? 24 : 22;
+    const blocks: Array<{ startHour: number; endHour: number; shortLabel: string; windowLabel: string }> = [];
+    for (let h = startH; h < endH; h += 2) {
+      blocks.push({
+        startHour: h,
+        endHour: h + 2,
+        shortLabel: `${pad2(h)}–${pad2(h + 2)}`,
+        windowLabel: `${pad2(h)}:00–${pad2(h + 2)}:00`,
+      });
+    }
+
+    const dayNames = locale === 'en' ? WEEKDAY_NAMES_EN : WEEKDAY_NAMES_ID;
+    let maxBlockTrips = 0;
+
+    const rows = data.heatmap.map((row) => {
+      const displayDay = dayNames[row.weekday] ?? row.dayName;
+      const cells: HeatmapBlockCell[] = blocks.map((blk) => {
+        const slice = row.hours.filter((cell) => cell.hour >= blk.startHour && cell.hour < blk.endHour);
+        const tripCount = slice.reduce(
+          (acc, cell) => acc + (cell.tripCount !== undefined ? cell.tripCount : Math.round(cell.avgUsedUnits)),
+          0
+        );
+        const avgUsedUnits =
+          slice.length > 0
+            ? Math.round((slice.reduce((acc, c) => acc + c.avgUsedUnits, 0) / slice.length) * 100) / 100
+            : 0;
+        const occupancyPct =
+          slice.length > 0 ? Math.max(...slice.map((c) => c.occupancyPct)) : 0;
+
+        if (tripCount > maxBlockTrips) maxBlockTrips = tripCount;
+
+        return {
+          weekday: row.weekday,
+          dayName: displayDay,
+          startHour: blk.startHour,
+          endHour: blk.endHour,
+          windowLabel: blk.windowLabel,
+          shortLabel: blk.shortLabel,
+          tripCount,
+          avgUsedUnits,
+          occupancyPct,
+        };
+      });
+      return { weekday: row.weekday, dayName: displayDay, cells };
+    });
+
+    let busiestLabel = u.busiestNone;
+    if (maxBlockTrips > 0) {
+      const allCells = rows.flatMap((r) => r.cells);
+      const topCells = allCells.filter((c) => c.tripCount === maxBlockTrips);
+      const topWindow = topCells[0]?.windowLabel ?? '';
+      const topDays = Array.from(
+        new Set(topCells.filter((c) => c.windowLabel === topWindow).map((c) => c.dayName))
+      );
+      busiestLabel = format(u.busiestSummary, {
+        days: topDays.slice(0, 2).join(' & '),
+        window: topWindow,
+        count: maxBlockTrips,
+      });
+    }
+
+    return { blocks, rows, maxBlockTrips, busiestLabel };
+  }, [data, show24h, locale, format, u.busiestNone, u.busiestSummary]);
+
   const svgWidth = 860;
-  const svgHeight = 250;
-  const padLeft = 40;
-  const padRight = 20;
-  const padTop = 24;
-  const padBottom = 36;
+  const svgHeight = 264;
+  const padLeft = 36;
+  const padRight = 18;
+  const padTop = 28;
+  const padBottom = 38;
   const plotW = svgWidth - padLeft - padRight;
   const plotH = svgHeight - padTop - padBottom;
-  const capY =
-    padTop + plotH - (Math.min(chartScale.yCap, chartScale.maxY) / chartScale.maxY) * plotH;
 
   return (
     <div className="space-y-5">
@@ -177,7 +367,7 @@ export function FleetUtilizationPanel({ locations }: { locations: LocationItem[]
               key={item.id}
               type="button"
               onClick={() => setPreset(item.id)}
-              className={`min-h-9 cursor-pointer rounded-lg px-3 text-xs font-semibold transition-colors ${
+              className={`h-9 cursor-pointer rounded-lg px-3 text-xs font-semibold transition-colors ${
                 preset === item.id
                   ? 'bg-[#991B1B] text-white'
                   : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -196,7 +386,7 @@ export function FleetUtilizationPanel({ locations }: { locations: LocationItem[]
                   value={customStart}
                   max={customEnd}
                   onChange={(e) => setCustomStart(e.target.value)}
-                  className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-800"
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-800"
                 />
               </label>
               <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
@@ -207,7 +397,7 @@ export function FleetUtilizationPanel({ locations }: { locations: LocationItem[]
                   min={customStart}
                   max={todayWib}
                   onChange={(e) => setCustomEnd(e.target.value)}
-                  className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-800"
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-800"
                 />
               </label>
             </div>
@@ -221,7 +411,7 @@ export function FleetUtilizationPanel({ locations }: { locations: LocationItem[]
           <select
             value={locationId}
             onChange={(e) => setLocationId(e.target.value)}
-            className="min-h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 focus:border-brand-600 focus:outline-none"
+            className="h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 focus:border-brand-600 focus:outline-none"
           >
             <option value="">{u.allHubsOption}</option>
             {locations.map((loc) => (
@@ -301,56 +491,112 @@ export function FleetUtilizationPanel({ locations }: { locations: LocationItem[]
             </div>
           </div>
 
-          {/* Hourly Fleet Load Chart (00:00 - 23:00 WIB) */}
+          {/* Dynamic-Scale Hourly Fleet Demand Chart */}
           <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-              <div>
-                <h2 className="text-sm font-semibold tracking-tight text-slate-900">
-                  {u.hourlyChartTitle}
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {format(u.hourlyChartSub, { cap: data.capacity.activeFleet })}
-                </p>
+            <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-semibold tracking-tight text-slate-900">
+                    {u.hourlyChartTitle}
+                  </h2>
+                  <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                    {format(u.capacityBadge, { cap: data.capacity.activeFleet })}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500">{u.hourlyChartSub}</p>
               </div>
-              <div className="min-h-6 text-right font-mono text-xs font-semibold text-slate-700 tabular-nums">
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {/* Legend */}
+                <div className="flex items-center gap-3 text-[11px] font-medium text-slate-600">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2.5 rounded-xs bg-[#991B1B]" aria-hidden="true" />
+                    <span>{u.seriesScheduled}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2.5 rounded-xs bg-amber-500" aria-hidden="true" />
+                    <span>{u.seriesUnmet}</span>
+                  </span>
+                </div>
+
+                {/* Operational vs 24h Toggle */}
+                <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setShow24h(false)}
+                    className={`h-7 cursor-pointer rounded-md px-2.5 font-medium transition-colors ${
+                      !show24h ? 'bg-white font-semibold text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {u.rangeOperationalBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShow24h(true)}
+                    className={`h-7 cursor-pointer rounded-md px-2.5 font-medium transition-colors ${
+                      show24h ? 'bg-white font-semibold text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {u.range24hBtn}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* 1-Sentence Operational Insight Callout + Hover Tooltip Bar */}
+            <div className="mt-3 flex flex-col justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs lg:flex-row lg:items-center">
+              <div className="flex items-start gap-2 text-slate-700">
+                <Icon name="info" className="mt-0.5 size-3.5 shrink-0 text-[#991B1B]" />
+                <span className="font-medium leading-relaxed">{demandInsight}</span>
+              </div>
+              <div className="shrink-0 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
                 {hoveredHour ? (
-                  <span className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1">
+                  <span className="inline-flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1">
                     <span className="text-[#991B1B]">{hoveredHour.label} WIB</span>
                     <span>·</span>
                     <span>
-                      {format(u.tooltipUnits, {
-                        avg: hoveredHour.avgUsedUnits.toFixed(2),
-                        peak: hoveredHour.peakUsedUnits,
+                      {format(u.tooltipRequests, {
+                        total: hoveredHour.totalRequests,
+                        avg: hoveredHour.avgRequestsPerDay.toFixed(1),
                       })}
                     </span>
+                    {hoveredHour.unmetRequests > 0 && (
+                      <>
+                        <span>·</span>
+                        <span className="text-amber-700">
+                          {format(u.tooltipUnmet, { unmet: hoveredHour.unmetRequests })}
+                        </span>
+                      </>
+                    )}
                     <span>·</span>
-                    <span>
-                      {format(u.tooltipOccupancy, {
+                    <span className="text-slate-500">
+                      {format(u.tooltipFleetOcc, {
+                        avg: hoveredHour.avgUsedUnits.toFixed(1),
+                        cap: data.capacity.activeFleet,
                         pct: hoveredHour.occupancyPct.toFixed(1),
                       })}
                     </span>
                   </span>
                 ) : (
-                  <span className="text-[11px] font-medium text-slate-400">
+                  <span className="text-slate-400">
                     {data.range.startDate} → {data.range.endDate} (WIB)
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="mt-4 overflow-x-auto">
+            <div className="mt-3 overflow-x-auto">
               <svg
                 viewBox={`0 0 ${svgWidth} ${svgHeight}`}
                 className="h-64 w-full min-w-[640px] select-none"
                 role="img"
                 aria-label={u.hourlyChartTitle}
               >
-                {/* Horizontal grid lines */}
-                {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-                  const y = padTop + plotH - ratio * plotH;
-                  const val = Math.round(ratio * chartScale.maxY * 10) / 10;
+                {/* Dynamic integer grid lines */}
+                {chartScale.ticks.map((tickVal) => {
+                  const y = padTop + plotH - (tickVal / chartScale.maxY) * plotH;
                   return (
-                    <g key={ratio}>
+                    <g key={tickVal}>
                       <line
                         x1={padLeft}
                         y1={y}
@@ -358,30 +604,48 @@ export function FleetUtilizationPanel({ locations }: { locations: LocationItem[]
                         y2={y}
                         stroke="currentColor"
                         className="text-slate-200"
+                        strokeDasharray={tickVal === 0 ? undefined : '3 3'}
                         strokeWidth={1}
                       />
                       <text
-                        x={padLeft - 6}
-                        y={y + 3}
+                        x={padLeft - 8}
+                        y={y + 3.5}
                         textAnchor="end"
                         className="fill-slate-400 font-mono text-[10px]"
                       >
-                        {val}
+                        {tickVal}
                       </text>
                     </g>
                   );
                 })}
 
-                {/* Bars for hours 0..23 */}
-                {data.hourly.map((point, idx) => {
-                  const slotW = plotW / 24;
-                  const barW = Math.max(12, slotW - 8);
-                  const x = padLeft + idx * slotW + (slotW - barW) / 2;
-                  const barH = (point.avgUsedUnits / chartScale.maxY) * plotH;
-                  const y = padTop + plotH - barH;
-                  const isPeak = point.hour === data.summary.peakWindow.hour && point.avgUsedUnits > 0;
-                  const isHigh = point.occupancyPct >= 80;
-                  const fill = isPeak || isHigh ? '#991B1B' : point.occupancyPct >= 50 ? '#DC2626' : '#64748B';
+                {/* Dynamic dual-series bars for visible WIB hours */}
+                {visibleHourly.map((point, idx) => {
+                  const slotCount = Math.max(1, visibleHourly.length);
+                  const slotW = plotW / slotCount;
+                  const slotCenter = padLeft + idx * slotW + slotW / 2;
+                  const hasUnmet = point.unmetRequests > 0;
+                  const barGap = 2;
+                  const maxSingleW = Math.min(26, slotW * 0.56);
+                  const pairedBarW = Math.min(14, (slotW - 10) / 2);
+
+                  const primaryW = hasUnmet ? pairedBarW : maxSingleW;
+                  const primaryX = hasUnmet
+                    ? slotCenter - pairedBarW - barGap / 2
+                    : slotCenter - primaryW / 2;
+                  const primaryH =
+                    point.totalRequests > 0
+                      ? Math.max(4, (point.totalRequests / chartScale.maxY) * plotH)
+                      : 0;
+                  const primaryY = padTop + plotH - primaryH;
+
+                  const secondaryW = pairedBarW;
+                  const secondaryX = slotCenter + barGap / 2;
+                  const secondaryH =
+                    hasUnmet ? Math.max(4, (point.unmetRequests / chartScale.maxY) * plotH) : 0;
+                  const secondaryY = padTop + plotH - secondaryH;
+
+                  const dimOthers = Boolean(hoveredHour && hoveredHour.hour !== point.hour);
 
                   return (
                     <g
@@ -393,139 +657,198 @@ export function FleetUtilizationPanel({ locations }: { locations: LocationItem[]
                       tabIndex={0}
                     >
                       <title>
-                        {`${point.label} WIB — ${point.avgUsedUnits.toFixed(2)} unit (${point.occupancyPct.toFixed(1)}%)`}
+                        {`${point.label} WIB — ${point.totalRequests} requests (${point.avgRequestsPerDay.toFixed(1)}/day), ${point.unmetRequests} unmet · ${point.avgUsedUnits.toFixed(1)}/${data.capacity.activeFleet} units (${point.occupancyPct.toFixed(1)}%)`}
                       </title>
+
+                      {/* Hover column guide */}
                       <rect
-                        x={x}
-                        y={Math.max(padTop, y)}
-                        width={barW}
-                        height={Math.max(2, barH)}
-                        rx={3}
-                        fill={fill}
-                        opacity={hoveredHour && hoveredHour.hour !== point.hour ? 0.55 : 1}
+                        x={padLeft + idx * slotW + 2}
+                        y={padTop}
+                        width={Math.max(4, slotW - 4)}
+                        height={plotH}
+                        rx={4}
+                        fill="currentColor"
+                        className={hoveredHour?.hour === point.hour ? 'text-slate-100/80' : 'text-transparent'}
                       />
-                      {idx % 2 === 0 && (
+
+                      {/* Baseline tick bar for 0-request slots */}
+                      {point.totalRequests === 0 && (
+                        <rect
+                          x={slotCenter - maxSingleW / 2}
+                          y={padTop + plotH - 2}
+                          width={maxSingleW}
+                          height={2}
+                          rx={1}
+                          fill="#E2E8F0"
+                        />
+                      )}
+
+                      {/* Primary Bar: Total Scheduled Requests */}
+                      {point.totalRequests > 0 && (
+                        <>
+                          <rect
+                            x={primaryX}
+                            y={Math.max(padTop, primaryY)}
+                            width={primaryW}
+                            height={primaryH}
+                            rx={3}
+                            fill="#991B1B"
+                            opacity={dimOthers ? 0.45 : 1}
+                          />
+                          <text
+                            x={primaryX + primaryW / 2}
+                            y={Math.max(padTop - 5, primaryY - 5)}
+                            textAnchor="middle"
+                            className="fill-slate-800 font-mono text-[10px] font-bold"
+                            opacity={dimOthers ? 0.45 : 1}
+                          >
+                            {point.totalRequests}
+                          </text>
+                        </>
+                      )}
+
+                      {/* Secondary Bar: Cancelled / Unmet Requests */}
+                      {hasUnmet && (
+                        <>
+                          <rect
+                            x={secondaryX}
+                            y={Math.max(padTop, secondaryY)}
+                            width={secondaryW}
+                            height={secondaryH}
+                            rx={3}
+                            fill="#D97706"
+                            opacity={dimOthers ? 0.45 : 1}
+                          />
+                          <text
+                            x={secondaryX + secondaryW / 2}
+                            y={Math.max(padTop - 5, secondaryY - 5)}
+                            textAnchor="middle"
+                            className="fill-amber-700 font-mono text-[10px] font-bold"
+                            opacity={dimOthers ? 0.45 : 1}
+                          >
+                            {point.unmetRequests}
+                          </text>
+                        </>
+                      )}
+
+                      {/* Hour label */}
+                      {(!show24h || idx % 2 === 0) && (
                         <text
-                          x={x + barW / 2}
+                          x={slotCenter}
                           y={svgHeight - 14}
                           textAnchor="middle"
-                          className="fill-slate-500 font-mono text-[10px]"
+                          className={`font-mono text-[10px] ${
+                            hoveredHour?.hour === point.hour
+                              ? 'fill-[#991B1B] font-bold'
+                              : 'fill-slate-500'
+                          }`}
                         >
-                          {String(point.hour).padStart(2, '0')}
+                          {pad2(point.hour)}:00
                         </text>
                       )}
                     </g>
                   );
                 })}
-
-                {/* Horizontal capacity reference line */}
-                {chartScale.yCap > 0 && (
-                  <g>
-                    <line
-                      x1={padLeft}
-                      y1={capY}
-                      x2={svgWidth - padRight}
-                      y2={capY}
-                      stroke="#991B1B"
-                      strokeWidth={1.75}
-                      strokeDasharray="6 4"
-                    />
-                    <rect
-                      x={svgWidth - padRight - 178}
-                      y={Math.max(4, capY - 20)}
-                      width={176}
-                      height={16}
-                      rx={4}
-                      fill="#991B1B"
-                    />
-                    <text
-                      x={svgWidth - padRight - 90}
-                      y={Math.max(15, capY - 9)}
-                      textAnchor="middle"
-                      className="fill-white font-mono text-[9px] font-semibold"
-                    >
-                      {format(u.referenceCapacityLabel, { cap: data.capacity.activeFleet })}
-                    </text>
-                  </g>
-                )}
               </svg>
             </div>
           </section>
 
-          {/* Weekly Peak Heatmap (Mon-Sun x 00-23 WIB) */}
+          {/* Readable 2-Hour Operational Block Heatmap */}
           <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
               <div>
                 <h2 className="text-sm font-semibold tracking-tight text-slate-900">
                   {u.heatmapTitle}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">{u.heatmapSub}</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-500">
-                {hoveredCell ? (
-                  <span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono font-semibold text-slate-800 tabular-nums">
-                    {hoveredCell.dayName} {String(hoveredCell.hour).padStart(2, '0')}:00 WIB ·{' '}
-                    {hoveredCell.avgUsedUnits.toFixed(2)} unit ({hoveredCell.occupancyPct.toFixed(1)}%)
-                  </span>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <span>{u.heatmapLess}</span>
-                    <span className="size-3 rounded bg-slate-100 border border-slate-200" />
-                    <span className="size-3 rounded bg-rose-100" />
-                    <span className="size-3 rounded bg-rose-300" />
-                    <span className="size-3 rounded bg-brand-600" />
-                    <span className="size-3 rounded bg-[#991B1B]" />
-                    <span>{u.heatmapMore}</span>
-                  </div>
-                )}
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600">
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-brand-200 bg-brand-50/70 px-2.5 py-1 font-semibold text-brand-800">
+                  <Icon name="clock" className="size-3.5 text-[#991B1B]" />
+                  <span>{heatmapView.busiestLabel}</span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span>{u.heatmapLess}</span>
+                  <span className="size-3 rounded border border-slate-200 bg-slate-50" />
+                  <span className="size-3 rounded border border-rose-200 bg-rose-50" />
+                  <span className="size-3 rounded border border-rose-300 bg-rose-200" />
+                  <span className="size-3 rounded bg-brand-600" />
+                  <span className="size-3 rounded bg-[#991B1B]" />
+                  <span>{u.heatmapMore}</span>
+                </div>
               </div>
             </div>
 
+            {hoveredCell && (
+              <div className="mt-2.5 inline-flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-800 tabular-nums">
+                {format(u.heatmapCellTooltip, {
+                  day: hoveredCell.dayName,
+                  window: hoveredCell.windowLabel,
+                  count: hoveredCell.tripCount,
+                  avg: hoveredCell.avgUsedUnits.toFixed(1),
+                  pct: hoveredCell.occupancyPct.toFixed(1),
+                })}
+              </div>
+            )}
+
             <div className="mt-4 overflow-x-auto">
-              <div className="min-w-[680px] space-y-1">
-                {/* Hour column headers */}
-                <div className="grid grid-cols-[72px_repeat(24,minmax(0,1fr))] gap-1 text-center font-mono text-[10px] font-semibold text-slate-400">
+              <div
+                className="space-y-1.5"
+                style={{ minWidth: show24h ? '780px' : '640px' }}
+              >
+                {/* 2-Hour Block Column Headers */}
+                <div
+                  className="grid items-center gap-1.5 text-center font-mono text-[11px] font-semibold text-slate-500"
+                  style={{
+                    gridTemplateColumns: `92px repeat(${heatmapView.blocks.length}, minmax(0, 1fr))`,
+                  }}
+                >
                   <div />
-                  {Array.from({ length: 24 }, (_, h) => (
-                    <div key={h}>{String(h).padStart(2, '0')}</div>
+                  {heatmapView.blocks.map((blk) => (
+                    <div key={blk.startHour} className="whitespace-nowrap py-1">
+                      {blk.shortLabel}
+                    </div>
                   ))}
                 </div>
 
-                {data.heatmap.map((row) => (
+                {heatmapView.rows.map((row) => (
                   <div
                     key={row.weekday}
-                    className="grid grid-cols-[72px_repeat(24,minmax(0,1fr))] items-center gap-1"
+                    className="grid items-center gap-1.5"
+                    style={{
+                      gridTemplateColumns: `92px repeat(${heatmapView.blocks.length}, minmax(0, 1fr))`,
+                    }}
                   >
                     <span className="truncate pr-2 text-xs font-semibold text-slate-700">
                       {row.dayName}
                     </span>
-                    {row.hours.map((cell) => (
+                    {row.cells.map((cell) => (
                       <button
-                        key={cell.hour}
+                        key={cell.startHour}
                         type="button"
-                        onMouseEnter={() =>
-                          setHoveredCell({
-                            dayName: row.dayName,
-                            hour: cell.hour,
-                            avgUsedUnits: cell.avgUsedUnits,
-                            occupancyPct: cell.occupancyPct,
-                          })
-                        }
-                        onFocus={() =>
-                          setHoveredCell({
-                            dayName: row.dayName,
-                            hour: cell.hour,
-                            avgUsedUnits: cell.avgUsedUnits,
-                            occupancyPct: cell.occupancyPct,
-                          })
-                        }
+                        onMouseEnter={() => setHoveredCell(cell)}
                         onMouseLeave={() => setHoveredCell(null)}
-                        title={`${row.dayName} ${String(cell.hour).padStart(2, '0')}:00 WIB — ${cell.avgUsedUnits.toFixed(2)} unit (${cell.occupancyPct.toFixed(1)}%)`}
-                        className={`h-7 w-full rounded font-mono text-[9px] font-semibold tabular-nums transition-transform hover:scale-105 ${getHeatmapCellClass(
-                          cell.occupancyPct
+                        onFocus={() => setHoveredCell(cell)}
+                        title={format(u.heatmapCellTooltip, {
+                          day: cell.dayName,
+                          window: cell.windowLabel,
+                          count: cell.tripCount,
+                          avg: cell.avgUsedUnits.toFixed(1),
+                          pct: cell.occupancyPct.toFixed(1),
+                        })}
+                        aria-label={format(u.heatmapCellTooltip, {
+                          day: cell.dayName,
+                          window: cell.windowLabel,
+                          count: cell.tripCount,
+                          avg: cell.avgUsedUnits.toFixed(1),
+                          pct: cell.occupancyPct.toFixed(1),
+                        })}
+                        className={`flex h-9 cursor-pointer items-center justify-center rounded-md font-mono text-xs font-semibold tabular-nums transition-transform hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-brand-600 ${getHeatmapBlockClass(
+                          cell.tripCount,
+                          heatmapView.maxBlockTrips
                         )}`}
                       >
-                        {cell.avgUsedUnits > 0 ? cell.avgUsedUnits.toFixed(1) : ''}
+                        {cell.tripCount > 0 ? cell.tripCount : '—'}
                       </button>
                     ))}
                   </div>

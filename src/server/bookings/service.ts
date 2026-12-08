@@ -55,6 +55,7 @@ export interface BookingQueryFilters {
   vehicleId?: string;
   locationId?: string;
   status?: BookingStatus;
+  statuses?: BookingStatus[];
   active?: boolean;
   startDate?: Date;
   endDate?: Date;
@@ -1091,6 +1092,8 @@ export async function listBookings(
     where.status = { in: [BookingStatus.APPROVED, BookingStatus.DRIVER_ASSIGNED, BookingStatus.DRIVER_EN_ROUTE, BookingStatus.ARRIVED, BookingStatus.IN_PROGRESS] };
   } else if (filters.status) {
     where.status = filters.status;
+  } else if (filters.statuses && filters.statuses.length > 0) {
+    where.status = { in: filters.statuses };
   } else if (filters.active) {
     where.status = {
       in: [

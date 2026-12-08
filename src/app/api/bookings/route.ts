@@ -17,6 +17,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     page: searchParams.get('page') ?? undefined,
     limit: searchParams.get('limit') ?? undefined,
     status: searchParams.get('status') ?? undefined,
+    statuses: searchParams.get('statuses') ?? undefined,
     active: searchParams.get('active') ?? undefined,
     vehicleId: searchParams.get('vehicle_id') ?? searchParams.get('vehicleId') ?? undefined,
     locationId: searchParams.get('location_id') ?? searchParams.get('locationId') ?? undefined,

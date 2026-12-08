@@ -18,6 +18,7 @@ interface DataTableProps<T> {
   isLoading?: boolean;
   emptyMessage?: string;
   onRowClick?: (row: T) => void;
+  hideRowActionArrow?: boolean;
 }
 
 const interactiveSelector =
@@ -30,6 +31,7 @@ export function DataTable<T extends object>({
   isLoading = false,
   emptyMessage,
   onRowClick,
+  hideRowActionArrow = false,
 }: DataTableProps<T>) {
   const { t, format } = useTranslation();
   const resolvedEmptyMessage = emptyMessage ?? t.table.defaultEmpty;
@@ -106,7 +108,7 @@ export function DataTable<T extends object>({
                     {column.header}
                   </th>
                 ))}
-                {onRowClick && (
+                {onRowClick && !hideRowActionArrow && (
                   <th scope="col" className="w-16 px-3">
                     <span className="sr-only">{t.table.recordDetailsSr}</span>
                   </th>
@@ -128,7 +130,7 @@ export function DataTable<T extends object>({
                       {renderCell(column, row)}
                     </td>
                   ))}
-                  {onRowClick && (
+                  {onRowClick && !hideRowActionArrow && (
                     <td className="px-3 py-2.5">{viewButton(row, rowIndex)}</td>
                   )}
                 </tr>
@@ -159,7 +161,7 @@ export function DataTable<T extends object>({
                 ))}
               </dl>
             </div>
-            {onRowClick && (
+            {onRowClick && !hideRowActionArrow && (
               <div className="pt-3">
                 {viewButton(row, rowIndex, true)}
               </div>

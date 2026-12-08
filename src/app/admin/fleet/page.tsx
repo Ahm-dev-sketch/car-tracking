@@ -33,6 +33,8 @@ interface OperationalLocation {
   code: string;
 }
 
+type FleetStatusFilter = 'ALL' | 'AVAILABLE' | 'MOVING' | 'RESERVED' | 'MAINTENANCE' | 'INACTIVE';
+
 function AdminFleetMapContent() {
   const { locale, t, format } = useTranslation();
   const router = useRouter();
@@ -43,6 +45,7 @@ function AdminFleetMapContent() {
   const [locationFilter, setLocationFilter] = useState(
     searchParams.get('locationId') || searchParams.get('location_id') || ''
   );
+  const [statusFilter, setStatusFilter] = useState<FleetStatusFilter>('ALL');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -262,10 +265,6 @@ function AdminFleetMapContent() {
     });
   }, [vehicles, realtimeVehicles]);
 
-  const selectedVehicle = mergedVehicles.find((v) => v.vehicleId === selectedVehicleId);
-  const rawPhone = selectedVehicle?.driverPhone ? selectedVehicle.driverPhone.replace(/\D/g, '') : '';
-  const waUrl = rawPhone ? `https://wa.me/${rawPhone}` : null;
-
   const movingCount = mergedVehicles.filter((v) => v.movement === 'MOVING').length;
 
   const selectedLocation = useMemo(
@@ -299,6 +298,26 @@ function AdminFleetMapContent() {
     return { total: mergedVehicles.length, available, inUse, reserved, maintenance, inactive };
   }, [mergedVehicles]);
 
+  const filteredVehicles = useMemo(() => {
+    if (statusFilter === 'ALL') return mergedVehicles;
+    return mergedVehicles.filter((v) => {
+      const s = (v.status || '').toUpperCase();
+      if (statusFilter === 'MAINTENANCE') return s === 'MAINTENANCE';
+      if (statusFilter === 'INACTIVE') return s === 'INACTIVE';
+      if (statusFilter === 'RESERVED') return s === 'RESERVED';
+      if (statusFilter === 'MOVING') return s === 'IN_USE' || v.movement === 'MOVING';
+      // AVAILABLE: active pool vehicles not in use / reserved / maintenance / inactive
+      return s !== 'MAINTENANCE' && s !== 'INACTIVE' && s !== 'RESERVED' && s !== 'IN_USE' && v.movement !== 'MOVING';
+    });
+  }, [mergedVehicles, statusFilter]);
+
+  const effectiveSelectedVehicle =
+    filteredVehicles.find((v) => v.vehicleId === selectedVehicleId) ?? filteredVehicles[0] ?? null;
+  const activePhone = effectiveSelectedVehicle?.driverPhone
+    ? effectiveSelectedVehicle.driverPhone.replace(/\D/g, '')
+    : '';
+  const activeWaUrl = activePhone ? `https://wa.me/${activePhone}` : null;
+
   return (
     <div className="space-y-4">
       <div className="page-intro">
@@ -322,10 +341,81 @@ function AdminFleetMapContent() {
                 })}
           </p>
         </div>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+      {/* Unified Fleet Filter Toolbar: Status Filters + Hub Selector + Connection Indicator (uniform h-9) */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs">
+        <div
+          role="group"
+          aria-label={t.adminPages.fleet.fleetStripLabel}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {(
+            [
+              {
+                key: 'ALL',
+                label: format(t.adminPages.fleet.filterAll, { count: conditionStats.total }),
+                dotClass: 'bg-slate-500',
+                activeClass: 'border-[#991B1B] bg-[#991B1B] text-white',
+              },
+              {
+                key: 'AVAILABLE',
+                label: format(t.adminPages.fleet.statAvailable, { count: conditionStats.available }),
+                dotClass: 'bg-success-600',
+                activeClass: 'border-success-600 bg-success-600 text-white',
+              },
+              {
+                key: 'MOVING',
+                label: format(t.adminPages.fleet.statInUse, { count: conditionStats.inUse }),
+                dotClass: 'bg-danger-600',
+                activeClass: 'border-danger-600 bg-danger-600 text-white',
+              },
+              {
+                key: 'RESERVED',
+                label: format(t.adminPages.fleet.statReserved, { count: conditionStats.reserved }),
+                dotClass: 'bg-warning-600',
+                activeClass: 'border-warning-600 bg-warning-600 text-white',
+              },
+              {
+                key: 'MAINTENANCE',
+                label: format(t.adminPages.fleet.statMaintenance, { count: conditionStats.maintenance }),
+                dotClass: 'bg-orange-600',
+                activeClass: 'border-orange-600 bg-orange-600 text-white',
+              },
+              {
+                key: 'INACTIVE',
+                label: format(t.adminPages.fleet.statInactive, { count: conditionStats.inactive }),
+                dotClass: 'bg-slate-400',
+                activeClass: 'border-slate-700 bg-slate-700 text-white',
+              },
+            ] as const
+          ).map((item) => {
+            const isActive = statusFilter === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => setStatusFilter(item.key)}
+                className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                  isActive
+                    ? item.activeClass
+                    : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`size-1.5 shrink-0 rounded-full ${isActive ? 'bg-white' : item.dotClass}`}
+                />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5">
-            <label htmlFor="fleet-hub-filter" className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <label htmlFor="fleet-hub-filter" className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
               {t.adminPages.fleet.hubLabel}
             </label>
             <select
@@ -335,7 +425,7 @@ function AdminFleetMapContent() {
                 setLocationFilter(e.target.value);
                 syncUrlParams({ locationId: e.target.value, location_id: '' });
               }}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
+              className="h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 transition-colors hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
             >
               <option value="">{t.adminPages.fleet.allHubsOption}</option>
               {locations.map((loc) => (
@@ -347,10 +437,10 @@ function AdminFleetMapContent() {
           </div>
 
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap ${
               connectionState === 'open'
                 ? 'border-success-200 bg-success-50 text-success-700'
-                : 'border-slate-200 bg-slate-50 text-slate-500'
+                : 'border-slate-200 bg-slate-50 text-slate-600'
             }`}
           >
             <span
@@ -364,39 +454,6 @@ function AdminFleetMapContent() {
         </div>
       </div>
 
-      {/* Radar Condition Status Bar */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 text-xs sm:p-2.5">
-        <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-600">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{t.adminPages.fleet.fleetStripLabel}</span>
-          <span className="font-mono uppercase tabular-nums">{conditionStats.total} {t.common.units}</span>
-        </div>
-
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-success-200 bg-success-50 px-2.5 py-1 font-medium text-success-700">
-          <span className="size-1.5 rounded-full bg-success-600" aria-hidden="true" />
-          <span className="font-mono tabular-nums">{format(t.adminPages.fleet.statAvailable, { count: conditionStats.available })}</span>
-        </span>
-
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-danger-200 bg-danger-50 px-2.5 py-1 font-medium text-danger-700">
-          <span className="relative size-1.5 rounded-full bg-danger-600 status-ping" aria-hidden="true" />
-          <span className="font-mono tabular-nums">{format(t.adminPages.fleet.statInUse, { count: conditionStats.inUse })}</span>
-        </span>
-
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-warning-200 bg-warning-50 px-2.5 py-1 font-medium text-warning-700">
-          <span className="size-1.5 rounded-full bg-warning-600" aria-hidden="true" />
-          <span className="font-mono tabular-nums">{format(t.adminPages.fleet.statReserved, { count: conditionStats.reserved })}</span>
-        </span>
-
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-warning-200 bg-white px-2.5 py-1 font-medium text-warning-700">
-          <span className="size-1.5 rounded-full" style={{ backgroundColor: '#ea580c' }} aria-hidden="true" />
-          <span className="font-mono tabular-nums">{format(t.adminPages.fleet.statMaintenance, { count: conditionStats.maintenance })}</span>
-        </span>
-
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-info-200 bg-info-50 px-2.5 py-1 font-medium text-info-700">
-          <span className="size-1.5 rounded-full bg-slate-400" aria-hidden="true" />
-          <span className="font-mono tabular-nums">{format(t.adminPages.fleet.statInactive, { count: conditionStats.inactive })}</span>
-        </span>
-      </div>
-
       {isLoading ? (
         <div className="flex flex-col items-center rounded-xl border border-slate-200 bg-white py-24 text-center text-sm text-slate-500" role="status">
           <Spinner size="lg" className="mb-2" />
@@ -406,8 +463,8 @@ function AdminFleetMapContent() {
         <div className="tracking-layout">
           <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
             <FleetMap
-              vehicles={mergedVehicles}
-              selectedVehicleId={selectedVehicleId}
+              vehicles={filteredVehicles}
+              selectedVehicleId={effectiveSelectedVehicle?.vehicleId ?? null}
               onSelectVehicle={(v) => setSelectedVehicleId(v.vehicleId)}
               center={currentMapCenter.center}
               zoom={currentMapCenter.zoom}
@@ -417,7 +474,7 @@ function AdminFleetMapContent() {
 
           {/* Telemetry and Driver Details Panel */}
           <div className="tracking-panel flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-            {mergedVehicles.length === 0 ? (
+            {filteredVehicles.length === 0 ? (
               <div className="py-12 text-center text-xs text-slate-500">
                 <p className="text-sm font-semibold text-slate-700">{t.adminPages.fleet.emptyHubTitle}</p>
                 <p className="mt-1 text-slate-600">
@@ -431,13 +488,13 @@ function AdminFleetMapContent() {
                 <div className="mb-3 border-b border-slate-200 pb-3">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                     {t.adminPages.fleet.fleetUnitsLabel}{' '}
-                    <span className="font-mono tabular-nums">({mergedVehicles.length})</span>{' '}
+                    <span className="font-mono tabular-nums">({filteredVehicles.length})</span>{' '}
                     {selectedLocation ? `— ${selectedLocation.name}` : ''}
                   </span>
                   <div className="mt-2 flex max-h-48 flex-wrap gap-1.5 overflow-y-auto pr-1">
-                    {mergedVehicles.map((v) => {
+                    {filteredVehicles.map((v) => {
                       const visual = getVehicleConditionVisual(v.status, v.movement);
-                      const isSelected = v.vehicleId === selectedVehicleId;
+                      const isSelected = v.vehicleId === effectiveSelectedVehicle?.vehicleId;
                       return (
                         <button
                           key={v.vehicleId}
@@ -462,7 +519,10 @@ function AdminFleetMapContent() {
                   </div>
                 </div>
 
-              {selectedVehicle ? (
+              {effectiveSelectedVehicle ? (() => {
+                const selectedVehicle = effectiveSelectedVehicle;
+                const waUrl = activeWaUrl;
+                return (
                 <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 text-sm">
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -610,7 +670,8 @@ function AdminFleetMapContent() {
                     </div>
                   )}
                 </div>
-              ) : (
+                );
+              })() : (
                 <div className="py-6 text-center text-xs font-medium text-slate-600">
                   {t.adminPages.fleet.selectMarkerHint}
                 </div>

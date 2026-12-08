@@ -30,6 +30,9 @@ export interface HourlyLoadPoint {
   avgUsedUnits: number;
   peakUsedUnits: number;
   occupancyPct: number;
+  totalRequests: number;
+  unmetRequests: number;
+  avgRequestsPerDay: number;
 }
 
 export interface HeatmapDayRow {
@@ -39,6 +42,7 @@ export interface HeatmapDayRow {
     hour: number;
     avgUsedUnits: number;
     occupancyPct: number;
+    tripCount: number;
   }>;
 }
 
@@ -97,6 +101,10 @@ function padHour(h: number): string {
   return `${String(h).padStart(2, '0')}:00`;
 }
 
+function getWibHour(date: Date): number {
+  return new Date(date.getTime() + 7 * 3600_000).getUTCHours();
+}
+
 export function computeFleetUtilizationMetrics(input: {
   startDate: string;
   endDate: string;
@@ -153,17 +161,46 @@ export function computeFleetUtilizationMetrics(input: {
     }
   }
 
+  // Demand vs capacity for bookings scheduled inside the period
+  const rangeStartMs = wibDateKeyToStartTimestamp(input.startDate).getTime();
+  const rangeEndMs = wibDateKeyToEndTimestamp(input.endDate).getTime();
+  const periodBookings = input.bookings.filter((b) => {
+    const dep = b.departureAt.getTime();
+    return dep >= rangeStartMs && dep <= rangeEndMs;
+  });
+
+  const hourTotalRequests = new Array<number>(24).fill(0);
+  const hourUnmetRequests = new Array<number>(24).fill(0);
+  const weekdayHourTripCounts = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
+
+  for (const b of periodBookings) {
+    const depHour = getWibHour(b.departureAt);
+    const depDayKey = new Date(b.departureAt.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
+    const depWeekday = getWibWeekdayIndex(depDayKey);
+    hourTotalRequests[depHour] += 1;
+    weekdayHourTripCounts[depWeekday][depHour] += 1;
+    if (UNMET_OR_CANCELLED_STATUSES.has(b.status)) {
+      hourUnmetRequests[depHour] += 1;
+    }
+  }
+
   const cap = Math.max(0, input.activeCapacity);
 
   const hourly: HourlyLoadPoint[] = hourUsedTotals.map((sum, hour) => {
     const avgUsedUnits = Math.round((sum / dayCount) * 100) / 100;
     const occupancyPct = cap > 0 ? Math.round((avgUsedUnits / cap) * 1000) / 10 : 0;
+    const totalRequests = hourTotalRequests[hour];
+    const unmetRequests = hourUnmetRequests[hour];
+    const avgRequestsPerDay = Math.round((totalRequests / dayCount) * 100) / 100;
     return {
       hour,
       label: padHour(hour),
       avgUsedUnits,
       peakUsedUnits: hourPeaks[hour],
       occupancyPct,
+      totalRequests,
+      unmetRequests,
+      avgRequestsPerDay,
     };
   });
 
@@ -182,14 +219,6 @@ export function computeFleetUtilizationMetrics(input: {
       ? Math.round((opSlots.reduce((acc, s) => acc + s.occupancyPct, 0) / opSlots.length) * 10) / 10
       : 0;
 
-  // Demand vs capacity for bookings scheduled inside the period
-  const rangeStartMs = wibDateKeyToStartTimestamp(input.startDate).getTime();
-  const rangeEndMs = wibDateKeyToEndTimestamp(input.endDate).getTime();
-  const periodBookings = input.bookings.filter((b) => {
-    const dep = b.departureAt.getTime();
-    return dep >= rangeStartMs && dep <= rangeEndMs;
-  });
-
   const totalBookings = periodBookings.length;
   const unmetOrCancelledBookings = periodBookings.filter((b) =>
     UNMET_OR_CANCELLED_STATUSES.has(b.status)
@@ -207,7 +236,8 @@ export function computeFleetUtilizationMetrics(input: {
       hours: hourSums.map((sum, hour) => {
         const avgUsedUnits = countForWeekday > 0 ? Math.round((sum / countForWeekday) * 100) / 100 : 0;
         const occupancyPct = cap > 0 ? Math.round((avgUsedUnits / cap) * 1000) / 10 : 0;
-        return { hour, avgUsedUnits, occupancyPct };
+        const tripCount = weekdayHourTripCounts[weekday][hour];
+        return { hour, avgUsedUnits, occupancyPct, tripCount };
       }),
     };
   });

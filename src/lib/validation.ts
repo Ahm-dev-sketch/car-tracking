@@ -488,6 +488,18 @@ export const bookingQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(10),
   status: bookingStatusEnum.optional(),
+  statuses: z.preprocess(
+    (v) =>
+      typeof v === 'string'
+        ? v
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : Array.isArray(v)
+          ? v
+          : undefined,
+    z.array(bookingStatusEnum).max(20).optional()
+  ),
   active: z
     .preprocess(
       (v) => (v === 'true' || v === true ? true : v === 'false' || v === false ? false : undefined),

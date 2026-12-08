@@ -51,8 +51,28 @@ describe('computeFleetUtilizationMetrics (Asia/Jakarta WIB)', () => {
     });
 
     expect(result.hourly).toHaveLength(24);
-    expect(result.hourly[9]).toMatchObject({ hour: 9, label: '09:00', avgUsedUnits: 1, occupancyPct: 25 });
-    expect(result.hourly[10]).toMatchObject({ hour: 10, label: '10:00', avgUsedUnits: 2, occupancyPct: 50 });
+    expect(result.hourly[9]).toMatchObject({
+      hour: 9,
+      label: '09:00',
+      avgUsedUnits: 1,
+      occupancyPct: 25,
+      totalRequests: 1,
+      unmetRequests: 0,
+    });
+    expect(result.hourly[10]).toMatchObject({
+      hour: 10,
+      label: '10:00',
+      avgUsedUnits: 2,
+      occupancyPct: 50,
+      totalRequests: 1,
+      unmetRequests: 0,
+    });
+    expect(result.hourly[12]).toMatchObject({
+      hour: 12,
+      label: '12:00',
+      totalRequests: 1,
+      unmetRequests: 1,
+    });
     expect(result.hourly[11]).toMatchObject({ hour: 11, label: '11:00', avgUsedUnits: 0, occupancyPct: 0 });
 
     expect(result.summary.peakWindow).toEqual({
@@ -77,6 +97,11 @@ describe('computeFleetUtilizationMetrics (Asia/Jakarta WIB)', () => {
     // Heatmap Monday (index 0) at hour 10
     expect(result.heatmap).toHaveLength(7);
     expect(result.heatmap[0].dayName).toBe('Senin');
-    expect(result.heatmap[0].hours[10]).toMatchObject({ hour: 10, avgUsedUnits: 2, occupancyPct: 50 });
+    expect(result.heatmap[0].hours[10]).toMatchObject({
+      hour: 10,
+      avgUsedUnits: 2,
+      occupancyPct: 50,
+      tripCount: 1,
+    });
   });
 });

@@ -943,11 +943,12 @@ interface UnitAssignDraft {
     {
       header: t.adminPages.bookings.colBookingNumber,
       accessorKey: 'bookingNumber',
+      className: 'max-w-[152px]',
       cell: (b) => {
         const packageCount = b.groupUnits?.length ?? b.totalUnits ?? 1;
         return (
-          <div>
-            <span className="font-mono text-sm font-semibold tabular-nums text-slate-900">
+          <div className="min-w-0">
+            <span className="block truncate font-mono text-xs font-semibold tabular-nums text-slate-900">
               {packageCount > 1 ? b.groupCode || b.bookingNumber : b.bookingNumber}
             </span>
             <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -979,13 +980,14 @@ interface UnitAssignDraft {
     },
     {
       header: t.adminPages.bookings.colRoute,
+      className: 'max-w-[190px]',
       cell: (b) => {
         const userNote = extractUserBookingNotes(b.notes);
         return (
-          <div className="max-w-[230px] space-y-1">
-            <div>
+          <div className="max-w-[184px] space-y-1 text-xs">
+            <div title={`${b.pickupLocation} -> ${b.destination}`}>
               <div className="truncate font-medium text-slate-900">{b.pickupLocation}</div>
-              <div className="flex items-center gap-1 truncate text-xs text-slate-500">
+              <div className="flex items-center gap-1 truncate text-[11px] text-slate-500">
                 <Icon name="arrow" className="size-3 shrink-0 text-slate-400" />
                 <span className="truncate">{b.destination}</span>
               </div>
@@ -993,7 +995,7 @@ interface UnitAssignDraft {
             {userNote && (
               <div
                 title={userNote}
-                className="flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50/75 px-2 py-1 text-[11px] text-amber-950"
+                className="flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50/75 px-1.5 py-0.5 text-[10px] text-amber-950"
               >
                 <Icon name="alert" className="size-3 shrink-0 text-amber-700" />
                 <span className="truncate font-medium">{userNote}</span>
@@ -1042,57 +1044,66 @@ interface UnitAssignDraft {
     },
     {
       header: t.adminPages.bookings.colEmployee,
+      className: 'max-w-[160px]',
       cell: (b) => (
-        <div className="space-y-0.5 text-xs">
+        <div className="max-w-[154px] space-y-0.5 text-xs">
           {b.user?.department ? (
             <>
-              <div className="font-semibold text-slate-900">{b.user.department}</div>
-              <div className="text-[11px] text-slate-500">
+              <div className="truncate font-semibold text-slate-900" title={b.user.department}>
+                {b.user.department}
+              </div>
+              <div className="truncate text-[11px] text-slate-500" title={b.user.name}>
                 {t.adminPages.bookings.viaPicPrefix} {b.user.name}
               </div>
             </>
           ) : (
-            <div className="font-medium text-slate-900">{b.user?.name}</div>
+            <div className="truncate font-medium text-slate-900" title={b.user?.name}>
+              {b.user?.name}
+            </div>
           )}
           {(b.passengerName || b.passengerPhone) && (
-            <div className="text-[11px] font-medium text-slate-700">
+            <div
+              className="truncate text-[11px] font-medium text-slate-700"
+              title={`${b.passengerName || b.user?.name}${b.passengerPhone ? ` (${b.passengerPhone})` : ''}`}
+            >
               {t.adminPages.bookings.actualPassengerLabel}{' '}
               <span className="font-semibold">{b.passengerName || b.user?.name}</span>
               {b.passengerPhone ? ` (${b.passengerPhone})` : ''}
             </div>
           )}
           {!b.passengerName && !b.passengerPhone && (
-            <div className="text-[11px] tabular-nums text-slate-500">{b.user?.phone}</div>
+            <div className="truncate text-[11px] tabular-nums text-slate-500">{b.user?.phone}</div>
           )}
         </div>
       ),
     },
     {
       header: t.adminPages.bookings.colVehicleDriver,
+      className: 'max-w-[195px]',
       cell: (b) => {
         const units = b.groupUnits && b.groupUnits.length > 1 ? b.groupUnits : null;
         if (units) {
           return (
-            <div className="space-y-1.5 text-xs">
+            <div className="max-w-[188px] space-y-1 text-xs">
               {units.map((u, idx) => (
-                <div key={u.id} className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                <div key={u.id} className="flex items-center gap-1 truncate">
+                  <span className="shrink-0 rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
                     {format(t.adminPages.bookings.unitShortLabel, { index: u.unitIndex ?? idx + 1 })}
                   </span>
                   {u.vehicle ? (
-                    <span className="font-mono font-semibold tabular-nums text-slate-800">
+                    <span className="shrink-0 font-mono font-semibold tabular-nums text-slate-800">
                       {u.vehicle.plateNumber}
                     </span>
                   ) : (
-                    <span className="italic text-slate-400">{t.adminPages.bookings.noVehicle}</span>
+                    <span className="shrink-0 italic text-slate-400">{t.adminPages.bookings.noVehicle}</span>
                   )}
-                  <span className="text-slate-400">·</span>
+                  <span className="shrink-0 text-slate-400">·</span>
                   {u.driver ? (
-                    <span className="max-w-[110px] truncate text-[11px] font-medium text-slate-700">
+                    <span className="min-w-0 truncate text-[11px] font-medium text-slate-700" title={u.driver.user.name}>
                       {u.driver.user.name}
                     </span>
                   ) : (
-                    <span className="text-[11px] italic text-slate-400">{t.adminPages.bookings.noDriver}</span>
+                    <span className="truncate text-[11px] italic text-slate-400">{t.adminPages.bookings.noDriver}</span>
                   )}
                 </div>
               ))}
@@ -1100,13 +1111,13 @@ interface UnitAssignDraft {
           );
         }
         return (
-          <div className="space-y-1 text-xs">
+          <div className="max-w-[188px] space-y-1 text-xs">
             {b.vehicle ? (
               <div>
                 <div className="flex items-center gap-1 font-mono font-semibold tabular-nums text-slate-800">
-                  <span>{b.vehicle.plateNumber}</span>
+                  <span className="truncate">{b.vehicle.plateNumber}</span>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-1">
+                <div className="mt-0.5 flex flex-wrap items-center gap-1">
                   {b.vehicle.homeLocation && (
                     <LocationBadge
                       type="home"
@@ -1127,7 +1138,7 @@ interface UnitAssignDraft {
               <span className="italic text-slate-400">{t.adminPages.bookings.noVehicle}</span>
             )}
             {b.driver ? (
-              <div className="max-w-[120px] truncate text-[11px] text-slate-600">
+              <div className="truncate text-[11px] text-slate-600" title={b.driver.user.name}>
                 {format(t.adminPages.bookings.driverPrefix, { name: b.driver.user.name })}
               </div>
             ) : (
@@ -1159,6 +1170,12 @@ interface UnitAssignDraft {
     {
       header: t.adminPages.bookings.colActions,
       className: 'text-right',
+      headerClassName:
+        'sticky right-0 z-20 bg-slate-50 dark:bg-slate-900 shadow-[-8px_0_12px_-8px_rgba(15,23,42,0.14)]',
+      cellClassName: (b) =>
+        `sticky right-0 bg-white group-hover:bg-slate-50 dark:bg-slate-900 dark:group-hover:bg-slate-800 shadow-[-8px_0_12px_-8px_rgba(15,23,42,0.14)] ${
+          openActionMenuId === b.id ? 'z-30' : 'z-10'
+        }`,
       cell: (b) => {
         const packageUnits = b.groupUnits && b.groupUnits.length > 1 ? b.groupUnits : [b];
         const needsAssign = packageUnits.some((u) =>
@@ -1285,11 +1302,16 @@ interface UnitAssignDraft {
                 <Icon name="more" className="size-4" />
               </button>
 
-              {isMenuOpen && (
+              {isMenuOpen && (() => {
+                const rowIdx = displayedBookings.findIndex((row) => row.id === b.id);
+                const openUpward = rowIdx >= Math.max(1, displayedBookings.length - 2);
+                return (
                 <div
                   role="menu"
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute right-0 z-30 mt-1.5 w-48 origin-top-right rounded-xl border border-slate-200 bg-white py-1 text-left shadow-lg ring-1 ring-slate-950/5"
+                  className={`absolute right-0 z-30 w-48 rounded-xl border border-slate-200 bg-white py-1 text-left shadow-lg ring-1 ring-slate-950/5 dark:border-slate-700 dark:bg-slate-900 ${
+                    openUpward ? 'bottom-full mb-1.5 origin-bottom-right' : 'top-full mt-1.5 origin-top-right'
+                  }`}
                 >
                   {primaryKind !== 'details' && (
                     <button
@@ -1387,7 +1409,8 @@ interface UnitAssignDraft {
                     </button>
                   )}
                 </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         );
@@ -1580,6 +1603,7 @@ interface UnitAssignDraft {
         isLoading={isLoading}
         onRowClick={(b) => setSelectedBooking(b)}
         hideRowActionArrow
+        compact
         emptyMessage={t.adminPages.bookings.emptyMessage}
       />
 

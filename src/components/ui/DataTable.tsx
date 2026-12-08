@@ -9,6 +9,8 @@ export interface Column<T> {
   accessorKey?: keyof T;
   cell?: (row: T) => React.ReactNode;
   className?: string;
+  headerClassName?: string;
+  cellClassName?: string | ((row: T) => string);
 }
 
 interface DataTableProps<T> {
@@ -19,6 +21,7 @@ interface DataTableProps<T> {
   emptyMessage?: string;
   onRowClick?: (row: T) => void;
   hideRowActionArrow?: boolean;
+  compact?: boolean;
 }
 
 const interactiveSelector =
@@ -32,6 +35,7 @@ export function DataTable<T extends object>({
   emptyMessage,
   onRowClick,
   hideRowActionArrow = false,
+  compact = false,
 }: DataTableProps<T>) {
   const { t, format } = useTranslation();
   const resolvedEmptyMessage = emptyMessage ?? t.table.defaultEmpty;
@@ -103,7 +107,7 @@ export function DataTable<T extends object>({
                   <th
                     key={index}
                     scope="col"
-                    className={`whitespace-nowrap px-5 py-3 ${column.className || ""}`}
+                    className={`whitespace-nowrap ${compact ? "px-3 py-2.5" : "px-5 py-3"} ${column.className || ""} ${column.headerClassName || ""}`}
                   >
                     {column.header}
                   </th>
@@ -120,16 +124,22 @@ export function DataTable<T extends object>({
                 <tr
                   key={String(row[keyField] ?? rowIndex)}
                   onClick={(event) => handleRowClick(event, row)}
-                  className={`transition-colors hover:bg-slate-50 ${onRowClick ? "cursor-pointer" : ""}`}
+                  className={`group transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/80 ${onRowClick ? "cursor-pointer" : ""}`}
                 >
-                  {columns.map((column, index) => (
-                    <td
-                      key={index}
-                      className={`px-5 py-3.5 align-middle text-slate-700 ${column.className || ""}`}
-                    >
-                      {renderCell(column, row)}
-                    </td>
-                  ))}
+                  {columns.map((column, index) => {
+                    const dynamicCellClass =
+                      typeof column.cellClassName === "function"
+                        ? column.cellClassName(row)
+                        : column.cellClassName || "";
+                    return (
+                      <td
+                        key={index}
+                        className={`${compact ? "px-3 py-3" : "px-5 py-3.5"} align-middle text-slate-700 ${column.className || ""} ${dynamicCellClass}`}
+                      >
+                        {renderCell(column, row)}
+                      </td>
+                    );
+                  })}
                   {onRowClick && !hideRowActionArrow && (
                     <td className="px-3 py-2.5">{viewButton(row, rowIndex)}</td>
                   )}

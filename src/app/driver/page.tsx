@@ -777,8 +777,16 @@ export default function DriverDashboardPage() {
       } else if (evidence.photoLat !== null && evidence.photoLng !== null) {
         coords = { lat: evidence.photoLat, lng: evidence.photoLng };
       } else {
-        const pos = await getCurrentPosition({ allowCached: true });
-        coords = { lat: pos.lat, lng: pos.lng };
+        try {
+          const pos = await getCurrentPosition({ allowCached: true });
+          coords = { lat: pos.lat, lng: pos.lng };
+        } catch (gpsError) {
+          // No cached fix and the browser refused or never granted location: say so plainly.
+          if (permissionDenied || (gpsError as { code?: number } | null)?.code === 1) {
+            throw new Error(tRef.current.driverPages.console.gpsDeniedStartError);
+          }
+          throw gpsError;
+        }
       }
       setStartPhase('request');
       submitted = true;
@@ -787,7 +795,6 @@ export default function DriverDashboardPage() {
         startLat: coords.lat,
         startLng: coords.lng,
         startOdometerKm: evidence.odometerKm,
-        startFuelLevel: evidence.fuelLevel,
         startDashboardPhotoUrl: evidence.photoUrl,
         startPhotoCapturedAt: evidence.capturedAt,
         startPhotoLat: evidence.photoLat,
@@ -846,7 +853,6 @@ export default function DriverDashboardPage() {
             startLat: coords.lat,
             startLng: coords.lng,
             startOdometerKm: evidence.odometerKm,
-            startFuelLevel: evidence.fuelLevel,
             startDashboardPhotoUrl: evidence.photoUrl,
             startPhotoCapturedAt: evidence.capturedAt,
             startPhotoLat: evidence.photoLat,
@@ -927,7 +933,6 @@ export default function DriverDashboardPage() {
     const aborted = Boolean(activeTrip.booking && currentBookingStatus !== 'IN_PROGRESS');
     if (!aborted && evidence) {
       endPayload.endOdometerKm = evidence.odometerKm;
-      endPayload.endFuelLevel = evidence.fuelLevel;
       endPayload.endDashboardPhotoUrl = evidence.photoUrl;
       endPayload.endPhotoCapturedAt = evidence.capturedAt;
       endPayload.endPhotoLat = evidence.photoLat;

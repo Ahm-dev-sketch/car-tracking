@@ -12,7 +12,7 @@ export interface WatermarkMetadata {
   lng?: number | null;
   accuracyM?: number | null;
   odometerKm: number;
-  fuelLevel: FuelLevelValue;
+  fuelLevel?: FuelLevelValue | null;
 }
 
 export const FUEL_LEVEL_OPTIONS: ReadonlyArray<{
@@ -89,8 +89,8 @@ export function buildWatermarkLines(meta: WatermarkMetadata): [string, string, s
     : 'GPS: Unavailable';
 
   const odoStr = Number.isFinite(meta.odometerKm) ? String(Math.round(meta.odometerKm)) : '0';
-  const fuelStr = getFuelLevelWatermarkLabel(meta.fuelLevel);
-  const line3 = `${gpsText} • ODO: ${odoStr} km | BBM: ${fuelStr}`;
+  const fuelStr = meta.fuelLevel ? getFuelLevelWatermarkLabel(meta.fuelLevel) : null;
+  const line3 = `${gpsText} • ODO: ${odoStr} km${fuelStr ? ` | BBM: ${fuelStr}` : ''}`;
 
   return [line1, line2, line3];
 }

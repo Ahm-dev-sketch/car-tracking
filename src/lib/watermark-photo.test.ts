@@ -51,6 +51,23 @@ describe('watermark-photo helper', () => {
     expect(line3).toBe('GPS: Unavailable • ODO: 48245 km | BBM: 1/2');
   });
 
+  it('omits the fuel segment when no fuel level is recorded', () => {
+    const [, , line3] = buildWatermarkLines({
+      phase: 'PRE_TRIP',
+      capturedAt: new Date('2026-12-07T02:15:30.000Z'),
+      bookingCode: 'BK-2026-0042',
+      plateNumber: 'B 1234 KC',
+      driverName: 'Budi Santoso',
+      lat: -6.245123,
+      lng: 106.882345,
+      accuracyM: 12.4,
+      odometerKm: 48210,
+      fuelLevel: null,
+    });
+
+    expect(line3).toBe('GPS: -6.24512, 106.88235 (±12m) • ODO: 48210 km');
+  });
+
   it('translates fuel levels cleanly in both Indonesian and English', () => {
     expect(getFuelLevelDisplayLabel('EMPTY', 'id')).toBe('Kosong (E)');
     expect(getFuelLevelDisplayLabel('FULL', 'en')).toBe('Full (F)');

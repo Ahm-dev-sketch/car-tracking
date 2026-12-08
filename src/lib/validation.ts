@@ -719,13 +719,6 @@ export const startTripSchema = z
         path: ['startOdometerKm'],
       });
     }
-    if (!(data.start_fuel_level ?? data.startFuelLevel)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Starting fuel level is required',
-        path: ['startFuelLevel'],
-      });
-    }
     if (!(data.start_dashboard_photo_url ?? data.startDashboardPhotoUrl)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -740,7 +733,7 @@ export const startTripSchema = z
     startLat: (data.start_lat ?? data.startLat)!,
     startLng: (data.start_lng ?? data.startLng)!,
     startOdometerKm: (data.start_odometer_km ?? data.startOdometerKm)!,
-    startFuelLevel: (data.start_fuel_level ?? data.startFuelLevel)!,
+    startFuelLevel: (data.start_fuel_level ?? data.startFuelLevel) ?? null,
     startDashboardPhotoUrl: (data.start_dashboard_photo_url ?? data.startDashboardPhotoUrl)!,
     startPhotoCapturedAt: data.start_photo_captured_at ?? data.startPhotoCapturedAt ?? new Date(),
     startPhotoLat: data.start_photo_lat ?? data.startPhotoLat ?? null,
@@ -777,13 +770,6 @@ export const endTripSchema = z
         path: ['endOdometerKm'],
       });
     }
-    if (!(data.end_fuel_level ?? data.endFuelLevel)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Ending fuel level is required',
-        path: ['endFuelLevel'],
-      });
-    }
     if (!(data.end_dashboard_photo_url ?? data.endDashboardPhotoUrl)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -797,7 +783,7 @@ export const endTripSchema = z
     endLng: data.end_lng ?? data.endLng ?? null,
     distanceMeters: data.distance_meters ?? data.distanceMeters ?? null,
     endOdometerKm: (data.end_odometer_km ?? data.endOdometerKm)!,
-    endFuelLevel: (data.end_fuel_level ?? data.endFuelLevel)!,
+    endFuelLevel: (data.end_fuel_level ?? data.endFuelLevel) ?? null,
     endDashboardPhotoUrl: (data.end_dashboard_photo_url ?? data.endDashboardPhotoUrl)!,
     endPhotoCapturedAt: data.end_photo_captured_at ?? data.endPhotoCapturedAt ?? new Date(),
     endPhotoLat: data.end_photo_lat ?? data.endPhotoLat ?? null,

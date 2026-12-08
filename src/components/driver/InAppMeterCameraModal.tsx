@@ -8,7 +8,6 @@ import { Spinner } from '@/components/ui/Spinner';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import {
-  FUEL_LEVEL_OPTIONS,
   FuelLevelValue,
   TripEvidencePhase,
   burnWatermarkToCanvas,
@@ -17,12 +16,15 @@ import {
 
 export interface MeterProofCaptureResult {
   odometerKm: number;
-  fuelLevel: FuelLevelValue;
+  fuelLevel?: FuelLevelValue | null;
   photoUrl: string;
   capturedAt: string;
   photoLat: number | null;
   photoLng: number | null;
 }
+
+type LocationPermissionState = 'checking' | 'granted' | 'prompt' | 'denied' | 'unsupported';
+type PositionStatus = 'pending' | 'ok' | 'error';
 
 interface InAppMeterCameraModalProps {
   isOpen: boolean;
@@ -55,7 +57,7 @@ export function InAppMeterCameraModal({
   onClose,
   onComplete,
 }: InAppMeterCameraModalProps) {
-  const { locale, t, format } = useTranslation();
+  const { t, format } = useTranslation();
   const isPostTrip = phase === 'POST_TRIP';
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -63,10 +65,21 @@ export function InAppMeterCameraModal({
   const rawFrameCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const clockOffsetMsRef = useRef<number>(0);
 
+  const hasInitialPosition =
+    typeof initialLat === 'number' &&
+    Number.isFinite(initialLat) &&
+    typeof initialLng === 'number' &&
+    Number.isFinite(initialLng);
+
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [odometerInput, setOdometerInput] = useState('');
-  const [fuelLevel, setFuelLevel] = useState<FuelLevelValue | ''>('');
+  const [locationPermission, setLocationPermission] = useState<LocationPermissionState>(
+    hasInitialPosition ? 'granted' : 'checking'
+  );
+  const [positionStatus, setPositionStatus] = useState<PositionStatus>(
+    hasInitialPosition ? 'ok' : 'pending'
+  );
   const [capturedPreviewUrl, setCapturedPreviewUrl] = useState<string | null>(null);
   const [capturedAtDate, setCapturedAtDate] = useState<Date | null>(null);
   const [gpsCoords, setGpsCoords] = useState<{
@@ -129,6 +142,63 @@ export function InAppMeterCameraModal({
     }
   }, [releaseCameraTracks, t.driverPages.camera.permissionError, t.driverPages.camera.unsupportedError]);
 
+  // Single position probe that also drives the location gate state
+  const requestLocationFix = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationPermission('unsupported');
+      setPositionStatus('error');
+      return;
+    }
+    setPositionStatus((prev) => (prev === 'ok' ? 'ok' : 'pending'));
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsCoords({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracyM: pos.coords.accuracy,
+        });
+        setLocationPermission('granted');
+        setPositionStatus('ok');
+      },
+      (err) => {
+        setPositionStatus('error');
+        if (err.code === 1) {
+          setLocationPermission('denied');
+          return;
+        }
+        // Timeout / unavailable: keep a known grant, otherwise still needs permission.
+        setLocationPermission((prev) => (prev === 'granted' ? 'granted' : 'prompt'));
+      },
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 8000 }
+    );
+  }, []);
+
+  // Re-check the browser permission (Permissions API when available) then request a fresh fix
+  const requestLocationAccess = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationPermission('unsupported');
+      setPositionStatus('error');
+      return;
+    }
+    if (typeof navigator.permissions !== 'undefined' && typeof navigator.permissions.query === 'function') {
+      try {
+        const status = await navigator.permissions.query({ name: 'geolocation' });
+        setLocationPermission(status.state);
+      } catch {
+        // Permissions API unsupported for geolocation here — the position probe decides.
+      }
+    }
+    requestLocationFix();
+  }, [requestLocationFix]);
+
+  const hasPosition =
+    typeof gpsCoords.lat === 'number' &&
+    Number.isFinite(gpsCoords.lat) &&
+    typeof gpsCoords.lng === 'number' &&
+    Number.isFinite(gpsCoords.lng);
+  const locationReady = locationPermission === 'granted' && hasPosition;
+  const isLocating = locationPermission === 'checking' || positionStatus === 'pending';
+
   // Sync server clock + fresh GPS + open rear camera while modal is open
   useEffect(() => {
     if (!isOpen) {
@@ -157,20 +227,8 @@ export function InAppMeterCameraModal({
     };
     void syncClock();
 
-    // Non-blocking fresh GPS read for watermark accuracy
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setGpsCoords({
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracyM: pos.coords.accuracy,
-          });
-        },
-        () => {},
-        { enableHighAccuracy: true, maximumAge: 10000, timeout: 6000 }
-      );
-    }
+    // Fresh GPS read that also resolves the location gate (capture stays blocked without it)
+    void requestLocationAccess();
 
     const cameraTimer = setTimeout(() => {
       void startCameraStream();
@@ -180,11 +238,11 @@ export function InAppMeterCameraModal({
       clearTimeout(cameraTimer);
       releaseCameraTracks();
     };
-  }, [isOpen, releaseCameraTracks, startCameraStream]);
+  }, [isOpen, releaseCameraTracks, startCameraStream, requestLocationAccess]);
 
-  // Render or re-render watermarked preview whenever KM, Fuel, GPS, or raw frame changes
+  // Render or re-render watermarked preview whenever KM, GPS, or raw frame changes
   const renderWatermarkedPreview = useCallback(
-    async (odoNum: number, chosenFuel: FuelLevelValue, at: Date) => {
+    async (odoNum: number, at: Date) => {
       const rawCanvas = rawFrameCanvasRef.current;
       if (!rawCanvas) return;
 
@@ -198,7 +256,7 @@ export function InAppMeterCameraModal({
         lng: gpsCoords.lng,
         accuracyM: gpsCoords.accuracyM,
         odometerKm: odoNum,
-        fuelLevel: chosenFuel,
+        fuelLevel: null,
       });
 
       const blob = await canvasToJpegBlob(watermarkedCanvas, 0.82);
@@ -211,16 +269,20 @@ export function InAppMeterCameraModal({
     [bookingCode, driverName, gpsCoords.accuracyM, gpsCoords.lat, gpsCoords.lng, phase, plateNumber]
   );
 
-  // Keep preview synced if driver updates KM or Fuel after taking snapshot
+  // Keep preview synced if driver updates KM after taking snapshot
   useEffect(() => {
-    if (!rawFrameCanvasRef.current || !capturedAtDate || !fuelLevel) return;
+    if (!rawFrameCanvasRef.current || !capturedAtDate) return;
     const parsedOdo = Number(odometerInput);
     if (!Number.isInteger(parsedOdo) || parsedOdo < 0) return;
-    void renderWatermarkedPreview(parsedOdo, fuelLevel, capturedAtDate);
-  }, [odometerInput, fuelLevel, capturedAtDate, renderWatermarkedPreview]);
+    void renderWatermarkedPreview(parsedOdo, capturedAtDate);
+  }, [odometerInput, capturedAtDate, renderWatermarkedPreview]);
 
   const handleCapture = async () => {
     setValidationError(null);
+    if (!locationReady) {
+      setValidationError(t.driverPages.console.gpsRequiredTitle);
+      return;
+    }
     const parsedOdo = Number(odometerInput);
     if (!odometerInput.trim() || !Number.isInteger(parsedOdo) || parsedOdo < 0) {
       setValidationError(t.driverPages.camera.odometerRequiredError);
@@ -230,10 +292,6 @@ export function InAppMeterCameraModal({
       setValidationError(
         format(t.driverPages.camera.odometerTooLowError, { min: minOdometerKm })
       );
-      return;
-    }
-    if (!fuelLevel) {
-      setValidationError(t.driverPages.camera.fuelRequiredError);
       return;
     }
 
@@ -257,7 +315,7 @@ export function InAppMeterCameraModal({
     rawFrameCanvasRef.current = rawCanvas;
     setCapturedAtDate(syncedTime);
     stopCameraStream();
-    await renderWatermarkedPreview(parsedOdo, fuelLevel, syncedTime);
+    await renderWatermarkedPreview(parsedOdo, syncedTime);
   };
 
   const handleRetake = async () => {
@@ -284,10 +342,6 @@ export function InAppMeterCameraModal({
       );
       return;
     }
-    if (!fuelLevel) {
-      setValidationError(t.driverPages.camera.fuelRequiredError);
-      return;
-    }
     if (!rawFrameCanvasRef.current || !capturedAtDate) {
       setValidationError(t.driverPages.camera.photoRequiredError);
       return;
@@ -305,7 +359,7 @@ export function InAppMeterCameraModal({
         lng: gpsCoords.lng,
         accuracyM: gpsCoords.accuracyM,
         odometerKm: parsedOdo,
-        fuelLevel,
+        fuelLevel: null,
       });
 
       const jpegBlob = await canvasToJpegBlob(watermarkedCanvas, 0.82);
@@ -333,7 +387,7 @@ export function InAppMeterCameraModal({
 
       await onComplete({
         odometerKm: parsedOdo,
-        fuelLevel,
+        fuelLevel: null,
         photoUrl,
         capturedAt: capturedAtDate.toISOString(),
         photoLat: gpsCoords.lat,
@@ -381,68 +435,83 @@ export function InAppMeterCameraModal({
           </div>
         )}
 
-        {/* Odometer & Fuel Inputs */}
-        <div className="grid grid-cols-1 gap-3.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="meter-odometer-km"
-              className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-600"
-            >
-              <span>{t.driverPages.camera.odometerLabel}</span>
-              {isPostTrip && minOdometerKm !== null && minOdometerKm !== undefined && (
-                <span className="font-mono text-[10px] font-medium text-slate-500">
-                  {format(t.driverPages.camera.minOdometerHint, { min: minOdometerKm })}
-                </span>
-              )}
-            </label>
-            <div className="relative">
-              <input
-                id="meter-odometer-km"
-                type="number"
-                inputMode="numeric"
-                min={isPostTrip && minOdometerKm != null ? minOdometerKm : 0}
-                step={1}
-                placeholder="cth. 48210"
-                value={odometerInput}
-                disabled={isSubmitting}
-                onChange={(e) => setOdometerInput(e.target.value.replace(/[^\d]/g, ''))}
-                className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 pr-11 font-mono text-base font-semibold text-slate-900 tabular-nums outline-none transition focus:border-brand-600 focus:ring-3 focus:ring-brand-500/15"
-              />
-              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs font-semibold text-slate-400">
-                km
+        {/* Odometer Input */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+          <label
+            htmlFor="meter-odometer-km"
+            className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-600"
+          >
+            <span>{t.driverPages.camera.odometerLabel}</span>
+            {isPostTrip && minOdometerKm !== null && minOdometerKm !== undefined && (
+              <span className="font-mono text-[10px] font-medium text-slate-500">
+                {format(t.driverPages.camera.minOdometerHint, { min: minOdometerKm })}
               </span>
-            </div>
-          </div>
-
-          <div>
-            <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-              {t.driverPages.camera.fuelLevelLabel}
+            )}
+          </label>
+          <div className="relative">
+            <input
+              id="meter-odometer-km"
+              type="number"
+              inputMode="numeric"
+              min={isPostTrip && minOdometerKm != null ? minOdometerKm : 0}
+              step={1}
+              placeholder="cth. 48210"
+              value={odometerInput}
+              disabled={isSubmitting}
+              onChange={(e) => setOdometerInput(e.target.value.replace(/[^\d]/g, ''))}
+              className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 pr-11 font-mono text-base font-semibold text-slate-900 tabular-nums outline-none transition focus:border-brand-600 focus:ring-3 focus:ring-brand-500/15"
+            />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs font-semibold text-slate-400">
+              km
             </span>
-            <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label={t.driverPages.camera.fuelLevelLabel}>
-              {FUEL_LEVEL_OPTIONS.map((opt) => {
-                const active = fuelLevel === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    disabled={isSubmitting}
-                    onClick={() => setFuelLevel(opt.value)}
-                    title={locale === 'id' ? opt.labelId : opt.labelEn}
-                    className={`min-h-11 cursor-pointer rounded-lg border font-mono text-xs font-bold transition-colors ${
-                      active
-                        ? 'border-brand-700 bg-brand-700 text-white shadow-xs'
-                        : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-100'
-                    }`}
-                  >
-                    {opt.short}
-                  </button>
-                );
-              })}
-            </div>
           </div>
         </div>
+
+        {/* Location gate — capture stays blocked until permission is granted and a fix exists */}
+        {!locationReady && (
+          <div className="rounded-xl border border-warning-200 bg-warning-50 p-3.5">
+            <div className="flex items-start gap-2.5">
+              <Icon
+                name={locationPermission === 'denied' || locationPermission === 'unsupported' ? 'alert' : 'pin'}
+                className="mt-0.5 size-4 shrink-0 text-warning-600"
+              />
+              <div className="min-w-0 flex-1 space-y-2 text-xs text-warning-700">
+                <div className="space-y-1">
+                  <p className="text-[13px] font-semibold leading-snug">
+                    {t.driverPages.console.gpsRequiredTitle}
+                  </p>
+                  <p className="leading-relaxed">
+                    {locationPermission === 'granted'
+                      ? t.driverPages.console.hintPermission
+                      : locationPermission === 'denied' || locationPermission === 'unsupported'
+                        ? t.driverPages.console.gpsDeniedDesc
+                        : t.driverPages.console.allowLocationPrompt}
+                  </p>
+                </div>
+                {locationPermission === 'denied' && (
+                  <ol className="list-decimal space-y-1 pl-4 leading-relaxed">
+                    <li>{t.driverPages.console.gpsStep1}</li>
+                    <li>{t.driverPages.console.gpsStep2}</li>
+                    <li>{t.driverPages.console.gpsStep3}</li>
+                  </ol>
+                )}
+                <button
+                  type="button"
+                  disabled={isLocating || isSubmitting}
+                  onClick={() => void requestLocationAccess()}
+                  className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-warning-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-warning-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isLocating ? (
+                    <Spinner size="sm" className="text-white" />
+                  ) : (
+                    <Icon name="pin" className="size-3.5" />
+                  )}
+                  <span>{t.driverPages.console.enableLocationNowBtn}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Live Camera Viewfinder OR Watermarked Preview (Pure getUserMedia camera, no gallery upload) */}
         <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
@@ -531,7 +600,7 @@ export function InAppMeterCameraModal({
             ) : (
               <button
                 type="button"
-                disabled={!cameraReady || isSubmitting}
+                disabled={!cameraReady || isSubmitting || !locationReady}
                 onClick={() => void handleCapture()}
                 className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand-600 px-5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
               >

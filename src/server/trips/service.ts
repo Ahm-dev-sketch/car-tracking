@@ -29,7 +29,7 @@ export interface StartTripInput {
   startLat: number;
   startLng: number;
   startOdometerKm?: number;
-  startFuelLevel?: FuelLevel;
+  startFuelLevel?: FuelLevel | null;
   startDashboardPhotoUrl?: string;
   startPhotoCapturedAt?: Date;
   startPhotoLat?: number | null;
@@ -41,7 +41,7 @@ export interface EndTripInput {
   endLng?: number | null;
   distanceMeters?: number | null;
   endOdometerKm?: number;
-  endFuelLevel?: FuelLevel;
+  endFuelLevel?: FuelLevel | null;
   endDashboardPhotoUrl?: string;
   endPhotoCapturedAt?: Date;
   endPhotoLat?: number | null;
@@ -142,7 +142,6 @@ export async function startTrip(
     throw new ApiError(400, 'INVALID_COORDINATES', 'Valid starting GPS coordinates are required');
   }
 
-  const validFuelLevels = new Set<string>(['EMPTY', 'QUARTER', 'HALF', 'THREE_QUARTERS', 'FULL']);
   if (
     input.startOdometerKm === undefined ||
     input.startOdometerKm === null ||
@@ -150,9 +149,6 @@ export async function startTrip(
     input.startOdometerKm < 0
   ) {
     throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Odometer awal (KM) wajib diisi');
-  }
-  if (!input.startFuelLevel || !validFuelLevels.has(input.startFuelLevel)) {
-    throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Level BBM awal wajib dipilih');
   }
   if (!input.startDashboardPhotoUrl || !input.startDashboardPhotoUrl.trim()) {
     throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Foto bukti meteran awal wajib diambil lewat kamera aplikasi');
@@ -344,7 +340,6 @@ async function closeTrip(
       throw new ApiError(409, 'PASSENGER_TRIP_NOT_STARTED', 'Mark arrival and passenger boarding before completing this booking. Stop the pickup trip instead if it cannot continue.');
     }
     if (status === TripStatus.COMPLETED) {
-      const validFuelLevels = new Set<string>(['EMPTY', 'QUARTER', 'HALF', 'THREE_QUARTERS', 'FULL']);
       if (
         input.endOdometerKm === undefined ||
         input.endOdometerKm === null ||
@@ -352,9 +347,6 @@ async function closeTrip(
         input.endOdometerKm < 0
       ) {
         throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Odometer akhir (KM) wajib diisi');
-      }
-      if (!input.endFuelLevel || !validFuelLevels.has(input.endFuelLevel)) {
-        throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Level BBM akhir wajib dipilih');
       }
       if (!input.endDashboardPhotoUrl || !input.endDashboardPhotoUrl.trim()) {
         throw new ApiError(400, 'EVIDENCE_REQUIRED', 'Foto bukti meteran akhir wajib diambil lewat kamera aplikasi');

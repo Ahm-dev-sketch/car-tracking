@@ -506,6 +506,11 @@ function AdminFleetMapContent() {
               {effectiveSelectedVehicle ? (() => {
                 const selectedVehicle = effectiveSelectedVehicle;
                 const waUrl = activeWaUrl;
+                const speedKmhText =
+                  typeof selectedVehicle.speedMps === 'number' && Number.isFinite(selectedVehicle.speedMps)
+                    ? (selectedVehicle.speedMps * 3.6).toFixed(1)
+                    : '—';
+                const movingNow = selectedVehicle.movement === 'MOVING';
                 return (
                 <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 text-sm">
                   <div>
@@ -564,6 +569,27 @@ function AdminFleetMapContent() {
                   </div>
 
                   <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-xs">
+                    <div className="col-span-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                          {t.adminPages.fleet.speedLabel}
+                        </span>
+                        <Icon
+                          name="gauge"
+                          className={`size-4 ${movingNow ? 'text-brand-600' : 'text-slate-400'}`}
+                        />
+                      </div>
+                      <div className="mt-1 flex items-baseline gap-1.5">
+                        <span className="font-mono text-2xl font-semibold leading-none tabular-nums text-slate-900">
+                          {speedKmhText}
+                        </span>
+                        {speedKmhText !== '—' && (
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                            {t.map.kmh}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                     <div>
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                         {t.adminPages.fleet.movementLabel}

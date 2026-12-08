@@ -1174,6 +1174,11 @@ export async function listBookings(
         bookingId: { in: bookingIds },
         isRead: false,
         senderId: { not: actor.id },
+        ...(actor.role === 'ADMIN'
+          ? { scope: 'ADMIN_USER' }
+          : actor.role === 'DRIVER'
+            ? { scope: 'DRIVER_USER' }
+            : {}),
       },
       _count: { _all: true },
     });

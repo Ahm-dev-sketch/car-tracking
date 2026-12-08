@@ -218,11 +218,12 @@ describe('Unlimited concurrent bookings, Admin-User chat & Wait Confirmation', (
         bookingId: pendingBooking.id,
         receiverId: picUser.id,
         senderRole: 'ADMIN',
+        scope: 'ADMIN_USER',
       }),
     });
     expect(adminMsg.receiverId).toBe(picUser.id);
     expect(adminMsg.senderRole).toBe('ADMIN');
-    expect(mockSupabaseChannel).toHaveBeenCalledWith(`chat:booking-${pendingBooking.id}`);
+    expect(mockSupabaseChannel).toHaveBeenCalledWith(`chat:booking-${pendingBooking.id}:ADMIN_USER`);
     expect(mockHttpSend).toHaveBeenCalledWith('new-message', expect.objectContaining({ id: 'chat-msg-1' }));
 
     // 2. PIC owner replies before any driver is assigned
@@ -231,6 +232,7 @@ describe('Unlimited concurrent bookings, Admin-User chat & Wait Confirmation', (
       method: 'POST',
       body: JSON.stringify({
         bookingId: pendingBooking.id,
+        scope: 'ADMIN_USER',
         message: 'Baik Admin, kami siap menunggu sebentar.',
       }),
     });

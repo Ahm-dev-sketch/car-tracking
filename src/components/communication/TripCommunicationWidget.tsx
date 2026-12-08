@@ -13,6 +13,8 @@ interface TripCommunicationWidgetProps {
   currentUserId: string;
   currentUserName: string;
   currentUserRole?: 'USER' | 'DRIVER' | 'ADMIN';
+  /** Conversation to open: admin↔user or driver↔user. Defaults to driver↔user. */
+  scope?: 'ADMIN_USER' | 'DRIVER_USER';
   partnerId?: string | null;
   partnerName: string;
   partnerRole?: string;
@@ -25,6 +27,7 @@ export function TripCommunicationWidget({
   currentUserId,
   currentUserName,
   currentUserRole = 'USER',
+  scope = 'DRIVER_USER',
   partnerId,
   partnerName,
   partnerRole = 'Driver',
@@ -48,6 +51,7 @@ export function TripCommunicationWidget({
     currentUserId,
     currentUserName,
     currentUserRole,
+    scope,
     isOpen: isChatOpen,
   });
 

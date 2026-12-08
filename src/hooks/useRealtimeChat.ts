@@ -12,6 +12,7 @@ export interface ChatMessage {
   sender_name?: string | null;
   sender_role?: 'USER' | 'DRIVER' | 'ADMIN' | 'SYSTEM' | string;
   receiver_id?: string | null;
+  scope?: 'ADMIN_USER' | 'DRIVER_USER' | string;
   message: string;
   is_read: boolean;
   created_at: string;
@@ -32,6 +33,7 @@ interface RawChatMessage {
   senderRole?: string;
   receiver_id?: string | null;
   receiverId?: string | null;
+  scope?: string;
   message?: string;
   is_read?: boolean;
   isRead?: boolean;
@@ -49,6 +51,7 @@ function normalizeChatMessage(m: RawChatMessage): ChatMessage {
     sender_name: m.sender_name ?? m.senderName,
     sender_role: m.sender_role ?? m.senderRole,
     receiver_id: m.receiver_id ?? m.receiverId,
+    scope: m.scope,
     message: m.message ?? '',
     is_read: m.is_read ?? m.isRead ?? false,
     created_at: m.created_at ?? m.createdAt ?? new Date().toISOString(),
@@ -59,6 +62,7 @@ function normalizeChatMessage(m: RawChatMessage): ChatMessage {
 interface UseRealtimeChatProps {
   bookingId?: string | null;
   tripId?: string | null;
+  scope?: 'ADMIN_USER' | 'DRIVER_USER';
   currentUserId: string;
   currentUserName?: string;
   currentUserRole?: 'USER' | 'DRIVER' | 'ADMIN' | 'SYSTEM';
@@ -69,6 +73,7 @@ interface UseRealtimeChatProps {
 export function useRealtimeChat({
   bookingId,
   tripId,
+  scope = 'DRIVER_USER',
   currentUserId,
   currentUserName = 'User',
   currentUserRole = 'USER',
@@ -81,7 +86,11 @@ export function useRealtimeChat({
   const [error, setError] = useState<string | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
 
-  const channelKey = bookingId ? `booking-${bookingId}` : tripId ? `trip-${tripId}` : null;
+  const channelKey = bookingId
+    ? `booking-${bookingId}:${scope}`
+    : tripId
+      ? `trip-${tripId}:${scope}`
+      : null;
   const isOpenRef = useRef(isOpen);
   const onWaitStatusUpdatedRef = useRef(onWaitStatusUpdated);
   useEffect(() => {
@@ -97,12 +106,12 @@ export function useRealtimeChat({
       await fetch('/api/chat/messages', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingId, tripId }),
+        body: JSON.stringify({ bookingId, tripId, scope }),
       });
     } catch {
       // ignore
     }
-  }, [bookingId, tripId]);
+  }, [bookingId, tripId, scope]);
 
   // Clear unread & mark messages as read when chat opens
   useEffect(() => {
@@ -132,6 +141,7 @@ export function useRealtimeChat({
         const params = new URLSearchParams();
         if (bookingId) params.set('bookingId', bookingId);
         if (tripId) params.set('tripId', tripId);
+        params.set('scope', scope);
 
         const res = await fetch(`/api/chat/messages?${params.toString()}`);
         if (res.ok) {
@@ -166,11 +176,16 @@ export function useRealtimeChat({
       isMounted = false;
       clearTimeout(loadingTimer);
     };
-  }, [channelKey, bookingId, tripId, currentUserId]);
+  }, [channelKey, bookingId, tripId, scope, currentUserId]);
 
   // Handle incoming message deduplication
   const appendMessage = useCallback((msg: RawChatMessage) => {
     const normalized = normalizeChatMessage(msg);
+
+    // Ignore broadcasts from the other conversation (admin vs driver socket).
+    if (normalized.scope && normalized.scope !== scope) {
+      return;
+    }
 
     setMessages((prev) => {
       if (prev.some((m) => m.id === normalized.id)) {
@@ -188,7 +203,7 @@ export function useRealtimeChat({
         void markAsRead();
       }
     }
-  }, [currentUserId, markAsRead]);
+  }, [currentUserId, markAsRead, scope]);
 
   // Real-time listener: Supabase WebSocket (Broadcast + Postgres Changes)
   useEffect(() => {
@@ -238,7 +253,7 @@ export function useRealtimeChat({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [channelKey, bookingId, tripId, currentUserId, appendMessage]);
+  }, [channelKey, bookingId, tripId, scope, currentUserId, appendMessage]);
 
   // Send message
   const sendMessage = async (text: string, receiverId?: string | null) => {
@@ -251,6 +266,7 @@ export function useRealtimeChat({
       bookingId: bookingId ?? null,
       tripId: tripId ?? null,
       receiverId: receiverId ?? null,
+      scope,
       message: text.trim(),
       senderName: currentUserName,
       senderRole: currentUserRole,

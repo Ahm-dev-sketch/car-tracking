@@ -1417,6 +1417,7 @@ export default function DriverDashboardPage() {
                       currentUserId={(session?.user as { id?: string } | undefined)?.id || 'driver-user'}
                       currentUserName={session?.user?.name || t.nav.roles.DRIVER}
                       currentUserRole="DRIVER"
+                      scope="DRIVER_USER"
                       partnerId={activeTrip.booking?.user?.id}
                       partnerName={activeTrip.booking?.user?.name || t.driverPages.console.passengersLabel}
                       partnerRole="USER"

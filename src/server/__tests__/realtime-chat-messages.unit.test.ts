@@ -134,6 +134,7 @@ it('saves and returns 201 for valid POST /api/chat/messages', async () => {
     body: JSON.stringify({
       bookingId: 'b-101',
       receiverId: 'driver-1',
+      scope: 'DRIVER_USER',
       message: 'Halo Pak Driver',
     }),
   });
@@ -172,7 +173,7 @@ it('returns messages when both bookingId and tripId are provided', async () => {
   expect(json.data[0].message).toBe('Saya sudah tunggu di depan lobi');
   expect(mocks.chatFindMany).toHaveBeenCalledWith(
     expect.objectContaining({
-      where: { bookingId: 'b-101' },
+      where: { bookingId: 'b-101', scope: 'DRIVER_USER' },
     })
   );
 });
@@ -209,7 +210,7 @@ it('marks messages as read via PATCH /api/chat/messages', async () => {
 
   expect(mocks.chatUpdateMany).toHaveBeenCalledWith(
     expect.objectContaining({
-      where: { senderId: { not: 'driver-1' }, bookingId: 'b-101' },
+      where: { senderId: { not: 'driver-1' }, bookingId: 'b-101', scope: 'DRIVER_USER' },
       data: { isRead: true },
     })
   );
@@ -241,7 +242,7 @@ it('returns 503 CHAT_UNAVAILABLE when fleetChatMessage.create rejects', async ()
   const req = new NextRequest('https://example.test/api/chat/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bookingId: 'b-101', receiverId: 'driver-1', message: 'Halo' }),
+    body: JSON.stringify({ bookingId: 'b-101', receiverId: 'driver-1', scope: 'DRIVER_USER', message: 'Halo' }),
   });
 
   const res = await POST(req, undefined);
@@ -271,7 +272,7 @@ it('returns delivered:false when receiver driver has no ACTIVE session', async (
   const req = new NextRequest('https://example.test/api/chat/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bookingId: 'b-101', receiverId: 'driver-1', message: 'Halo' }),
+    body: JSON.stringify({ bookingId: 'b-101', receiverId: 'driver-1', scope: 'DRIVER_USER', message: 'Halo' }),
   });
 
   const res = await POST(req, undefined);
@@ -301,7 +302,7 @@ it('returns delivered:true when receiver driver has an ACTIVE session', async ()
   const req = new NextRequest('https://example.test/api/chat/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bookingId: 'b-101', receiverId: 'driver-1', message: 'Halo' }),
+    body: JSON.stringify({ bookingId: 'b-101', receiverId: 'driver-1', scope: 'DRIVER_USER', message: 'Halo' }),
   });
 
   const res = await POST(req, undefined);
@@ -474,12 +475,12 @@ it('broadcasts POST message via channel.httpSend() and cleans up channel', async
   const req = new NextRequest('https://example.test/api/chat/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bookingId: 'b-101', message: 'Halo via REST' }),
+    body: JSON.stringify({ bookingId: 'b-101', scope: 'DRIVER_USER', message: 'Halo via REST' }),
   });
 
   const res = await POST(req, undefined);
   expect(res.status).toBe(201);
-  expect(mocks.channel).toHaveBeenCalledWith('chat:booking-b-101');
+  expect(mocks.channel).toHaveBeenCalledWith('chat:booking-b-101:DRIVER_USER');
   expect(mocks.httpSend).toHaveBeenCalledWith('new-message', saved);
   expect(mocks.legacySend).not.toHaveBeenCalled();
   expect(mocks.removeChannel).toHaveBeenCalledWith(channelStub);
@@ -501,7 +502,7 @@ it('broadcasts PATCH read receipt via channel.httpSend() and cleans up channel',
 
   const res = await PATCH(req, undefined);
   expect(res.status).toBe(200);
-  expect(mocks.channel).toHaveBeenCalledWith('chat:booking-b-101');
+  expect(mocks.channel).toHaveBeenCalledWith('chat:booking-b-101:DRIVER_USER');
   expect(mocks.httpSend).toHaveBeenCalledWith('messages-read', {
     readerId: 'user-1',
     bookingId: 'b-101',
@@ -509,4 +510,145 @@ it('broadcasts PATCH read receipt via channel.httpSend() and cleans up channel',
   });
   expect(mocks.legacySend).not.toHaveBeenCalled();
   expect(mocks.removeChannel).toHaveBeenCalledWith(channelStub);
+});
+
+it('GET pins ADMIN to ADMIN_USER scope even when DRIVER_USER is requested', async () => {
+  mocks.user.mockResolvedValue({ id: 'admin-1', name: 'Admin', role: 'ADMIN' });
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking());
+  mocks.chatFindMany.mockResolvedValue([]);
+
+  const req = new NextRequest(
+    'https://example.test/api/chat/messages?bookingId=b-101&scope=DRIVER_USER'
+  );
+  const res = await GET(req, undefined);
+
+  expect(res.status).toBe(200);
+  expect(mocks.chatFindMany).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { bookingId: 'b-101', scope: 'ADMIN_USER' } })
+  );
+});
+
+it('POST pins ADMIN to ADMIN_USER scope and derives receiverId=booking.userId', async () => {
+  mocks.user.mockResolvedValue({ id: 'admin-1', name: 'Admin', role: 'ADMIN' });
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking());
+  mocks.tripFindFirst.mockResolvedValue(null);
+  mocks.driverFindFirst.mockResolvedValue(null);
+  mocks.chatCreate.mockResolvedValue({ id: 'msg-admin' });
+
+  const req = new NextRequest('https://example.test/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-101', scope: 'DRIVER_USER', message: 'Halo' }),
+  });
+
+  const res = await POST(req, undefined);
+  expect(res.status).toBe(201);
+  expect(mocks.chatCreate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ scope: 'ADMIN_USER', receiverId: 'user-1' }),
+    })
+  );
+});
+
+it('GET pins DRIVER to DRIVER_USER scope even when ADMIN_USER is requested', async () => {
+  mocks.user.mockResolvedValue({ id: 'driver-1', name: 'Budi', role: 'DRIVER' });
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking());
+  mocks.chatFindMany.mockResolvedValue([]);
+
+  const req = new NextRequest(
+    'https://example.test/api/chat/messages?bookingId=b-101&scope=ADMIN_USER'
+  );
+  const res = await GET(req, undefined);
+
+  expect(res.status).toBe(200);
+  expect(mocks.chatFindMany).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { bookingId: 'b-101', scope: 'DRIVER_USER' } })
+  );
+});
+
+it('POST pins DRIVER to DRIVER_USER scope and derives receiverId=booking.userId', async () => {
+  mocks.user.mockResolvedValue({ id: 'driver-1', name: 'Budi', role: 'DRIVER' });
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking());
+  mocks.tripFindFirst.mockResolvedValue(null);
+  mocks.driverFindFirst.mockResolvedValue(null);
+  mocks.chatCreate.mockResolvedValue({ id: 'msg-driver' });
+
+  const req = new NextRequest('https://example.test/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-101', scope: 'ADMIN_USER', message: 'Halo' }),
+  });
+
+  const res = await POST(req, undefined);
+  expect(res.status).toBe(201);
+  expect(mocks.chatCreate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ scope: 'DRIVER_USER', receiverId: 'user-1' }),
+    })
+  );
+});
+
+it('USER can read the ADMIN_USER thread when explicitly requested', async () => {
+  mocks.user.mockResolvedValue({ id: 'user-1', name: 'John', role: 'USER' });
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking());
+  mocks.chatFindMany.mockResolvedValue([]);
+
+  const req = new NextRequest(
+    'https://example.test/api/chat/messages?bookingId=b-101&scope=ADMIN_USER'
+  );
+  const res = await GET(req, undefined);
+
+  expect(res.status).toBe(200);
+  expect(mocks.chatFindMany).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { bookingId: 'b-101', scope: 'ADMIN_USER' } })
+  );
+});
+
+it('USER can write both threads: ADMIN_USER -> receiverId null, DRIVER_USER -> driver user', async () => {
+  mocks.user.mockResolvedValue({ id: 'user-1', name: 'John', role: 'USER' });
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking());
+  mocks.tripFindFirst.mockResolvedValue(null);
+  mocks.driverFindFirst.mockResolvedValue(null);
+  mocks.chatCreate.mockResolvedValue({ id: 'msg-user' });
+
+  let req = new NextRequest('https://example.test/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-101', scope: 'ADMIN_USER', message: 'Ke admin' }),
+  });
+  let res = await POST(req, undefined);
+  expect(res.status).toBe(201);
+  expect(mocks.chatCreate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ scope: 'ADMIN_USER', receiverId: null }),
+    })
+  );
+
+  req = new NextRequest('https://example.test/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-101', scope: 'DRIVER_USER', message: 'Ke driver' }),
+  });
+  res = await POST(req, undefined);
+  expect(res.status).toBe(201);
+  expect(mocks.chatCreate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ scope: 'DRIVER_USER', receiverId: 'driver-1' }),
+    })
+  );
+});
+
+it('returns 403 when USER POST omits scope', async () => {
+  mocks.user.mockResolvedValue({ id: 'user-1', name: 'John', role: 'USER' });
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking());
+
+  const req = new NextRequest('https://example.test/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-101', message: 'Halo' }),
+  });
+
+  const res = await POST(req, undefined);
+  expect(res.status).toBe(403);
+  expect(mocks.chatCreate).not.toHaveBeenCalled();
 });

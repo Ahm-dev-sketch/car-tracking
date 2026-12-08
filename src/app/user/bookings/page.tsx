@@ -31,7 +31,7 @@ import {
   getSeenRejectedIds,
   markRejectedSeenLocally,
 } from '@/lib/user-booking-badge';
-import { BookingChatDrawer } from '@/components/chat/BookingChatDrawer';
+import { BookingChatDrawer, type ChatScope } from '@/components/chat/BookingChatDrawer';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
 
@@ -95,6 +95,62 @@ interface Booking {
   } | null;
 }
 
+/**
+ * The PIC keeps two separate conversations per booking: one with Admin Dispatch
+ * and one with the assigned driver. The driver chat only exists once a driver is
+ * assigned. A booking carries a single unread count, so it is shown on the
+ * driver chat when there is one and on the admin chat otherwise.
+ * honey: one booking-level unread count; split per scope once the API exposes it.
+ */
+function BookingChatButtons({
+  booking,
+  adminLabel,
+  driverLabel,
+  variant = 'compact',
+  onOpen,
+}: {
+  booking: Booking;
+  adminLabel: string;
+  driverLabel: string;
+  variant?: 'compact' | 'full';
+  onOpen: (booking: Booking, scope: ChatScope) => void;
+}) {
+  const hasDriver = Boolean(booking.driver?.user?.id);
+  const unread = booking.unreadChatCount ?? 0;
+  const full = variant === 'full';
+
+  const buttonClass = `inline-flex items-center rounded-lg border border-slate-200 bg-white text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700 cursor-pointer ${
+    full ? 'min-h-9 gap-1.5 px-3 text-xs font-semibold' : 'gap-1 px-2 py-1 text-xs font-medium'
+  }`;
+  const badgeClass =
+    'inline-flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums';
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => onOpen(booking, 'ADMIN_USER')}
+        className={buttonClass}
+      >
+        <Icon name="users" className="size-3.5" />
+        <span>{adminLabel}</span>
+        {!hasDriver && unread > 0 && <span className={badgeClass}>{unread}</span>}
+      </button>
+      {hasDriver && (
+        <button
+          type="button"
+          onClick={() => onOpen(booking, 'DRIVER_USER')}
+          className={buttonClass}
+        >
+          <Icon name="car" className="size-3.5 text-brand-600" />
+          <span>{driverLabel}</span>
+          {unread > 0 && <span className={badgeClass}>{unread}</span>}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function UserBookingsContent() {
   const { locale, t, format } = useTranslation();
   const router = useRouter();
@@ -132,7 +188,7 @@ function UserBookingsContent() {
   // Detail Drawer
   const { data: chatSession } = useSession();
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
-  const [chatBooking, setChatBooking] = useState<Booking | null>(null);
+  const [chatTarget, setChatTarget] = useState<{ booking: Booking; scope: ChatScope } | null>(null);
   const [waitActionBookingId, setWaitActionBookingId] = useState<string | null>(null);
   const [waitFeedbackBanner, setWaitFeedbackBanner] = useState<string | null>(null);
 
@@ -158,12 +214,15 @@ function UserBookingsContent() {
             }
           : prev
       );
-      setChatBooking((prev) =>
-        prev && prev.id === payload.bookingId
+      setChatTarget((prev) =>
+        prev && prev.booking.id === payload.bookingId
           ? {
               ...prev,
-              ...(payload.waitStatus !== undefined ? { waitStatus: payload.waitStatus } : {}),
-              ...(payload.status !== undefined ? { status: payload.status } : {}),
+              booking: {
+                ...prev.booking,
+                ...(payload.waitStatus !== undefined ? { waitStatus: payload.waitStatus } : {}),
+                ...(payload.status !== undefined ? { status: payload.status } : {}),
+              },
             }
           : prev
       );
@@ -194,8 +253,8 @@ function UserBookingsContent() {
     };
   }, [status, applyBookingWaitUpdate]);
 
-  const handleOpenChat = (b: Booking) => {
-    setChatBooking(b);
+  const handleOpenChat = (b: Booking, scope: ChatScope = 'ADMIN_USER') => {
+    setChatTarget({ booking: b, scope });
     if (b.unreadChatCount && b.unreadChatCount > 0) {
       setBookings((prev) =>
         prev.map((item) => (item.id === b.id ? { ...item, unreadChatCount: 0 } : item))
@@ -883,19 +942,12 @@ function UserBookingsContent() {
               </button>
             )}
             {b.status !== 'OFFLINE_PENDING' && (
-              <button
-                type="button"
-                onClick={() => handleOpenChat(b)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
-              >
-                <Icon name="message" className="size-3.5" />
-                <span>{t.userPages.bookings.chatAdminDriverBtn}</span>
-                {(b.unreadChatCount ?? 0) > 0 && (
-                  <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
-                    {b.unreadChatCount}
-                  </span>
-                )}
-              </button>
+              <BookingChatButtons
+                booking={b}
+                adminLabel={t.userPages.bookings.chatAdminBtn}
+                driverLabel={t.userPages.bookings.chatDriverBtn}
+                onOpen={handleOpenChat}
+              />
             )}
             <button
               type="button"
@@ -1126,19 +1178,13 @@ function UserBookingsContent() {
                   );
                 })()}
                 {selectedBooking.status !== 'OFFLINE_PENDING' && (
-                  <button
-                    type="button"
-                    onClick={() => handleOpenChat(selectedBooking)}
-                    className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
-                  >
-                    <Icon name="message" className="size-3.5" />
-                    <span>{t.userPages.bookings.chatAdminDriverBtn}</span>
-                    {(selectedBooking.unreadChatCount ?? 0) > 0 && (
-                      <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
-                        {selectedBooking.unreadChatCount}
-                      </span>
-                    )}
-                  </button>
+                  <BookingChatButtons
+                    booking={selectedBooking}
+                    adminLabel={t.userPages.bookings.chatAdminBtn}
+                    driverLabel={t.userPages.bookings.chatDriverBtn}
+                    variant="full"
+                    onOpen={handleOpenChat}
+                  />
                 )}
               </div>
               {[
@@ -1210,10 +1256,10 @@ function UserBookingsContent() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleOpenChat(selectedBooking)}
+                  onClick={() => handleOpenChat(selectedBooking, 'ADMIN_USER')}
                   className="cursor-pointer text-xs font-semibold text-brand-700 hover:underline"
                 >
-                  {t.userPages.bookings.chatAdminDriverBtn}
+                  {t.userPages.bookings.chatAdminBtn}
                 </button>
               </div>
             )}
@@ -1741,14 +1787,16 @@ function UserBookingsContent() {
         initialLocationId={locationFilter || undefined}
       />
 
-      {/* User/PIC <-> Admin Direct Chat Drawer */}
-      {chatBooking && (
+      {/* PIC <-> Admin and PIC <-> Driver chat drawers */}
+      {chatTarget && (
         <BookingChatDrawer
-          booking={chatBooking}
-          currentUserId={chatSession?.user?.id || chatBooking.user?.id || ''}
-          currentUserName={chatSession?.user?.name || chatBooking.user?.name || 'PIC'}
+          key={`${chatTarget.booking.id}:${chatTarget.scope}`}
+          booking={chatTarget.booking}
+          scope={chatTarget.scope}
+          currentUserId={chatSession?.user?.id || chatTarget.booking.user?.id || ''}
+          currentUserName={chatSession?.user?.name || chatTarget.booking.user?.name || 'PIC'}
           currentUserRole="USER"
-          onClose={() => setChatBooking(null)}
+          onClose={() => setChatTarget(null)}
           onBookingUpdated={applyBookingWaitUpdate}
         />
       )}

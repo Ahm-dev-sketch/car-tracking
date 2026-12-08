@@ -2926,6 +2926,7 @@ interface UnitAssignDraft {
           currentUserId={currentUserId}
           currentUserName={currentUserName}
           currentUserRole="ADMIN"
+          scope="ADMIN_USER"
           onClose={() => setChatBooking(null)}
           onBookingUpdated={applyBookingWaitUpdate}
         />

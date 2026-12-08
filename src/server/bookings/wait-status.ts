@@ -160,6 +160,7 @@ export async function updateBookingWaitStatus(
           senderName: actor.name || (actor.role === 'ADMIN' ? 'Admin Dispatch' : 'PIC / Pemesan'),
           senderRole: actor.role,
           receiverId: action === 'ASK' ? existing.userId : null,
+          scope: 'ADMIN_USER',
           message: chatText,
           isRead: false,
         },

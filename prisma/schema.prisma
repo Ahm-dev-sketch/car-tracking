@@ -402,6 +402,7 @@ model FleetChatMessage {
   senderName String?  @map("sender_name")
   senderRole String   @default("USER") @map("sender_role")
   receiverId String?  @map("receiver_id")
+  scope      String   @default("DRIVER_USER") @map("scope")
   message    String
   isRead     Boolean  @default(false) @map("is_read")
   createdAt  DateTime @default(now()) @map("created_at")

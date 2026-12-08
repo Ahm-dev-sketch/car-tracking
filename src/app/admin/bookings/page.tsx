@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { DataTable, Column } from '@/components/ui/DataTable';
@@ -181,17 +182,37 @@ function AdminBookingsContent() {
     searchParams.get('locationId') || searchParams.get('location_id') || ''
   );
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
+  // Fixed coordinates for the portalled dropdown, captured from the trigger button.
+  const [actionMenuPos, setActionMenuPos] = useState<{
+    left: number;
+    top: number;
+    bottom: number;
+    openUpward: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!openActionMenuId) return;
-    const closeMenu = () => setOpenActionMenuId(null);
+    const closeMenu = (event?: Event) => {
+      const target = event?.target;
+      // A click on another row's trigger swaps menus instead of closing outright.
+      if (target instanceof Element && target.closest('[data-action-menu-trigger]')) {
+        return;
+      }
+      // Fixed coordinates go stale on scroll/resize, so close instead of tracking.
+      setOpenActionMenuId(null);
+      setActionMenuPos(null);
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeMenu();
     };
     window.addEventListener('click', closeMenu);
+    window.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('resize', closeMenu);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('click', closeMenu);
+      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('resize', closeMenu);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [openActionMenuId]);
@@ -1282,16 +1303,49 @@ interface UnitAssignDraft {
               )}
             </button>
 
-            {/* Secondary Actions Dropdown */}
+            {/* Secondary Actions Dropdown (portalled to body so no table overflow clips it) */}
             <div className="relative">
               <button
                 type="button"
                 aria-haspopup="menu"
                 aria-expanded={isMenuOpen}
                 aria-label={t.adminPages.bookings.moreActionsAria}
+                data-action-menu-trigger
                 onClick={(e) => {
                   e.stopPropagation();
-                  setOpenActionMenuId((prev) => (prev === b.id ? null : b.id));
+                  if (isMenuOpen) {
+                    setOpenActionMenuId(null);
+                    setActionMenuPos(null);
+                    return;
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const gap = 6;
+                  const menuWidth = 192; // w-48
+                  const menuHeightEstimate = 248; // tallest menu (5 items)
+                  const spaceBelow = window.innerHeight - rect.bottom - gap;
+                  const spaceAbove = rect.top - gap;
+                  // Upward when the viewport bottom is short; near-bottom rows are a
+                  // secondary hint so the menu never opens over the list edge.
+                  const rowIdx = displayedBookings.findIndex((row) => row.id === b.id);
+                  const nearBottom = rowIdx >= Math.max(1, displayedBookings.length - 2);
+                  let openUpward = spaceBelow < menuHeightEstimate;
+                  if (!openUpward && nearBottom && spaceBelow < window.innerHeight / 2) {
+                    openUpward = true;
+                  }
+                  if (openUpward && spaceAbove < menuHeightEstimate && spaceAbove < spaceBelow) {
+                    openUpward = false;
+                  }
+                  const left = Math.min(
+                    Math.max(8, rect.right - menuWidth),
+                    Math.max(8, window.innerWidth - menuWidth - 8)
+                  );
+                  setActionMenuPos({
+                    left,
+                    top: rect.bottom + gap,
+                    bottom: window.innerHeight - rect.top + gap,
+                    openUpward,
+                  });
+                  setOpenActionMenuId(b.id);
                 }}
                 className={`inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
                   isMenuOpen
@@ -1302,16 +1356,19 @@ interface UnitAssignDraft {
                 <Icon name="more" className="size-4" />
               </button>
 
-              {isMenuOpen && (() => {
-                const rowIdx = displayedBookings.findIndex((row) => row.id === b.id);
-                const openUpward = rowIdx >= Math.max(1, displayedBookings.length - 2);
-                return (
+              {isMenuOpen && actionMenuPos && typeof document !== 'undefined' &&
+                createPortal(
                 <div
                   role="menu"
                   onClick={(e) => e.stopPropagation()}
-                  className={`absolute right-0 z-30 w-48 rounded-xl border border-slate-200 bg-white py-1 text-left shadow-lg ring-1 ring-slate-950/5 dark:border-slate-700 dark:bg-slate-900 ${
-                    openUpward ? 'bottom-full mb-1.5 origin-bottom-right' : 'top-full mt-1.5 origin-top-right'
-                  }`}
+                  style={{
+                    position: 'fixed',
+                    left: actionMenuPos.left,
+                    ...(actionMenuPos.openUpward
+                      ? { bottom: actionMenuPos.bottom }
+                      : { top: actionMenuPos.top }),
+                  }}
+                  className="z-[60] w-48 rounded-xl border border-slate-200 bg-white py-1 text-left shadow-lg ring-1 ring-slate-950/5 dark:border-slate-700 dark:bg-slate-900"
                 >
                   {primaryKind !== 'details' && (
                     <button
@@ -1408,9 +1465,9 @@ interface UnitAssignDraft {
                       <span>{t.adminPages.bookings.cancelBtn}</span>
                     </button>
                   )}
-                </div>
-                );
-              })()}
+                </div>,
+                document.body
+              )}
             </div>
           </div>
         );

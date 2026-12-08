@@ -13,7 +13,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Icon } from '@/components/ui/Icon';
 import { useTranslation } from '@/components/providers/LanguageProvider';
-import { translateStatus } from '@/lib/i18n';
+import { translateErrorCode, translateStatus } from '@/lib/i18n';
+import { readErrorPayload } from '@/lib/api-response';
 import { DriverAttendancePanel } from '@/components/admin/DriverAttendancePanel';
 import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
@@ -356,7 +357,7 @@ function AdminDriversContent() {
     setIsDeactivating(true);
 
     try {
-      const res = await fetch(`/api/drivers/${deactivatingDriver.id}`, {
+      const res = await fetch(`/api/admin/drivers/${deactivatingDriver.id}`, {
         method: 'DELETE',
       });
 
@@ -364,8 +365,9 @@ function AdminDriversContent() {
         setDeactivatingDriver(null);
         fetchDrivers(page);
       } else {
-        const err = await res.json();
-        setApiError(err.error?.message || t.adminPages.drivers.failedDeactivate);
+        const payload = await readErrorPayload(res);
+        const localized = translateErrorCode(locale, payload?.errorCode);
+        setApiError(localized || payload?.message || t.adminPages.drivers.failedDeactivate);
       }
     } catch {
       setApiError(t.adminPages.drivers.networkDeactivateError);

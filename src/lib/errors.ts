@@ -35,6 +35,7 @@ export function withErrorHandling<T = unknown>(
         }
         return NextResponse.json(
           {
+            errorCode: err.code,
             error: {
               code: err.code,
               message: err.message,
@@ -48,6 +49,7 @@ export function withErrorHandling<T = unknown>(
       if (err instanceof ZodError) {
         return NextResponse.json(
           {
+            errorCode: 'VALIDATION_ERROR',
             error: {
               code: 'VALIDATION_ERROR',
               message: 'Invalid input data',
@@ -67,6 +69,7 @@ export function withErrorHandling<T = unknown>(
 
       return NextResponse.json(
         {
+          errorCode: 'INTERNAL_ERROR',
           error: {
             code: 'INTERNAL_ERROR',
             message: 'Internal server error',

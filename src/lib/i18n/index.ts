@@ -39,6 +39,13 @@ export function translateStatus(
     .join(' ');
 }
 
+export function translateErrorCode(locale: Locale, code?: string | null): string {
+  if (!code) return '';
+  const dict = getDictionary(locale);
+  const normalized = code.toUpperCase().trim();
+  return (dict.errorCodes as Record<string, string | undefined>)[normalized] || '';
+}
+
 export function translateVehicleCondition(locale: Locale, conditionBadgeText: string): string {
   const dict = getDictionary(locale);
   const mapped = (dict.vehicleConditions as Record<string, string | undefined>)[

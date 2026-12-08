@@ -6,6 +6,7 @@ import {
   formatEtaText,
   formatMessage,
   resolveLocale,
+  translateErrorCode,
   translateMovement,
   translateStatus,
 } from './index';
@@ -102,6 +103,16 @@ describe('i18n dictionaries & helpers', () => {
     expect(translateStatus('id', 'PENDING_COMPLETION', true)).toBe('Menunggu Verifikasi Nota');
     expect(translateStatus('en', 'PENDING_COMPLETION', false)).toBe('Awaiting Official Note');
     expect(translateStatus('en', 'PENDING_COMPLETION', true)).toBe('Verifying Official Note');
+  });
+
+  it('translates error codes per locale and falls back to empty string', () => {
+    const idLabel = translateErrorCode('id', 'ACTIVE_BOOKING');
+    const enLabel = translateErrorCode('en', 'ACTIVE_BOOKING');
+    expect(idLabel).not.toBe('');
+    expect(enLabel).not.toBe('');
+    expect(translateErrorCode('id', 'NOPE')).toBe('');
+    expect(translateErrorCode('id', null)).toBe('');
+    expect(translateErrorCode('id', undefined)).toBe('');
   });
 
   it('formats template messages, movement states, and ETA labels', () => {

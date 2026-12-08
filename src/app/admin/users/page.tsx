@@ -363,7 +363,9 @@ export default function AdminUsersPage() {
             onClick={() => handleOpenEdit(u)}
             className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
           >
-            {t.adminPages.users.editUserBtn}
+            {u.role.code === 'USER'
+              ? t.adminPages.users.editPicBtn
+              : t.adminPages.users.editUserBtn}
           </button>
 
           <button
@@ -626,7 +628,7 @@ export default function AdminUsersPage() {
       <Modal
         isOpen={Boolean(editingUser)}
         onClose={() => setEditingUser(null)}
-        title={editingUser ? format(t.adminPages.users.editModalTitle, { name: editingUser.name }) : ''}
+        title={editingUser ? format(editingUser.role.code === 'USER' ? t.adminPages.users.editPicModalTitle : t.adminPages.users.editUserModalTitle, { name: editingUser.name }) : ''}
         maxWidth="md"
       >
         {editError && <ErrorBanner message={editError} className="mb-4" onDismiss={() => setEditError(null)} />}

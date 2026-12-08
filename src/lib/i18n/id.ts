@@ -69,6 +69,18 @@ export const id = {
     allStatuses: 'Semua Status',
     noDataDash: '—',
   },
+  errorCodes: {
+    DRIVER_BUSY: 'Pengemudi sedang dalam perjalanan aktif. Selesaikan perjalanan terlebih dahulu.',
+    DRIVER_ASSIGNED: 'Lepaskan kendaraan yang masih ditugaskan kepada pengemudi ini terlebih dahulu.',
+    ACTIVE_BOOKING:
+      'Selesaikan atau batalkan pesanan yang masih ditugaskan kepada pengemudi ini sebelum menonaktifkan akun.',
+    ACTIVE_SESSION: 'Akhiri sesi online pengemudi terlebih dahulu.',
+    NOT_FOUND: 'Data tidak ditemukan.',
+    USER_EXISTS: 'Email sudah terdaftar.',
+    DEPARTMENT_PIC_EXISTS: 'Departemen ini sudah memiliki PIC aktif.',
+    INVALID_ROLE: 'Peran yang dipilih tidak valid.',
+    CANNOT_DEACTIVATE_SELF: 'Anda tidak dapat menonaktifkan akun Anda sendiri.',
+  },
   nav: {
     links: {
       '/admin': 'Ringkasan',

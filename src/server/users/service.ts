@@ -153,6 +153,10 @@ export async function updateUser(
     throw new ApiError(404, 'NOT_FOUND', 'User not found');
   }
 
+  if (input.isActive === false && ctx?.actorUserId && id === ctx.actorUserId) {
+    throw new ApiError(409, 'CANNOT_DEACTIVATE_SELF', 'You cannot deactivate your own account');
+  }
+
   let targetRoleCode = existing.role?.code ?? '';
   if (input.roleId && input.roleId !== existing.roleId) {
     const newRole = await prisma.role.findUnique({ where: { id: input.roleId } });

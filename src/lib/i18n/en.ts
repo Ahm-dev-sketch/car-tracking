@@ -69,6 +69,18 @@ export const en: Dictionary = {
     allStatuses: 'All Statuses',
     noDataDash: '—',
   },
+  errorCodes: {
+    DRIVER_BUSY: 'Driver is on an active trip. Complete the trip first.',
+    DRIVER_ASSIGNED: 'Unassign the vehicle still assigned to this driver first.',
+    ACTIVE_BOOKING:
+      'Resolve or cancel bookings still assigned to this driver before deactivating the account.',
+    ACTIVE_SESSION: "End the driver's online session first.",
+    NOT_FOUND: 'Record not found.',
+    USER_EXISTS: 'A user with this email already exists.',
+    DEPARTMENT_PIC_EXISTS: 'This department already has an active PIC.',
+    INVALID_ROLE: 'The selected role is invalid.',
+    CANNOT_DEACTIVATE_SELF: 'You cannot deactivate your own account.',
+  },
   nav: {
     links: {
       '/admin': 'Overview',

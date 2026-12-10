@@ -458,6 +458,7 @@ export const id = {
     tickSent: 'Terkirim',
     emptyChat: 'Belum ada percakapan.\nGunakan balasan cepat atau tulis pesan di bawah.',
     messagePlaceholder: 'Tulis pesan ke {name}...',
+    chatClosedBanner: 'Percakapan ditutup karena pesanan telah selesai atau dibatalkan.',
     sendAria: 'Kirim pesan',
     justNow: 'Baru saja',
     quickRepliesDriver: [

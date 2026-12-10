@@ -42,6 +42,21 @@ export const DRIVER_CHAT_STATUSES: readonly string[] = [
   'IN_PROGRESS',
 ];
 
+/**
+ * Statuses in which the admin↔user chat thread is closed (`CANCELLED`, `COMPLETED`, `REJECTED`).
+ * Notably `PENDING_COMPLETION` (awaiting Nota Dinas upload or admin verification)
+ * keeps the admin↔user channel OPEN so admin can still remind the PIC/user.
+ */
+export const ADMIN_CHAT_CLOSED_STATUSES: readonly string[] = [
+  'CANCELLED',
+  'COMPLETED',
+  'REJECTED',
+];
+
+export function isAdminChatOpen(status: string | null | undefined): boolean {
+  return Boolean(status) && !ADMIN_CHAT_CLOSED_STATUSES.includes(status as string);
+}
+
 export interface NextDepartureInput {
   status: string;
   departureAt: string | Date;

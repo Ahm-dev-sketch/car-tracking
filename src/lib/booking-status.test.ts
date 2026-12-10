@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PRE_DEPARTURE_STATUSES,
   TERMINAL_STATUSES,
+  isAdminChatOpen,
   selectActiveFocusBooking,
   selectNextDeparture,
 } from './booking-status';
@@ -138,5 +139,31 @@ describe('selectActiveFocusBooking', () => {
       { id: 'c2', status: 'CANCELLED', notaDinasUrl: null },
     ]);
     expect(result).toBeUndefined();
+  });
+});
+
+describe('isAdminChatOpen', () => {
+  it('keeps ADMIN_USER chat open during active statuses and PENDING_COMPLETION (Nota Dinas)', () => {
+    for (const s of [
+      'PENDING',
+      'APPROVED',
+      'SEARCHING_DRIVER',
+      'DRIVER_NOTIFIED',
+      'DRIVER_ASSIGNED',
+      'DRIVER_EN_ROUTE',
+      'ARRIVED',
+      'IN_PROGRESS',
+      'PENDING_COMPLETION',
+      'NO_DRIVER_AVAILABLE',
+      'ADMIN_INTERVENTION',
+    ]) {
+      expect(isAdminChatOpen(s)).toBe(true);
+    }
+  });
+
+  it('closes ADMIN_USER chat on CANCELLED, COMPLETED, and REJECTED', () => {
+    for (const s of ['CANCELLED', 'COMPLETED', 'REJECTED']) {
+      expect(isAdminChatOpen(s)).toBe(false);
+    }
   });
 });

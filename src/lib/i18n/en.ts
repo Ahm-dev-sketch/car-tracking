@@ -458,6 +458,7 @@ export const en: Dictionary = {
     tickSent: 'Sent',
     emptyChat: 'No messages yet.\nUse quick replies or type a message below.',
     messagePlaceholder: 'Message {name}...',
+    chatClosedBanner: 'Chat is closed because this booking is completed or cancelled.',
     sendAria: 'Send message',
     justNow: 'Just now',
     quickRepliesDriver: [

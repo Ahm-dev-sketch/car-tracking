@@ -23,7 +23,7 @@ import {
   formatJakartaTime,
   isLastMinuteBooking,
 } from '@/lib/booking-time';
-import { DRIVER_CHAT_STATUSES } from '@/lib/booking-status';
+import { DRIVER_CHAT_STATUSES, isAdminChatOpen } from '@/lib/booking-status';
 import { saveSnapshot, getSnapshot, getOfflineQueue, processOfflineQueue } from '@/lib/offline-sync';
 import {
   clearPendingRejectedAcks,
@@ -116,8 +116,14 @@ function BookingChatButtons({
   variant?: 'compact' | 'full';
   onOpen: (booking: Booking, scope: ChatScope) => void;
 }) {
+  const hasAdminChat = isAdminChatOpen(booking.status);
   const hasDriver =
     Boolean(booking.driver?.user?.id) && DRIVER_CHAT_STATUSES.includes(booking.status);
+
+  if (!hasAdminChat && !hasDriver) {
+    return null;
+  }
+
   const unread = booking.unreadChatCount ?? 0;
   const full = variant === 'full';
 
@@ -129,15 +135,17 @@ function BookingChatButtons({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <button
-        type="button"
-        onClick={() => onOpen(booking, 'ADMIN_USER')}
-        className={buttonClass}
-      >
-        <Icon name="users" className="size-3.5" />
-        <span>{adminLabel}</span>
-        {!hasDriver && unread > 0 && <span className={badgeClass}>{unread}</span>}
-      </button>
+      {hasAdminChat && (
+        <button
+          type="button"
+          onClick={() => onOpen(booking, 'ADMIN_USER')}
+          className={buttonClass}
+        >
+          <Icon name="users" className="size-3.5" />
+          <span>{adminLabel}</span>
+          {!hasDriver && unread > 0 && <span className={badgeClass}>{unread}</span>}
+        </button>
+      )}
       {hasDriver && (
         <button
           type="button"

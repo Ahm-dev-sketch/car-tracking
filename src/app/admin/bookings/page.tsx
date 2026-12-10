@@ -27,6 +27,7 @@ import {
   formatJakartaTime,
   isLastMinuteBooking,
 } from '@/lib/booking-time';
+import { isAdminChatOpen } from '@/lib/booking-status';
 import {
   saveSnapshot,
   getSnapshot,
@@ -484,6 +485,7 @@ interface UnitAssignDraft {
   }, [status, applyBookingWaitUpdate]);
 
   const handleOpenChat = (b: AdminBooking) => {
+    if (!isAdminChatOpen(b.status)) return;
     setChatBooking(b);
     if (b.unreadChatCount && b.unreadChatCount > 0) {
       setBookings((prev) =>
@@ -1297,20 +1299,22 @@ interface UnitAssignDraft {
             {primaryAction}
 
             {/* Chat Icon Trigger with unread indicator */}
-            <button
-              type="button"
-              onClick={() => handleOpenChat(b)}
-              title={t.adminPages.bookings.chatPicBtn}
-              aria-label={t.adminPages.bookings.chatPicBtn}
-              className="relative inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
-            >
-              <Icon name="message" className="size-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-[#991B1B] px-1 py-0.5 text-[9px] font-bold leading-none text-white tabular-nums">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
+            {isAdminChatOpen(b.status) && (
+              <button
+                type="button"
+                onClick={() => handleOpenChat(b)}
+                title={t.adminPages.bookings.chatPicBtn}
+                aria-label={t.adminPages.bookings.chatPicBtn}
+                className="relative inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+              >
+                <Icon name="message" className="size-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-[#991B1B] px-1 py-0.5 text-[9px] font-bold leading-none text-white tabular-nums">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             {/* Secondary Actions Dropdown (portalled to body so no table overflow clips it) */}
             <div className="relative">
@@ -1783,19 +1787,21 @@ interface UnitAssignDraft {
                     )}
                   </>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleOpenChat(selectedBooking)}
-                  className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
-                >
-                  <Icon name="message" className="size-3.5" />
-                  <span>{t.adminPages.bookings.chatPicBtn}</span>
-                  {(selectedBooking.unreadChatCount ?? 0) > 0 && (
-                    <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
-                      {selectedBooking.unreadChatCount}
-                    </span>
-                  )}
-                </button>
+                {isAdminChatOpen(selectedBooking.status) && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenChat(selectedBooking)}
+                    className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50/40 hover:text-brand-700"
+                  >
+                    <Icon name="message" className="size-3.5" />
+                    <span>{t.adminPages.bookings.chatPicBtn}</span>
+                    {(selectedBooking.unreadChatCount ?? 0) > 0 && (
+                      <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+                        {selectedBooking.unreadChatCount}
+                      </span>
+                    )}
+                  </button>
+                )}
               </div>
               {[
                 'PENDING',
@@ -1834,13 +1840,15 @@ interface UnitAssignDraft {
             {selectedBooking.waitStatus && selectedBooking.waitStatus !== 'NONE' && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
                 {renderWaitStatusBadge(selectedBooking.waitStatus)}
-                <button
-                  type="button"
-                  onClick={() => handleOpenChat(selectedBooking)}
-                  className="cursor-pointer text-xs font-semibold text-brand-700 hover:underline"
-                >
-                  {t.adminPages.bookings.chatPicBtn}
-                </button>
+                {isAdminChatOpen(selectedBooking.status) && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenChat(selectedBooking)}
+                    className="cursor-pointer text-xs font-semibold text-brand-700 hover:underline"
+                  >
+                    {t.adminPages.bookings.chatPicBtn}
+                  </button>
+                )}
               </div>
             )}
 

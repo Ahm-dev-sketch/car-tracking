@@ -692,3 +692,58 @@ it('rejects DRIVER from DRIVER_USER once the trip has ended', async () => {
   expect(res.status).toBe(403);
   expect(mocks.chatFindMany).not.toHaveBeenCalled();
 });
+
+it('allows ADMIN and USER on ADMIN_USER thread during PENDING_COMPLETION (upload Nota Dinas)', async () => {
+  mocks.bookingFindUnique.mockResolvedValue(participantBooking({ status: 'PENDING_COMPLETION' }));
+  mocks.tripFindFirst.mockResolvedValue(null);
+  mocks.driverFindFirst.mockResolvedValue(null);
+  mocks.chatCreate.mockResolvedValue({ id: 'msg-nota' });
+
+  mocks.user.mockResolvedValueOnce({ id: 'admin-1', name: 'Admin Ops', role: 'ADMIN' });
+  const adminReq = new NextRequest('https://example.test/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-101', message: 'Mohon segera upload Nota Dinas ya.' }),
+  });
+  const adminRes = await POST(adminReq, undefined);
+  expect(adminRes.status).toBe(201);
+
+  mocks.user.mockResolvedValueOnce({ id: 'user-1', name: 'PIC', role: 'USER' });
+  const userReq = new NextRequest('https://example.test/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-101', scope: 'ADMIN_USER', message: 'Baik Admin, segera kami unggah.' }),
+  });
+  const userRes = await POST(userReq, undefined);
+  expect(userRes.status).toBe(201);
+});
+
+it.each(['CANCELLED', 'COMPLETED', 'REJECTED'])(
+  'closes ADMIN_USER chat for both USER and ADMIN when booking status is %s',
+  async (status) => {
+    mocks.bookingFindUnique.mockResolvedValue(participantBooking({ status }));
+
+    mocks.user.mockResolvedValueOnce({ id: 'user-1', name: 'PIC', role: 'USER' });
+    const userGetReq = new NextRequest(
+      'https://example.test/api/chat/messages?bookingId=b-101&scope=ADMIN_USER'
+    );
+    expect((await GET(userGetReq, undefined)).status).toBe(403);
+
+    mocks.user.mockResolvedValueOnce({ id: 'user-1', name: 'PIC', role: 'USER' });
+    const userPostReq = new NextRequest('https://example.test/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookingId: 'b-101', scope: 'ADMIN_USER', message: 'Halo Admin' }),
+    });
+    expect((await POST(userPostReq, undefined)).status).toBe(403);
+
+    mocks.user.mockResolvedValueOnce({ id: 'admin-1', name: 'Admin', role: 'ADMIN' });
+    const adminPostReq = new NextRequest('https://example.test/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookingId: 'b-101', message: 'Halo PIC' }),
+    });
+    expect((await POST(adminPostReq, undefined)).status).toBe(403);
+    expect(mocks.chatCreate).not.toHaveBeenCalled();
+  }
+);

@@ -378,51 +378,59 @@ export function ChatDrawer({
           </div>
         )}
 
-        {/* Quick reply chips */}
-        <div className="border-t border-slate-200 bg-white px-3 py-2">
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {activeChips.map((chip, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => handleQuickChip(chip)}
-                className="shrink-0 cursor-pointer rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
-              >
-                {chip}
-              </button>
-            ))}
+        {isTerminalBooking ? (
+          <div className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-center text-xs font-medium text-slate-500">
+            {t.comms.chatClosedBanner}
           </div>
-        </div>
+        ) : (
+          <>
+            {/* Quick reply chips */}
+            <div className="border-t border-slate-200 bg-white px-3 py-2">
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {activeChips.map((chip, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleQuickChip(chip)}
+                    className="shrink-0 cursor-pointer rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        {/* Composer */}
-        <form onSubmit={handleSend} className="border-t border-slate-200 bg-white p-3">
-          {error && (
-            <p className="mb-2 flex items-center gap-1.5 truncate text-[11px] font-medium text-danger-700">
-              <Icon name="alert" className="size-3.5 shrink-0" />
-              {error}
-            </p>
-          )}
-          <div className="flex items-center gap-2">
-            <input
-              id="chat-drawer-message"
-              name="message"
-              type="text"
-              autoComplete="off"
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              placeholder={format(t.comms.messagePlaceholder, { name: partnerName })}
-              className="h-11 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 hover:border-slate-400 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15"
-            />
-            <button
-              type="submit"
-              disabled={!inputText.trim() || isSending}
-              aria-label={t.comms.sendAria}
-              className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-brand-600 text-white transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {isSending ? <Spinner size="sm" /> : <Icon name="send" className="size-4" />}
-            </button>
-          </div>
-        </form>
+            {/* Composer */}
+            <form onSubmit={handleSend} className="border-t border-slate-200 bg-white p-3">
+              {error && (
+                <p className="mb-2 flex items-center gap-1.5 truncate text-[11px] font-medium text-danger-700">
+                  <Icon name="alert" className="size-3.5 shrink-0" />
+                  {error}
+                </p>
+              )}
+              <div className="flex items-center gap-2">
+                <input
+                  id="chat-drawer-message"
+                  name="message"
+                  type="text"
+                  autoComplete="off"
+                  value={inputText}
+                  onChange={(e) => setInputText(e.target.value)}
+                  placeholder={format(t.comms.messagePlaceholder, { name: partnerName })}
+                  className="h-11 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 hover:border-slate-400 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15"
+                />
+                <button
+                  type="submit"
+                  disabled={!inputText.trim() || isSending}
+                  aria-label={t.comms.sendAria}
+                  className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-brand-600 text-white transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isSending ? <Spinner size="sm" /> : <Icon name="send" className="size-4" />}
+                </button>
+              </div>
+            </form>
+          </>
+        )}
       </div>
     </div>
   );

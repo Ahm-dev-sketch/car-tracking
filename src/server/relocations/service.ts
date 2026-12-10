@@ -327,7 +327,7 @@ async function releaseDriverAndVehicleFromTransit(
     });
     await tx.driver.updateMany({
       where: { id: driverId, currentVehicleId: vehicleId },
-      data: { status: DriverStatus.OFFLINE, currentVehicleId: null },
+      data: { status: DriverStatus.AVAILABLE, currentVehicleId: null },
     });
   }
 

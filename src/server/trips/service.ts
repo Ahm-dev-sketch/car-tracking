@@ -6,6 +6,7 @@ import { logAuditEvent } from '@/server/audit';
 import { ensureVehicleAssignment } from '@/server/assignments/service';
 import { notify, notifyAdmins } from '@/server/notifications/service';
 import { AuthenticatedUser } from '@/lib/auth-guard';
+import { resolveHubWithinScope } from '@/lib/operational-locations';
 import {
   TripStatus,
   VehicleStatus,
@@ -386,7 +387,7 @@ async function closeTrip(
     });
     await tx.driver.update({
       where: { id: trip.driverId },
-      data: { status: DriverStatus.OFFLINE, currentVehicleId: null },
+      data: { status: DriverStatus.AVAILABLE, currentVehicleId: null },
     });
     await tx.driverSession.updateMany({
       where: { driverId: trip.driverId, status: DriverSessionStatus.ACTIVE },
@@ -463,6 +464,41 @@ export async function endTrip(
     invalidateCachePrefix('vehicles'),
     invalidateCachePrefix('drivers'),
   ]);
+
+  if (
+    input.endLat !== null &&
+    input.endLat !== undefined &&
+    input.endLng !== null &&
+    input.endLng !== undefined &&
+    prisma.location?.findMany &&
+    prisma.driver?.findUnique &&
+    prisma.driver?.update
+  ) {
+    try {
+      const [activeLocs, driverRow] = await Promise.all([
+        prisma.location.findMany({
+          where: { isActive: true },
+          select: { id: true, name: true, code: true, latitude: true, longitude: true, isActive: true },
+        }),
+        prisma.driver.findUnique({
+          where: { id: driverId },
+          select: { id: true, status: true, homeLocationId: true },
+        }),
+      ]);
+      if (driverRow && driverRow.status !== DriverStatus.ON_TRIP) {
+        const scope = resolveHubWithinScope(input.endLat, input.endLng, activeLocs);
+        if (scope.inScope && scope.hub && driverRow.homeLocationId !== scope.hub.id) {
+          await prisma.driver.update({
+            where: { id: driverId },
+            data: { homeLocationId: scope.hub.id },
+          });
+          await invalidateCachePrefix('drivers');
+        }
+      }
+    } catch {
+      // Non-blocking hub scope refresh after trip completion
+    }
+  }
 
   return updatedTrip;
 }

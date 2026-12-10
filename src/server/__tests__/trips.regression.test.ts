@@ -383,7 +383,7 @@ describe.each(closures)('Trip $name lifecycle', ({ name, run, tripStatus, bookin
     expect(result.status).toBe(tripStatus);
     expect(result.booking?.status).toBe(bookingStatus);
     expect(result.vehicle.status).toBe(name === 'abort' ? VehicleStatus.RESERVED : VehicleStatus.AVAILABLE);
-    expect(result.driver.status).toBe(DriverStatus.OFFLINE);
+    expect(result.driver.status).toBe(DriverStatus.AVAILABLE);
     expect(result.driver.currentVehicleId).toBeNull();
     expect(result.vehicle.currentDriverId).toBeNull();
     expect(tx.driverSession.updateMany).toHaveBeenCalledWith({
@@ -429,13 +429,13 @@ describe.each(closures)('Trip $name lifecycle', ({ name, run, tripStatus, bookin
     expect(result.vehicle.status).toBe(VehicleStatus.RESERVED);
   });
 
-  it('releases an unassigned ad-hoc vehicle but still takes it offline', async () => {
+  it('releases an unassigned ad-hoc vehicle and keeps driver AVAILABLE for next dispatch', async () => {
     state.trip.bookingId = null;
     state.vehicle.currentDriverId = null;
     state.driver.currentVehicleId = null;
     const result = await run();
     expect(result.vehicle.status).toBe(VehicleStatus.AVAILABLE);
-    expect(result.driver.status).toBe(DriverStatus.OFFLINE);
+    expect(result.driver.status).toBe(DriverStatus.AVAILABLE);
     expect(tx.booking.update).not.toHaveBeenCalled();
     expect(locks()[0]).toContain('FROM vehicles');
   });

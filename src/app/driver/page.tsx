@@ -19,7 +19,7 @@ import { InAppMeterCameraModal, type MeterProofCaptureResult } from '@/component
 import { FleetMap, VehicleMarkerData, RoutePoint } from '@/components/map';
 import { Icon } from '@/components/ui/Icon';
 import { GreetingClock } from '@/components/ui/GreetingClock';
-import { fetchJson } from '@/lib/fetch-json';
+import { fetchJson, isOfflineError } from '@/lib/fetch-json';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { saveSnapshot, getSnapshot, enqueueOfflineAction, processOfflineQueue } from '@/lib/offline-sync';
 import { TripCommunicationWidget } from '@/components/communication/TripCommunicationWidget';
@@ -151,12 +151,6 @@ function writeSnapshot<T>(key: string, data: T): void {
   } catch {
     // Cache writes are best-effort; never block the driver flow.
   }
-}
-
-// Network failure (fetch TypeError) or the browser reporting itself offline.
-function isOfflineError(error: unknown): boolean {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
-  return error instanceof TypeError;
 }
 
 function TripRoute({ pickup, destination }: { pickup: string; destination: string }) {
@@ -293,7 +287,51 @@ export default function DriverDashboardPage() {
   const handleLocationFlush = useCallback(async (batch: GeoPoint[]) => {
     if (status !== 'authenticated') return;
     if (batch.length === 0) return;
-    
+
+    // When the driver is standby Online (AVAILABLE without an active trip/relocation),
+    // send coordinates to /api/driver/location so hub scope & presence stay synced
+    // without requiring an active Trip/DriverSession on /api/tracking/locations.
+    if (!activeTrip && !inTransitRelocation) {
+      if (dutyStatus === 'AVAILABLE') {
+        const latest = batch[batch.length - 1];
+        try {
+          const res = await fetchJson<{
+            data?: {
+              homeLocation?: LocationOption | null;
+              hub?: LocationOption | null;
+              inScope?: boolean;
+              nearestHub?: LocationOption | null;
+              distanceMeters?: number | null;
+            };
+          }>('/api/driver/location', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              lat: latest.lat,
+              lng: latest.lng,
+              accuracyM: latest.accuracyM,
+            }),
+          });
+          const d = res?.data;
+          if (d) {
+            if (d.homeLocation !== undefined) {
+              setDriverHomeLocation(d.homeLocation ?? null);
+              writeSnapshot('driver_home_location', d.homeLocation ?? null);
+            }
+            setGpsHubScope({
+              inScope: Boolean(d.inScope),
+              hub: d.hub ?? null,
+              nearestHub: d.nearestHub ?? null,
+              distanceMeters: typeof d.distanceMeters === 'number' ? d.distanceMeters : null,
+            });
+          }
+        } catch {
+          // Non-blocking background sync
+        }
+      }
+      return;
+    }
+
     // Check if in backoff period due to server error (e.g. 500)
     const now = Date.now();
     if (now < uploadBackoffUntil.current) {
@@ -328,7 +366,7 @@ export default function DriverDashboardPage() {
       setTelemetryWarning(error instanceof Error ? error.message : tRef.current.driverPages.console.locationUploadPaused);
       throw error;
     }
-  }, [activeTrip, status]);
+  }, [activeTrip, dutyStatus, inTransitRelocation, status]);
 
   const {
     isTracking,
@@ -619,15 +657,18 @@ export default function DriverDashboardPage() {
     };
   }, [loadDashboardData, status]);
 
-  // GPS tracking is lifecycle-managed: starts automatically on active trip or relocation and stops cleanly on completion.
+  // GPS tracking is lifecycle-managed: active on trips, relocations, and while driver duty status is AVAILABLE (Online).
   useEffect(() => {
     if (isEndingTrip) return;
-    if ((activeTrip || inTransitRelocation) && !isTracking && !permissionDenied) {
+    const shouldBeTracking = Boolean(
+      activeTrip || inTransitRelocation || (status === 'authenticated' && dutyStatus === 'AVAILABLE')
+    );
+    if (shouldBeTracking && !isTracking && !permissionDenied) {
       startTracking();
-    } else if (!activeTrip && !inTransitRelocation && isTracking) {
+    } else if (!shouldBeTracking && isTracking) {
       stopTracking();
     }
-  }, [activeTrip, inTransitRelocation, isTracking, permissionDenied, startTracking, stopTracking, isEndingTrip]);
+  }, [activeTrip, dutyStatus, inTransitRelocation, isTracking, permissionDenied, startTracking, status, stopTracking, isEndingTrip]);
 
   // Session duration ticker
   useEffect(() => {
@@ -1054,14 +1095,12 @@ export default function DriverDashboardPage() {
         body: JSON.stringify(endPayload),
       });
       const trip = json.data;
-      // Stop GPS tracking cleanly when trip finishes (unless inter-hub relocation active)
-      if (!inTransitRelocation) {
-        stopTracking();
-      }
       setActiveTrip(null);
       setActiveSession(null);
+      setDutyStatus('AVAILABLE');
       writeSnapshot('driver_active_trip', null);
       writeSnapshot('driver_session', null);
+      writeSnapshot('driver_duty_status', 'AVAILABLE');
       setShowEndConfirm(false);
       setMeterModalState(null);
       setIsEndingTrip(false);
@@ -1090,8 +1129,10 @@ export default function DriverDashboardPage() {
         });
         setActiveTrip(null);
         setActiveSession(null);
+        setDutyStatus('AVAILABLE');
         writeSnapshot('driver_active_trip', null);
         writeSnapshot('driver_session', null);
+        writeSnapshot('driver_duty_status', 'AVAILABLE');
         setShowEndConfirm(false);
         setMeterModalState(null);
         setCompletedTripSummary({
@@ -1227,7 +1268,7 @@ export default function DriverDashboardPage() {
     <div className="min-w-0 space-y-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] text-slate-900 lg:space-y-4">
       <GreetingClock userName={session?.user?.name} roleLabel={t.nav.roles.DRIVER} />
 
-      <header className="mb-7 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+      <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="eyebrow">{t.driverPages.console.eyebrow}</p>
           <h1 className="page-heading mt-2">{t.driverPages.console.heading}</h1>
@@ -1235,24 +1276,9 @@ export default function DriverDashboardPage() {
             {t.driverPages.console.description}
           </p>
         </div>
-        <div className="flex flex-col items-start gap-2 sm:items-end">
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700">
-            <span
-              aria-hidden="true"
-              className={`size-2 rounded-full ${
-                activeTrip || inTransitRelocation ? 'bg-success-600' : 'bg-brand-600'
-              }`}
-            />
-            <span>
-              {activeTrip || inTransitRelocation
-                ? t.driverPages.console.trackingActive
-                : t.driverPages.console.standbyReadyTag}
-            </span>
-          </div>
-          <p className="max-w-xs text-xs font-medium leading-relaxed text-slate-500 sm:text-right">
-            {t.driverPages.console.autoTrackingHint}
-          </p>
-        </div>
+        <p className="max-w-xs text-xs font-medium leading-relaxed text-slate-500 sm:text-right">
+          {t.driverPages.console.autoTrackingHint}
+        </p>
       </header>
 
       {/* Prominent Duty Online/Offline Toggle Control Card */}

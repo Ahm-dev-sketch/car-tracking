@@ -24,3 +24,8 @@ export async function fetchJson<T>(url: string, init: Omit<RequestInit, 'signal'
     clearTimeout(timer);
   }
 }
+
+export function isOfflineError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  return error instanceof TypeError;
+}

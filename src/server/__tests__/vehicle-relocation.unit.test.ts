@@ -345,7 +345,7 @@ describe('Vehicle relocation lifecycle transitions & hub transfer automation', (
     });
     expect(mocks.db.driver.updateMany).toHaveBeenCalledWith({
       where: { id: baseDriver.id, currentVehicleId: baseVehicle.id },
-      data: { status: 'OFFLINE', currentVehicleId: null },
+      data: { status: 'AVAILABLE', currentVehicleId: null },
     });
     expect(mocks.db.vehicleRelocation.update).toHaveBeenCalledWith(
       expect.objectContaining({

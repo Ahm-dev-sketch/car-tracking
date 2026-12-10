@@ -9,6 +9,7 @@ export default defineConfig({
     include: [
       'src/lib/**/*.test.ts',
       'src/components/**/*.test.ts',
+      'src/tests/**/*.test.ts',
       'src/server/auth.test.ts',
       'src/server/**/*.unit.test.ts',
       'src/server/**/*.regression.test.ts',

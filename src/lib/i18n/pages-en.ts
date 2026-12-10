@@ -381,6 +381,10 @@ export const pagesEn: PagesDictionary = {
       goOfflineRestBtn: 'Go Offline (Rest)',
       dutyOnlineNotice: 'You are now Online and available for assignments.',
       dutyOnlineWithHubNotice: 'You are now Online — GPS matched nearest hub: {hub}.',
+      dutyOnlineOutsideScopeNotice:
+        'You are now Online (GPS is currently outside the 25 km hub scope).',
+      detectedHubScopeBadge: 'Detected Zone: {hub} • {distance}',
+      outsideHubScopeBadge: 'Outside 25 km hub scope — Nearest: {nearest}',
       dutyOfflineNotice: 'You are now Offline (Resting).',
       unableUpdateDutyStatus: 'Unable to update duty status. Please try again.',
       gpsRequiredTitle: 'Location Permission (GPS) Required',
@@ -756,6 +760,7 @@ export const pagesEn: PagesDictionary = {
       noAvailableDriversAny: 'No drivers available right now.',
       showAllHubOptionsBtn: 'Show All Hubs ({count})',
       allLocationsCount: 'All Locations ({count})',
+      unassignedHubCount: 'Unassigned Hub ({count})',
       licensePrefix: 'License:',
       onlineTag: 'Online',
       chooseVehicleLabel: 'Select Vehicle:',

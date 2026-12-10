@@ -111,7 +111,7 @@ async function main() {
     });
   }
 
-  // ---------- Drivers (8 active AVAILABLE drivers: 2 per major hub Halim 102, Karawang 202, Padalarang 802, Tegalluar Depo 502) ----------
+  // ---------- Drivers (12 active AVAILABLE drivers: 2 per hub across all 6 operational hubs) ----------
   const driversSpec = [
     { email: 'driver1@demo.test', name: 'Budi Santoso', phone: '081200000001', license: 'SIM-0001', locName: 'Halim', locCode: '102' },
     { email: 'driver2@demo.test', name: 'Agus Wijaya', phone: '081200000002', license: 'SIM-0002', locName: 'Halim', locCode: '102' },
@@ -121,6 +121,10 @@ async function main() {
     { email: 'driver6@demo.test', name: 'Hendra Kurniawan', phone: '081200000006', license: 'SIM-0006', locName: 'Padalarang', locCode: '802' },
     { email: 'driver7@demo.test', name: 'Asep Kurnia', phone: '081200000007', license: 'SIM-0007', locName: 'Tegalluar Depo', locCode: '502' },
     { email: 'driver8@demo.test', name: 'Fajar Maulana', phone: '081200000008', license: 'SIM-0008', locName: 'Tegalluar Depo', locCode: '502' },
+    { email: 'driver9@demo.test', name: 'Rudi Hartono', phone: '081200000009', license: 'SIM-0009', locName: 'Karawang', locCode: '204' },
+    { email: 'driver10@demo.test', name: 'Wahyu Saputra', phone: '081200000010', license: 'SIM-0010', locName: 'Karawang', locCode: '204' },
+    { email: 'driver11@demo.test', name: 'Andi Pratama', phone: '081200000011', license: 'SIM-0011', locName: 'Tegalluar Station', locCode: '402' },
+    { email: 'driver12@demo.test', name: 'Yusuf Hidayat', phone: '081200000012', license: 'SIM-0012', locName: 'Tegalluar Station', locCode: '402' },
   ];
 
   for (const d of driversSpec) {
@@ -306,7 +310,7 @@ async function main() {
   console.log(`Demo data seeded successfully:`);
   console.log(`- 6 Operational Hubs`);
   console.log(`- 42 Total Vehicles (7 per hub: 5 AVAILABLE, 1 INACTIVE, 1 MAINTENANCE)`);
-  console.log(`- 8 Active AVAILABLE Drivers (2 each at Halim 102, Karawang 202, Padalarang 802, Tegalluar Depo 502)`);
+  console.log(`- 12 Active AVAILABLE Drivers (2 per hub across all 6 operational hubs)`);
   console.log(`- Admin & User accounts ready with password 'Demo1234'`);
 }
 

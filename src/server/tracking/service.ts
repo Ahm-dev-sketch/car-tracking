@@ -4,6 +4,8 @@ import { TRACKING_CONFIG } from './config';
 import { MovementStatus, TripStatus, BookingStatus, DriverSessionStatus, RelocationStatus } from '@prisma/client';
 import { AuthenticatedUser } from '@/lib/auth-guard';
 import { publishEvent } from '@/server/realtime/hub';
+import { resolveHubWithinScope } from '@/lib/operational-locations';
+import { invalidateCachePrefix } from '@/lib/server-cache';
 
 export interface LocationPointInput {
   lat: number;
@@ -307,6 +309,33 @@ export async function ingestLocations(
           },
         })
       ).catch((err) => console.warn('[Publish Event Warning]:', err));
+    }
+
+    if (!isTrip && prisma.location?.findMany && prisma.driver?.findUnique && prisma.driver?.update) {
+      try {
+        const [activeLocs, driverRow] = await Promise.all([
+          prisma.location.findMany({
+            where: { isActive: true },
+            select: { id: true, name: true, code: true, latitude: true, longitude: true, isActive: true },
+          }),
+          prisma.driver.findUnique({
+            where: { id: driverId },
+            select: { id: true, status: true, homeLocationId: true },
+          }),
+        ]);
+        if (driverRow && driverRow.status !== 'ON_TRIP') {
+          const scope = resolveHubWithinScope(latestPoint.lat, latestPoint.lng, activeLocs);
+          if (scope.inScope && scope.hub && driverRow.homeLocationId !== scope.hub.id) {
+            await prisma.driver.update({
+              where: { id: driverId },
+              data: { homeLocationId: scope.hub.id },
+            });
+            await invalidateCachePrefix('drivers');
+          }
+        }
+      } catch (scopeErr) {
+        console.warn('[ingestLocations] Non-blocking hub scope sync skipped:', scopeErr);
+      }
     }
   }
 

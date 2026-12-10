@@ -273,6 +273,8 @@ interface FleetDriverOption {
   attendanceNotes?: string | null;
   attendanceDate?: string | null;
   licenseNumber?: string | null;
+  homeLocationId?: string | null;
+  locationId?: string | null;
   user?: {
     name?: string | null;
     phone?: string | null;
@@ -524,7 +526,14 @@ interface UnitAssignDraft {
     reassign = false,
     singleUnitOnly = false
   ) => {
-    const initialHubId = b.operationalLocation?.id || '';
+    const matchedBookingLoc =
+      locations.find((loc) => loc.id === b.operationalLocation?.id) ??
+      locations.find(
+        (loc) =>
+          b.operationalLocation?.code &&
+          loc.code.toLowerCase() === b.operationalLocation.code.toLowerCase()
+      );
+    const initialHubId = matchedBookingLoc?.id || b.operationalLocation?.id || '';
     const sourceUnits =
       !singleUnitOnly && b.groupUnits && b.groupUnits.length > 1
         ? b.groupUnits
@@ -2238,10 +2247,16 @@ interface UnitAssignDraft {
                     'ADMIN_INTERVENTION',
                   ]);
                   const getDriverHub = (d: FleetDriverOption) =>
+                    d.homeLocation ||
                     d.effectiveLocation ||
                     d.currentVehicle?.currentOperationalLocation ||
                     d.currentVehicle?.homeLocation ||
-                    d.homeLocation ||
+                    null;
+                  const getDriverHubId = (d: FleetDriverOption): string | null =>
+                    d.homeLocationId ??
+                    d.homeLocation?.id ??
+                    d.locationId ??
+                    d.effectiveLocation?.id ??
                     null;
                   const getVehicleHub = (v: AvailableVehicleOption) =>
                     v.currentOperationalLocation || v.homeLocation || null;
@@ -2336,15 +2351,17 @@ interface UnitAssignDraft {
                             Boolean(selectedDriverObj?.attendanceStatus) &&
                             nonWorkingStatuses.has(String(selectedDriverObj?.attendanceStatus));
 
-                          const filteredDrivers = draft.driverLocationFilter
-                            ? fleetDrivers.filter((d) => {
-                                const hub = getDriverHub(d);
-                                return (
-                                  hub?.id === draft.driverLocationFilter ||
-                                  d.homeLocation?.id === draft.driverLocationFilter
-                                );
-                              })
-                            : fleetDrivers;
+                          const filteredDrivers =
+                            draft.driverLocationFilter === '__UNASSIGNED__'
+                              ? fleetDrivers.filter((d) => !getDriverHubId(d))
+                              : draft.driverLocationFilter
+                                ? fleetDrivers.filter(
+                                    (d) => getDriverHubId(d) === draft.driverLocationFilter
+                                  )
+                                : fleetDrivers;
+                          const unassignedDriversCount = fleetDrivers.filter(
+                            (d) => !getDriverHubId(d)
+                          ).length;
 
                           const filteredVehicles = draft.vehicleLocationFilter
                             ? availableVehicles.filter((v) => {
@@ -2437,16 +2454,22 @@ interface UnitAssignDraft {
                                         })}
                                       </option>
                                       {locations.map((loc) => {
-                                        const hubCount = fleetDrivers.filter((d) => {
-                                          const hub = getDriverHub(d);
-                                          return hub?.id === loc.id || d.homeLocation?.id === loc.id;
-                                        }).length;
+                                        const hubCount = fleetDrivers.filter(
+                                          (d) => getDriverHubId(d) === loc.id
+                                        ).length;
                                         return (
                                           <option key={loc.id} value={loc.id}>
                                             {loc.name} ({loc.code}) ({hubCount})
                                           </option>
                                         );
                                       })}
+                                      {unassignedDriversCount > 0 && (
+                                        <option value="__UNASSIGNED__">
+                                          {format(t.adminPages.bookings.unassignedHubCount, {
+                                            count: unassignedDriversCount,
+                                          })}
+                                        </option>
+                                      )}
                                     </select>
                                   </div>
 

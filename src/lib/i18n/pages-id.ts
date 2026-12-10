@@ -381,6 +381,10 @@ export const pagesId = {
       goOfflineRestBtn: 'Go Offline (Istirahat)',
       dutyOnlineNotice: 'Status Anda kini Online dan siap menerima tugas.',
       dutyOnlineWithHubNotice: 'Status Anda kini Online — Hub terdeteksi dari GPS: {hub}.',
+      dutyOnlineOutsideScopeNotice:
+        'Status Anda kini Online (posisi GPS di luar radius 25 km hub).',
+      detectedHubScopeBadge: 'Wilayah Terdeteksi: {hub} • {distance}',
+      outsideHubScopeBadge: 'Di luar cakupan radius 25 km — Terdekat: {nearest}',
       dutyOfflineNotice: 'Status Anda kini Offline (Istirahat).',
       unableUpdateDutyStatus: 'Gagal memperbarui status tugas. Silakan coba lagi.',
       gpsRequiredTitle: 'Izin Lokasi (GPS) Wajib Diaktifkan',
@@ -756,6 +760,7 @@ export const pagesId = {
       noAvailableDriversAny: 'Tidak ada pengemudi tersedia saat ini.',
       showAllHubOptionsBtn: 'Tampilkan Semua Wilayah ({count})',
       allLocationsCount: 'Semua Lokasi ({count})',
+      unassignedHubCount: 'Unassigned Hub ({count})',
       licensePrefix: 'SIM:',
       onlineTag: 'Online',
       chooseVehicleLabel: 'Pilih Kendaraan:',

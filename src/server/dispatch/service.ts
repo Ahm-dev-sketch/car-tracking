@@ -1623,12 +1623,14 @@ export async function getManualAssignmentOptions(
     .map((d) => {
       const att = attendanceMap.get(d.id);
       const driverWithLoc = d as typeof d & {
+        homeLocationId?: string | null;
         homeLocation?: { id: string; name: string; code: string } | null;
       };
+      const resolvedHomeLocationId = driverWithLoc.homeLocationId ?? driverWithLoc.homeLocation?.id ?? null;
       const effectiveLocation =
+        driverWithLoc.homeLocation ??
         d.currentVehicle?.currentOperationalLocation ??
         d.currentVehicle?.homeLocation ??
-        driverWithLoc.homeLocation ??
         null;
       return {
         id: d.id,
@@ -1641,6 +1643,8 @@ export async function getManualAssignmentOptions(
         attendanceStatus: att?.status ?? null,
         attendanceNotes: att?.notes ?? null,
         attendanceDate: bookingDateKey,
+        homeLocationId: resolvedHomeLocationId,
+        locationId: resolvedHomeLocationId,
         homeLocation: driverWithLoc.homeLocation ?? null,
         effectiveLocation,
         currentVehicle: d.currentVehicle,

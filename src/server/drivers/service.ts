@@ -2,7 +2,11 @@ import bcrypt from 'bcryptjs';
 import { Prisma, DriverStatus, DriverSessionStatus, MovementStatus, RoleCode, TripStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ApiError } from '@/lib/errors';
-import { findNearestHub } from '@/lib/operational-locations';
+import {
+  DEFAULT_HUB_SCOPE_RADIUS_METERS,
+  resolveHubWithinScope,
+  type HubScopeResult,
+} from '@/lib/operational-locations';
 import { invalidateCachePrefix } from '@/lib/server-cache';
 import { logAuditEvent } from '@/server/audit';
 
@@ -602,7 +606,7 @@ export async function updateOwnDriverStatus(
   input: SelfDriverStatusInput,
   ctx?: DriverMutationContext
 ) {
-  const { existing, updated, detectedHub } = await prisma.$transaction(
+  const { existing, updated, detectedHub, hubScope } = await prisma.$transaction(
     async (tx) => {
       const driverRecord = await tx.driver.findUnique({
         where: { userId },
@@ -653,6 +657,7 @@ export async function updateOwnDriverStatus(
       };
 
       let matchedHub: { id: string; name: string; code: string; distanceMeters: number } | null = null;
+      let resolvedScope: HubScopeResult | null = null;
       const now = new Date();
 
       if (nextStatus === DriverStatus.AVAILABLE) {
@@ -664,16 +669,16 @@ export async function updateOwnDriverStatus(
         ) {
           const locations = await tx.location.findMany({
             where: { isActive: true },
-            select: { id: true, name: true, code: true, latitude: true, longitude: true },
+            select: { id: true, name: true, code: true, latitude: true, longitude: true, isActive: true },
           });
-          const nearest = findNearestHub(input.lat, input.lng, locations);
-          if (nearest) {
-            data.homeLocation = { connect: { id: nearest.location.id } };
+          resolvedScope = resolveHubWithinScope(input.lat, input.lng, locations);
+          if (resolvedScope.inScope && resolvedScope.hub && resolvedScope.distanceMeters !== null) {
+            data.homeLocation = { connect: { id: resolvedScope.hub.id } };
             matchedHub = {
-              id: nearest.location.id,
-              name: nearest.location.name,
-              code: nearest.location.code,
-              distanceMeters: nearest.distanceMeters,
+              id: resolvedScope.hub.id,
+              name: resolvedScope.hub.name,
+              code: resolvedScope.hub.code,
+              distanceMeters: resolvedScope.distanceMeters,
             };
           }
 
@@ -738,7 +743,7 @@ export async function updateOwnDriverStatus(
         },
       });
 
-      return { existing, updated, detectedHub: matchedHub };
+      return { existing, updated, detectedHub: matchedHub, hubScope: resolvedScope };
     },
     { maxWait: 15000, timeout: 20000 }
   );
@@ -776,5 +781,140 @@ export async function updateOwnDriverStatus(
     currentVehicleId: updated.currentVehicleId,
     currentVehicle: updated.currentVehicle,
     detectedHub,
+    hubScope,
+  };
+}
+
+export interface SyncDriverHubFromGpsInput {
+  driverId?: string;
+  userId?: string;
+  lat: number;
+  lng: number;
+  accuracyM?: number | null;
+  maxRadiusMeters?: number;
+  updateVehicleTelemetry?: boolean;
+}
+
+/**
+ * Evaluates a driver's GPS coordinates against operational KCIC hubs (`maxRadiusMeters`,
+ * default 25 km). When in scope and the driver is not currently `ON_TRIP`, updates
+ * `driver.homeLocationId` automatically and invalidates cached driver lists.
+ */
+export async function syncDriverHubScopeFromGps(input: SyncDriverHubFromGpsInput) {
+  if (!input.driverId && !input.userId) {
+    throw new ApiError(400, 'INVALID_TARGET', 'driverId or userId is required');
+  }
+
+  const driver = await prisma.driver.findUnique({
+    where: input.driverId ? { id: input.driverId } : { userId: input.userId! },
+    select: {
+      id: true,
+      userId: true,
+      status: true,
+      homeLocationId: true,
+      currentVehicleId: true,
+      user: { select: { isActive: true } },
+      homeLocation: { select: { id: true, name: true, code: true, latitude: true, longitude: true } },
+    },
+  });
+
+  if (!driver) {
+    throw new ApiError(404, 'NOT_FOUND', 'Driver profile not found');
+  }
+
+  if (!driver.user.isActive) {
+    throw new ApiError(403, 'DRIVER_INACTIVE', 'Driver account is deactivated');
+  }
+
+  const [locations, activeTrip] = await Promise.all([
+    prisma.location.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true, code: true, latitude: true, longitude: true, isActive: true },
+    }),
+    prisma.trip.findFirst({
+      where: { driverId: driver.id, status: TripStatus.ACTIVE },
+      select: { id: true },
+    }),
+  ]);
+
+  const maxRadiusMeters = input.maxRadiusMeters ?? DEFAULT_HUB_SCOPE_RADIUS_METERS;
+  const scope = resolveHubWithinScope(input.lat, input.lng, locations, maxRadiusMeters);
+
+  const isOnTrip = driver.status === DriverStatus.ON_TRIP || Boolean(activeTrip);
+  let nextHomeLocationId = driver.homeLocationId;
+  let nextHomeLocation = driver.homeLocation;
+  let hubUpdated = false;
+
+  if (!isOnTrip && scope.inScope && scope.hub && driver.homeLocationId !== scope.hub.id) {
+    const updated = await prisma.driver.update({
+      where: { id: driver.id },
+      data: { homeLocation: { connect: { id: scope.hub.id } } },
+      select: {
+        homeLocationId: true,
+        homeLocation: { select: { id: true, name: true, code: true, latitude: true, longitude: true } },
+      },
+    });
+    nextHomeLocationId = updated.homeLocationId;
+    nextHomeLocation = updated.homeLocation;
+    hubUpdated = true;
+    await invalidateCachePrefix('drivers');
+  }
+
+  if (input.updateVehicleTelemetry && !isOnTrip && driver.currentVehicleId) {
+    const now = new Date();
+    const accuracyM = input.accuracyM ?? 20;
+    const movement =
+      driver.status === DriverStatus.AVAILABLE ? MovementStatus.STOPPED : MovementStatus.OFFLINE;
+    try {
+      await prisma.vehicleLocation.upsert({
+        where: { vehicleId: driver.currentVehicleId },
+        create: {
+          vehicleId: driver.currentVehicleId,
+          driverId: driver.id,
+          lat: input.lat,
+          lng: input.lng,
+          accuracyM,
+          movement,
+          recordedAt: now,
+          receivedAt: now,
+        },
+        update: {
+          driverId: driver.id,
+          lat: input.lat,
+          lng: input.lng,
+          accuracyM,
+          movement,
+          recordedAt: now,
+          receivedAt: now,
+        },
+      });
+      await prisma.driverLocation.create({
+        data: {
+          driverId: driver.id,
+          vehicleId: driver.currentVehicleId,
+          lat: input.lat,
+          lng: input.lng,
+          accuracyM,
+          recordedAt: now,
+          receivedAt: now,
+        },
+      });
+    } catch (locErr) {
+      console.warn('[syncDriverHubScopeFromGps] Non-blocking telemetry update skipped:', locErr);
+    }
+  }
+
+  return {
+    driverId: driver.id,
+    status: isOnTrip ? DriverStatus.ON_TRIP : driver.status,
+    lockedByActiveTrip: isOnTrip,
+    homeLocationId: nextHomeLocationId,
+    homeLocation: nextHomeLocation,
+    hubUpdated,
+    hub: scope.hub,
+    inScope: scope.inScope,
+    nearestHub: scope.nearestHub,
+    distanceMeters: scope.distanceMeters,
+    maxRadiusMeters: scope.maxRadiusMeters,
   };
 }

@@ -26,6 +26,7 @@ import { TripCommunicationWidget } from '@/components/communication/TripCommunic
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateStatus } from '@/lib/i18n';
 import { formatBookingDateTime } from '@/lib/booking-time';
+import { formatHubDistance } from '@/lib/operational-locations';
 
 interface ActiveTrip {
   id: string;
@@ -214,6 +215,13 @@ export default function DriverDashboardPage() {
   const [driverHomeLocation, setDriverHomeLocation] = useState<LocationOption | null>(null);
   const [isTogglingDuty, setIsTogglingDuty] = useState(false);
   const [dutyNotice, setDutyNotice] = useState<string | null>(null);
+  const [gpsHubScope, setGpsHubScope] = useState<{
+    inScope: boolean;
+    hub: LocationOption | null;
+    nearestHub: LocationOption | null;
+    distanceMeters: number | null;
+  } | null>(null);
+  const lastHubSyncRef = useRef<{ lat: number; lng: number; syncedAt: number } | null>(null);
 
   const inTransitRelocation = useMemo(
     () => relocations.find((r) => r.status === 'IN_TRANSIT') ?? null,
@@ -639,22 +647,91 @@ export default function DriverDashboardPage() {
     return () => clearInterval(timer);
   }, [activeTrip]);
 
-  // Proactively check and request location on mount (Location is mandatory for Driver)
+  const syncDriverGpsToHub = useCallback(
+    async (point: { lat: number; lng: number; accuracyM?: number }) => {
+      if (status !== 'authenticated') return;
+      const now = Date.now();
+      const prev = lastHubSyncRef.current;
+      if (prev) {
+        const approxLatDiff = Math.abs(point.lat - prev.lat);
+        const approxLngDiff = Math.abs(point.lng - prev.lng);
+        const elapsedMs = now - prev.syncedAt;
+        // Skip duplicate syncs if moved less than ~150m within 45 seconds
+        if (approxLatDiff < 0.0015 && approxLngDiff < 0.0015 && elapsedMs < 45_000) {
+          return;
+        }
+      }
+      lastHubSyncRef.current = { lat: point.lat, lng: point.lng, syncedAt: now };
+
+      try {
+        const res = await fetchJson<{
+          data?: {
+            homeLocation?: LocationOption | null;
+            hub?: LocationOption | null;
+            inScope?: boolean;
+            nearestHub?: LocationOption | null;
+            distanceMeters?: number | null;
+          };
+        }>('/api/driver/location', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            lat: point.lat,
+            lng: point.lng,
+            accuracyM: point.accuracyM,
+          }),
+        });
+        const d = res?.data;
+        if (d) {
+          if (d.homeLocation !== undefined) {
+            setDriverHomeLocation(d.homeLocation ?? null);
+            writeSnapshot('driver_home_location', d.homeLocation ?? null);
+          }
+          setGpsHubScope({
+            inScope: Boolean(d.inScope),
+            hub: d.hub ?? null,
+            nearestHub: d.nearestHub ?? null,
+            distanceMeters: typeof d.distanceMeters === 'number' ? d.distanceMeters : null,
+          });
+        }
+      } catch {
+        // Non-blocking background sync
+      }
+    },
+    [status]
+  );
+
+  // Proactively check and request location on mount + auto-sync driver hub scope
   useEffect(() => {
-    if (typeof window === 'undefined' || !navigator.geolocation) return;
+    if (typeof window === 'undefined' || !navigator.geolocation || status !== 'authenticated') return;
+
+    const triggerInitialGps = () => {
+      void getCurrentPosition()
+        .then((point) => syncDriverGpsToHub(point))
+        .catch(() => {});
+    };
 
     if (navigator.permissions && navigator.permissions.query) {
-      navigator.permissions.query({ name: 'geolocation' }).then((status) => {
-        if (status.state === 'prompt' || status.state === 'granted') {
-          void getCurrentPosition().catch(() => {});
+      navigator.permissions.query({ name: 'geolocation' }).then((perm) => {
+        if (perm.state === 'prompt' || perm.state === 'granted') {
+          triggerInitialGps();
         }
       }).catch(() => {
-        void getCurrentPosition().catch(() => {});
+        triggerInitialGps();
       });
     } else {
-      void getCurrentPosition().catch(() => {});
+      triggerInitialGps();
     }
-  }, [getCurrentPosition]);
+  }, [getCurrentPosition, status, syncDriverGpsToHub]);
+
+  // Continuously sync driver hub scope when live GPS position shifts significantly while not on an active trip
+  useEffect(() => {
+    if (status !== 'authenticated' || !currentPosition || activeTrip) return;
+    const syncTimer = setTimeout(() => {
+      void syncDriverGpsToHub(currentPosition);
+    }, 0);
+    return () => clearTimeout(syncTimer);
+  }, [status, currentPosition, activeTrip, syncDriverGpsToHub]);
 
   // Accept offer
   const handleAcceptOffer = async (offerId: string) => {
@@ -1091,6 +1168,12 @@ export default function DriverDashboardPage() {
           status?: 'AVAILABLE' | 'OFFLINE' | 'ON_TRIP';
           homeLocation?: LocationOption | null;
           detectedHub?: { id: string; name: string; code: string; distanceMeters: number } | null;
+          hubScope?: {
+            inScope: boolean;
+            hub: LocationOption | null;
+            nearestHub: LocationOption | null;
+            distanceMeters: number | null;
+          } | null;
         };
       }>('/api/driver/status', {
         method: 'POST',
@@ -1110,14 +1193,19 @@ export default function DriverDashboardPage() {
         setDriverHomeLocation(nextHome);
         writeSnapshot('driver_home_location', nextHome);
       }
+      if (res?.data?.hubScope) {
+        setGpsHubScope(res.data.hubScope);
+      }
 
       if (targetStatus === 'AVAILABLE') {
-        if (res?.data?.detectedHub) {
+        if (res?.data?.hubScope?.inScope && res.data.detectedHub) {
           setDutyNotice(
             format(tRef.current.driverPages.console.dutyOnlineWithHubNotice, {
               hub: `${res.data.detectedHub.name} (${res.data.detectedHub.code})`,
             })
           );
+        } else if (res?.data?.hubScope && !res.data.hubScope.inScope) {
+          setDutyNotice(tRef.current.driverPages.console.dutyOnlineOutsideScopeNotice);
         } else {
           setDutyNotice(tRef.current.driverPages.console.dutyOnlineNotice);
         }
@@ -1202,12 +1290,38 @@ export default function DriverDashboardPage() {
                 ? t.driverPages.console.dutyStatusOnline
                 : t.driverPages.console.dutyStatusOffline}
             </span>
-            {driverHomeLocation && (
+            {gpsHubScope ? (
+              gpsHubScope.inScope && gpsHubScope.hub ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                  <Icon name="pin" className="size-3 text-emerald-600" />
+                  {format(t.driverPages.console.detectedHubScopeBadge, {
+                    hub: `${gpsHubScope.hub.name} (${gpsHubScope.hub.code})`,
+                    distance:
+                      gpsHubScope.distanceMeters !== null
+                        ? formatHubDistance(gpsHubScope.distanceMeters)
+                        : '0 m',
+                  })}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full border border-warning-200 bg-warning-50 px-2.5 py-0.5 text-xs font-semibold text-warning-800">
+                  <Icon name="alert" className="size-3 text-warning-600" />
+                  {format(t.driverPages.console.outsideHubScopeBadge, {
+                    nearest: gpsHubScope.nearestHub
+                      ? `${gpsHubScope.nearestHub.name} (${gpsHubScope.nearestHub.code})${
+                          gpsHubScope.distanceMeters !== null
+                            ? ` • ${formatHubDistance(gpsHubScope.distanceMeters)}`
+                            : ''
+                        }`
+                      : '-',
+                  })}
+                </span>
+              )
+            ) : driverHomeLocation ? (
               <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-700">
                 <Icon name="pin" className="size-3 text-brand-600" />
                 {driverHomeLocation.name} ({driverHomeLocation.code})
               </span>
-            )}
+            ) : null}
           </div>
           <p className="text-xs leading-relaxed text-slate-500">
             {effectiveDutyStatus === 'ON_TRIP'

@@ -662,6 +662,17 @@ export const driverSelfStatusSchema = z.object({
   accuracyM: data.accuracyM ?? data.accuracy_m ?? null,
 }));
 
+export const driverGpsSyncSchema = z.object({
+  lat: z.coerce.number().finite().min(-90).max(90),
+  lng: z.coerce.number().finite().min(-180).max(180),
+  accuracyM: z.coerce.number().finite().min(0).max(50000).optional().nullable(),
+  accuracy_m: z.coerce.number().finite().min(0).max(50000).optional().nullable(),
+}).transform((data) => ({
+  lat: data.lat,
+  lng: data.lng,
+  accuracyM: data.accuracyM ?? data.accuracy_m ?? null,
+}));
+
 export const updateBookingStatusSchema = z.object({
   status: z.enum(['IN_PROGRESS', 'PENDING_COMPLETION', 'COMPLETED']),
 });

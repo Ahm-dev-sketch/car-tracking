@@ -232,34 +232,89 @@ export function formatHubDistance(distanceMeters: number): string {
   return `${km >= 100 ? Math.round(km) : km.toFixed(1)} km`;
 }
 
+export const DEFAULT_HUB_SCOPE_RADIUS_METERS = 25_000;
+
+export interface HubLocationCandidate {
+  id: string;
+  name: string;
+  code: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  isActive?: boolean | null;
+}
+
+export interface HubScopeResult<T extends HubLocationCandidate = HubLocationCandidate> {
+  hub: T | null;
+  inScope: boolean;
+  nearestHub: T | null;
+  distanceMeters: number | null;
+  maxRadiusMeters: number;
+}
+
 /**
  * Finds the nearest operational location from given GPS coordinates.
  */
-export function findNearestHub<
-  T extends {
-    id: string;
-    name: string;
-    code: string;
-    latitude?: number | null;
-    longitude?: number | null;
-  }
->(
+export function findNearestHub<T extends HubLocationCandidate>(
   lat: number,
   lng: number,
   locations: T[]
 ): { location: T; distanceMeters: number } | null {
   if (!locations || locations.length === 0) return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
   let best: { location: T; distanceMeters: number } | null = null;
 
   for (const loc of locations) {
-    const coords = resolveLocationCoordinates(loc);
-    if (!coords) continue;
-    const distance = calculateDistanceMeters(lat, lng, coords[0], coords[1]);
+    if (loc.isActive === false) continue;
+    const distance = getDistanceToHubMeters(lat, lng, loc);
+    if (distance === null) continue;
     if (!best || distance < best.distanceMeters) {
       best = { location: loc, distanceMeters: distance };
     }
   }
 
   return best;
+}
+
+/**
+ * Resolves whether GPS coordinates (lat, lng) fall inside an operational hub's
+ * geofence radius (`maxRadiusMeters`, default 25 km = 25,000 m).
+ *
+ * Returns `{ hub, inScope: true, nearestHub, distanceMeters }` when inside scope,
+ * or `{ hub: null, inScope: false, nearestHub, distanceMeters }` when outside radius.
+ */
+export function resolveHubWithinScope<T extends HubLocationCandidate>(
+  lat: number,
+  lng: number,
+  locations: T[],
+  maxRadiusMeters: number = DEFAULT_HUB_SCOPE_RADIUS_METERS
+): HubScopeResult<T> {
+  const nearest = findNearestHub(lat, lng, locations);
+  if (!nearest) {
+    return {
+      hub: null,
+      inScope: false,
+      nearestHub: null,
+      distanceMeters: null,
+      maxRadiusMeters,
+    };
+  }
+
+  if (nearest.distanceMeters <= maxRadiusMeters) {
+    return {
+      hub: nearest.location,
+      inScope: true,
+      nearestHub: nearest.location,
+      distanceMeters: nearest.distanceMeters,
+      maxRadiusMeters,
+    };
+  }
+
+  return {
+    hub: null,
+    inScope: false,
+    nearestHub: nearest.location,
+    distanceMeters: nearest.distanceMeters,
+    maxRadiusMeters,
+  };
 }

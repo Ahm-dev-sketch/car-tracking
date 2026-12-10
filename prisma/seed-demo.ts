@@ -111,17 +111,20 @@ async function main() {
     });
   }
 
-  // ---------- Drivers (6 drivers across operational hubs) ----------
+  // ---------- Drivers (8 active AVAILABLE drivers: 2 per major hub Halim 102, Karawang 202, Padalarang 802, Tegalluar Depo 502) ----------
   const driversSpec = [
-    { email: 'driver1@demo.test', name: 'Budi Santoso', phone: '081200000001', license: 'SIM-0001' },
-    { email: 'driver2@demo.test', name: 'Agus Wijaya', phone: '081200000002', license: 'SIM-0002' },
-    { email: 'driver3@demo.test', name: 'Slamet Riyadi', phone: '081200000003', license: 'SIM-0003' },
-    { email: 'driver4@demo.test', name: 'Joko Prasetyo', phone: '081200000004', license: 'SIM-0004' },
-    { email: 'driver5@demo.test', name: 'Dedi Supriadi', phone: '081200000005', license: 'SIM-0005' },
-    { email: 'driver6@demo.test', name: 'Hendra Kurniawan', phone: '081200000006', license: 'SIM-0006' },
+    { email: 'driver1@demo.test', name: 'Budi Santoso', phone: '081200000001', license: 'SIM-0001', locName: 'Halim', locCode: '102' },
+    { email: 'driver2@demo.test', name: 'Agus Wijaya', phone: '081200000002', license: 'SIM-0002', locName: 'Halim', locCode: '102' },
+    { email: 'driver3@demo.test', name: 'Slamet Riyadi', phone: '081200000003', license: 'SIM-0003', locName: 'Karawang', locCode: '202' },
+    { email: 'driver4@demo.test', name: 'Joko Prasetyo', phone: '081200000004', license: 'SIM-0004', locName: 'Karawang', locCode: '202' },
+    { email: 'driver5@demo.test', name: 'Dedi Supriadi', phone: '081200000005', license: 'SIM-0005', locName: 'Padalarang', locCode: '802' },
+    { email: 'driver6@demo.test', name: 'Hendra Kurniawan', phone: '081200000006', license: 'SIM-0006', locName: 'Padalarang', locCode: '802' },
+    { email: 'driver7@demo.test', name: 'Asep Kurnia', phone: '081200000007', license: 'SIM-0007', locName: 'Tegalluar Depo', locCode: '502' },
+    { email: 'driver8@demo.test', name: 'Fajar Maulana', phone: '081200000008', license: 'SIM-0008', locName: 'Tegalluar Depo', locCode: '502' },
   ];
 
   for (const d of driversSpec) {
+    const hubLoc = await location(d.locName, d.locCode);
     const user = await prisma.user.upsert({
       where: { email: d.email },
       update: { passwordHash: hash, isActive: true, name: d.name, phone: d.phone },
@@ -138,13 +141,15 @@ async function main() {
       where: { userId: user.id },
       update: {
         licenseNumber: d.license,
-        status: DriverStatus.OFFLINE,
+        status: DriverStatus.AVAILABLE,
+        homeLocationId: hubLoc.id,
         currentVehicleId: null,
       },
       create: {
         userId: user.id,
         licenseNumber: d.license,
-        status: DriverStatus.OFFLINE,
+        status: DriverStatus.AVAILABLE,
+        homeLocationId: hubLoc.id,
         currentVehicleId: null,
       },
     });
@@ -301,7 +306,7 @@ async function main() {
   console.log(`Demo data seeded successfully:`);
   console.log(`- 6 Operational Hubs`);
   console.log(`- 42 Total Vehicles (7 per hub: 5 AVAILABLE, 1 INACTIVE, 1 MAINTENANCE)`);
-  console.log(`- 6 Drivers (all status: OFFLINE, ready for vehicle assignment)`);
+  console.log(`- 8 Active AVAILABLE Drivers (2 each at Halim 102, Karawang 202, Padalarang 802, Tegalluar Depo 502)`);
   console.log(`- Admin & User accounts ready with password 'Demo1234'`);
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { Modal } from '@/components/ui/Modal';
@@ -10,7 +10,11 @@ import { Spinner } from '@/components/ui/Spinner';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Icon } from '@/components/ui/Icon';
 import { formatEta } from './DispatchProgress';
-import { findNearestHub } from '@/lib/operational-locations';
+import {
+  findNearestHub,
+  formatHubDistance,
+  getDistanceToHubMeters,
+} from '@/lib/operational-locations';
 import { reverseGeocodeWithCache } from '@/lib/client-geocode-cache';
 import { enqueueOfflineAction } from '@/lib/offline-sync';
 import { useTranslation } from '@/components/providers/LanguageProvider';
@@ -23,6 +27,8 @@ export interface LocationOption {
   id: string;
   name: string;
   code: string;
+  latitude?: number | null;
+  longitude?: number | null;
   isActive: boolean;
 }
 
@@ -133,8 +139,18 @@ export function BookingModal({
   const [geoStatus, setGeoStatus] = useState<'idle' | 'locating' | 'granted' | 'denied' | 'unsupported'>('idle');
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number; accuracyM: number } | null>(null);
   const [nearestHubName, setNearestHubName] = useState<string | null>(null);
+  const [nearestHubDistanceM, setNearestHubDistanceM] = useState<number | null>(null);
   const [resolvedAddress, setResolvedAddress] = useState<string | null>(null);
   const [isResolvingAddress, setIsResolvingAddress] = useState(false);
+
+  // Selected hub live availability (vehicles & online drivers)
+  const [hubAvailability, setHubAvailability] = useState<{
+    locationId: string;
+    loading: boolean;
+    availableVehiclesCount: number;
+    onlineDriversCount: number;
+    totalVehiclesCount: number;
+  } | null>(null);
 
   // Destination link resolution (Google Maps share links)
   const [destinationCoords, setDestinationCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -142,56 +158,95 @@ export function BookingModal({
   const [destinationLinkError, setDestinationLinkError] = useState<string | null>(null);
 
   const locationsLoadedRef = useRef(false);
+  const locationsRef = useRef<LocationOption[]>([]);
+  const userCoordsRef = useRef<{ lat: number; lng: number; accuracyM: number } | null>(null);
   const userManuallySelectedRef = useRef(false);
   const initialDestinationHandledRef = useRef(false);
 
   const nearestHubNameRef = useRef<string | null>(null);
 
-  const requestUserLocation = useCallback((locationList?: LocationOption[]) => {
-    if (typeof window === 'undefined' || !navigator.geolocation) {
-      setGeoStatus('unsupported');
-      return;
-    }
-    setGeoStatus('locating');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        const acc = Math.round(pos.coords.accuracy);
-        setUserCoords({ lat, lng, accuracyM: acc });
-        setGeoStatus('granted');
+  const applyNearestHubFromCoords = useCallback(
+    (
+      lat: number,
+      lng: number,
+      list: LocationOption[],
+      options?: { forceSelectHub?: boolean }
+    ) => {
+      if (!list || list.length === 0) return;
+      const nearest = findNearestHub(lat, lng, list);
+      if (!nearest) return;
 
-        // Reverse geocode with IndexedDB/LocalStorage client cache
-        setIsResolvingAddress(true);
-        const fallbackHub = nearestHubNameRef.current;
-        reverseGeocodeWithCache(lat, lng, fallbackHub)
-          .then((addr) => {
-            setResolvedAddress(addr);
-          })
-          .catch(() => {
-            setResolvedAddress(fallbackHub);
-          })
-          .finally(() => {
-            setIsResolvingAddress(false);
-          });
+      const hubLabel = `${nearest.location.name} (${nearest.location.code})`;
+      nearestHubNameRef.current = hubLabel;
+      setNearestHubName(hubLabel);
+      setNearestHubDistanceM(nearest.distanceMeters);
 
-        // Auto-match nearest Operational Location if not manually overridden by user or props
-        if (locationList && locationList.length > 0 && !initialVehiclePreference && !initialLocationId && !userManuallySelectedRef.current) {
-          const nearest = findNearestHub(lat, lng, locationList);
-          if (nearest) {
-            const hubLabel = `${nearest.location.name} (${nearest.location.code})`;
-            nearestHubNameRef.current = hubLabel;
-            setOperationalLocationId(nearest.location.id);
-            setNearestHubName(hubLabel);
-          }
+      if (
+        options?.forceSelectHub ||
+        (!initialVehiclePreference && !initialLocationId && !userManuallySelectedRef.current)
+      ) {
+        if (options?.forceSelectHub) {
+          userManuallySelectedRef.current = false;
         }
-      },
-      () => {
-        setGeoStatus('denied');
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
-  }, [initialVehiclePreference, initialLocationId]);
+        setOperationalLocationId(nearest.location.id);
+      }
+    },
+    [initialLocationId, initialVehiclePreference]
+  );
+
+  const requestUserLocation = useCallback(
+    (locationList?: LocationOption[], options?: { forceSelectHub?: boolean }) => {
+      if (typeof window === 'undefined' || !navigator.geolocation) {
+        setGeoStatus('unsupported');
+        return;
+      }
+      setGeoStatus('locating');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const acc = Math.round(pos.coords.accuracy);
+          const coordsSnapshot = { lat, lng, accuracyM: acc };
+          userCoordsRef.current = coordsSnapshot;
+          setUserCoords(coordsSnapshot);
+          setGeoStatus('granted');
+
+          const targetLocations =
+            locationList && locationList.length > 0 ? locationList : locationsRef.current;
+          applyNearestHubFromCoords(lat, lng, targetLocations, options);
+
+          // Reverse geocode with IndexedDB/LocalStorage client cache
+          setIsResolvingAddress(true);
+          const fallbackHub = nearestHubNameRef.current;
+          reverseGeocodeWithCache(lat, lng, fallbackHub)
+            .then((addr) => {
+              setResolvedAddress(addr);
+            })
+            .catch(() => {
+              setResolvedAddress(fallbackHub);
+            })
+            .finally(() => {
+              setIsResolvingAddress(false);
+            });
+        },
+        () => {
+          setGeoStatus('denied');
+          const targetLocations =
+            locationList && locationList.length > 0 ? locationList : locationsRef.current;
+          if (
+            targetLocations.length > 0 &&
+            !userManuallySelectedRef.current &&
+            !initialLocationId &&
+            !initialVehiclePreference
+          ) {
+            setOperationalLocationId((prev) => prev || targetLocations[0].id);
+          }
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    },
+    [applyNearestHubFromCoords, initialLocationId, initialVehiclePreference]
+  );
 
   // Dispatch progress / Result states
   const [submittedBooking, setSubmittedBooking] = useState<BookingModalBooking | null>(null);
@@ -307,8 +362,11 @@ export function BookingModal({
       setOfflineNotice(null);
       setSubmittedBooking(null);
       setNoDriverState(null);
+      userCoordsRef.current = null;
       nearestHubNameRef.current = null;
       setNearestHubName(null);
+      setNearestHubDistanceM(null);
+      setHubAvailability(null);
       setResolvedAddress(null);
 
       // Initial vehicle preference
@@ -321,6 +379,9 @@ export function BookingModal({
         }
       } else {
         setPreferredVehicle(null);
+        if (!initialLocationId) {
+          setOperationalLocationId('');
+        }
       }
       setExtraVehicleUnits([]);
       setActiveExtraUnitKey(null);
@@ -330,9 +391,6 @@ export function BookingModal({
       if (initialLocationId) {
         setOperationalLocationId(initialLocationId);
       }
-
-      // Proactively acquire user GPS location
-      requestUserLocation();
 
       // Resolve an initial destination URL from a share-target flow (once per open).
       if (initialDestinationUrl && !initialDestinationHandledRef.current) {
@@ -347,12 +405,13 @@ export function BookingModal({
       try {
         const raw = await fetchOperationalLocationsCached();
         const list: LocationOption[] = raw.map((loc) => ({ ...loc, isActive: true }));
+        locationsRef.current = list;
         setLocations(list);
-        if (list.length > 0 && !operationalLocationId && !initialLocationId && !initialVehiclePreference && !userManuallySelectedRef.current) {
-          setOperationalLocationId(list[0].id);
+        if (userCoordsRef.current) {
+          applyNearestHubFromCoords(userCoordsRef.current.lat, userCoordsRef.current.lng, list);
+        } else {
+          requestUserLocation(list);
         }
-        // Re-evaluate nearest hub once location list is loaded
-        requestUserLocation(list);
       } catch {
         // ignore
       } finally {
@@ -371,6 +430,60 @@ export function BookingModal({
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- requestUserLocation and handleDestinationChange are intentionally excluded to avoid re-running on each open
   }, [isOpen, initialVehiclePreference, initialLocationId]);
+
+  // Check live fleet/driver availability for the selected operational hub
+  useEffect(() => {
+    if (!isOpen || !operationalLocationId) {
+      return;
+    }
+
+    let cancelled = false;
+    const targetLocationId = operationalLocationId;
+
+    const timer = setTimeout(async () => {
+      setHubAvailability({
+        locationId: targetLocationId,
+        loading: true,
+        availableVehiclesCount: 0,
+        onlineDriversCount: 0,
+        totalVehiclesCount: 0,
+      });
+      try {
+        const res = await fetch(
+          `/api/locations/availability?locationId=${encodeURIComponent(targetLocationId)}`
+        );
+        if (!res.ok) {
+          if (!cancelled) setHubAvailability(null);
+          return;
+        }
+        const json = await res.json();
+        const data = json?.data;
+        if (!cancelled && data) {
+          setHubAvailability({
+            locationId: targetLocationId,
+            loading: false,
+            availableVehiclesCount: Number(data.availableVehiclesCount ?? 0),
+            onlineDriversCount: Number(data.onlineDriversCount ?? 0),
+            totalVehiclesCount: Number(data.totalVehiclesCount ?? 0),
+          });
+        }
+      } catch {
+        if (!cancelled) setHubAvailability(null);
+      }
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, operationalLocationId]);
+
+  const selectedHubDistanceM = useMemo(() => {
+    if (!userCoords || !operationalLocationId) return null;
+    const selectedLoc = locations.find((l) => l.id === operationalLocationId);
+    if (!selectedLoc) return null;
+    return getDistanceToHubMeters(userCoords.lat, userCoords.lng, selectedLoc);
+  }, [locations, operationalLocationId, userCoords]);
 
   // Search vehicles when typing in vehicle preference search
   useEffect(() => {
@@ -1231,19 +1344,34 @@ export function BookingModal({
                 <span>{t.bookingModal.gpsChecking}</span>
               </div>
             ) : geoStatus === 'granted' && userCoords ? (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 font-semibold text-success-700">
                     <span aria-hidden="true" className="size-2.5 animate-pulse rounded-full bg-success-600 motion-reduce:animate-none" />
                     {t.bookingModal.gpsDetected}
                   </span>
-                  <span className="rounded-md border border-success-200 bg-white px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-700">
-                    {format(t.bookingModal.gpsAccuracyTag, { accuracy: userCoords.accuracyM })}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => requestUserLocation(undefined, { forceSelectHub: true })}
+                      className="cursor-pointer rounded-md border border-success-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-success-700 transition-colors hover:bg-success-100"
+                    >
+                      {t.bookingModal.refreshGpsHubBtn}
+                    </button>
+                    <span className="rounded-md border border-success-200 bg-white px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-700">
+                      {format(t.bookingModal.gpsAccuracyTag, { accuracy: userCoords.accuracyM })}
+                    </span>
+                  </div>
                 </div>
                 <p className="min-w-0 break-words text-[11px] leading-relaxed text-slate-600">
                   {t.bookingModal.coordPrefix} <span className="tabular-nums">{userCoords.lat.toFixed(5)}, {userCoords.lng.toFixed(5)}</span>
-                  {nearestHubName ? ` ${format(t.bookingModal.nearestHubSuffix, { hub: nearestHubName })}` : ''}
+                  {nearestHubName
+                    ? ` ${format(t.bookingModal.nearestHubSuffix, {
+                        hub: nearestHubDistanceM !== null
+                          ? `${nearestHubName} (${formatHubDistance(nearestHubDistanceM)})`
+                          : nearestHubName,
+                      })}`
+                    : ''}
                 </p>
               </div>
             ) : geoStatus === 'denied' ? (
@@ -1255,7 +1383,7 @@ export function BookingModal({
                   </span>
                   <button
                     type="button"
-                    onClick={() => requestUserLocation()}
+                    onClick={() => requestUserLocation(undefined, { forceSelectHub: true })}
                     className="min-h-9 cursor-pointer rounded-lg bg-brand-600 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-brand-700"
                   >
                     {t.bookingModal.gpsEnableBtn}
@@ -1273,7 +1401,7 @@ export function BookingModal({
                 </span>
                 <button
                   type="button"
-                  onClick={() => requestUserLocation()}
+                  onClick={() => requestUserLocation(undefined, { forceSelectHub: true })}
                   className="min-h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50"
                 >
                   {t.bookingModal.gpsDetectBtn}
@@ -1289,34 +1417,84 @@ export function BookingModal({
                 <Spinner size="sm" /> {t.bookingModal.loadingLocations}
               </div>
             ) : (
-              <select
-                id="operationalLocation"
-                name="operationalLocationId"
-                value={operationalLocationId}
-                onChange={(e) => {
-                  userManuallySelectedRef.current = true;
-                  setOperationalLocationId(e.target.value);
-                  // Clear preferred vehicle if it doesn't belong to newly selected location
-                  if (
-                    preferredVehicle &&
-                    preferredVehicle.currentLocationId &&
-                    preferredVehicle.currentLocationId !== e.target.value &&
-                    preferredVehicle.homeLocationId !== e.target.value
-                  ) {
-                    setPreferredVehicle(null);
-                  }
-                }}
-                required
-              >
-                <option value="" disabled>
-                  {t.bookingModal.hubPlaceholder}
-                </option>
-                {locations.map((loc) => (
-                  <option key={loc.id} value={loc.id}>
-                    {loc.name} ({loc.code})
+              <div className="space-y-2">
+                <select
+                  id="operationalLocation"
+                  name="operationalLocationId"
+                  value={operationalLocationId}
+                  onChange={(e) => {
+                    userManuallySelectedRef.current = true;
+                    setOperationalLocationId(e.target.value);
+                    // Clear preferred vehicle if it doesn't belong to newly selected location
+                    if (
+                      preferredVehicle &&
+                      preferredVehicle.currentLocationId &&
+                      preferredVehicle.currentLocationId !== e.target.value &&
+                      preferredVehicle.homeLocationId !== e.target.value
+                    ) {
+                      setPreferredVehicle(null);
+                    }
+                  }}
+                  required
+                >
+                  <option value="" disabled>
+                    {t.bookingModal.hubPlaceholder}
                   </option>
-                ))}
-              </select>
+                  {locations.map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.name} ({loc.code})
+                    </option>
+                  ))}
+                </select>
+
+                {selectedHubDistanceM !== null && (
+                  <p className="flex items-center gap-1.5 text-[11px] font-medium tabular-nums text-slate-500">
+                    <Icon name="pin" className="size-3 shrink-0 text-slate-400" />
+                    <span>
+                      {format(t.bookingModal.selectedHubDistanceLabel, {
+                        distance: formatHubDistance(selectedHubDistanceM),
+                      })}
+                    </span>
+                  </p>
+                )}
+
+                {hubAvailability &&
+                  hubAvailability.locationId === operationalLocationId &&
+                  !hubAvailability.loading &&
+                  (hubAvailability.availableVehiclesCount === 0 ||
+                    hubAvailability.onlineDriversCount === 0) && (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2.5 rounded-lg border border-warning-200 bg-warning-50 p-3 text-xs leading-relaxed text-warning-800"
+                    >
+                      <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-warning-600" />
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="font-semibold text-warning-900">
+                          {t.bookingModal.emptyHubNoticeTitle}
+                        </p>
+                        <p className="text-[11px] text-warning-800">
+                          {format(t.bookingModal.emptyHubNoticeDesc, {
+                            vehicles: hubAvailability.availableVehiclesCount,
+                            drivers: hubAvailability.onlineDriversCount,
+                          })}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                {hubAvailability &&
+                  hubAvailability.locationId === operationalLocationId &&
+                  !hubAvailability.loading &&
+                  hubAvailability.availableVehiclesCount > 0 &&
+                  hubAvailability.onlineDriversCount > 0 && (
+                    <p className="text-[11px] font-medium tabular-nums text-slate-500">
+                      {format(t.bookingModal.hubAvailabilityReadySummary, {
+                        vehicles: hubAvailability.availableVehiclesCount,
+                        drivers: hubAvailability.onlineDriversCount,
+                      })}
+                    </p>
+                  )}
+              </div>
             )}
           </FormField>
 

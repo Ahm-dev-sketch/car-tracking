@@ -210,6 +210,11 @@ export default function DriverDashboardPage() {
   const [relocationNotice, setRelocationNotice] = useState<string | null>(null);
   const [confirmCompleteRelocation, setConfirmCompleteRelocation] = useState<DriverRelocation | null>(null);
 
+  const [dutyStatus, setDutyStatus] = useState<'AVAILABLE' | 'OFFLINE' | 'ON_TRIP'>('OFFLINE');
+  const [driverHomeLocation, setDriverHomeLocation] = useState<LocationOption | null>(null);
+  const [isTogglingDuty, setIsTogglingDuty] = useState(false);
+  const [dutyNotice, setDutyNotice] = useState<string | null>(null);
+
   const inTransitRelocation = useMemo(
     () => relocations.find((r) => r.status === 'IN_TRANSIT') ?? null,
     [relocations]
@@ -230,6 +235,10 @@ export default function DriverDashboardPage() {
       if (cachedOffers && cachedOffers.length > 0) setOffers(cachedOffers);
       const cachedRelocations = getSnapshot<DriverRelocation[]>('driver_relocations');
       if (cachedRelocations && cachedRelocations.length > 0) setRelocations(cachedRelocations);
+      const cachedDuty = getSnapshot<'AVAILABLE' | 'OFFLINE' | 'ON_TRIP'>('driver_duty_status');
+      if (cachedDuty) setDutyStatus(cachedDuty);
+      const cachedHomeLoc = getSnapshot<LocationOption | null>('driver_home_location');
+      if (cachedHomeLoc) setDriverHomeLocation(cachedHomeLoc);
     }, 0);
     return () => clearTimeout(seedTimer);
   }, [status]);
@@ -510,6 +519,28 @@ export default function DriverDashboardPage() {
         await fetchOffers();
       } catch (offerErr) {
         console.error('[Driver Data Fetch Error] client fetchOffers:', offerErr);
+      }
+
+      try {
+        const statusRes = await fetchJson<{
+          data?: {
+            status?: 'AVAILABLE' | 'OFFLINE' | 'ON_TRIP';
+            homeLocation?: LocationOption | null;
+          };
+        }>('/api/driver/status');
+        if (version !== dashboardRequest.current) return;
+        const nextStatus = statusRes?.data?.status;
+        if (nextStatus === 'AVAILABLE' || nextStatus === 'OFFLINE' || nextStatus === 'ON_TRIP') {
+          setDutyStatus(nextStatus);
+          writeSnapshot('driver_duty_status', nextStatus);
+        }
+        if (statusRes?.data && 'homeLocation' in statusRes.data) {
+          const nextHome = statusRes.data.homeLocation ?? null;
+          setDriverHomeLocation(nextHome);
+          writeSnapshot('driver_home_location', nextHome);
+        }
+      } catch (statusErr) {
+        console.error('[Driver Data Fetch Error] client /api/driver/status:', statusErr);
       }
     } catch (error) {
       console.error('[Driver Data Fetch Error] loadDashboardData unhandled:', error);
@@ -1027,6 +1058,82 @@ export default function DriverDashboardPage() {
   const activeBooking = assignedBookings.find((b) => b.id === activeTrip?.booking?.id);
   const currentBookingStatus = activeTrip?.booking?.status || activeBooking?.status;
   const stoppingPickup = Boolean(activeTrip?.booking && currentBookingStatus !== 'IN_PROGRESS');
+  const effectiveDutyStatus: 'AVAILABLE' | 'OFFLINE' | 'ON_TRIP' = activeTrip ? 'ON_TRIP' : dutyStatus;
+
+  const handleToggleDutyStatus = async (targetStatus: 'AVAILABLE' | 'OFFLINE') => {
+    if (isTogglingDuty || activeTrip || effectiveDutyStatus === 'ON_TRIP') return;
+    setIsTogglingDuty(true);
+    setActionError(null);
+    setDutyNotice(null);
+
+    try {
+      let lat: number | undefined;
+      let lng: number | undefined;
+      let accuracyM: number | undefined;
+
+      if (targetStatus === 'AVAILABLE') {
+        try {
+          const point = await getCurrentPosition();
+          lat = point.lat;
+          lng = point.lng;
+          accuracyM = point.accuracyM;
+        } catch {
+          if (currentPosition) {
+            lat = currentPosition.lat;
+            lng = currentPosition.lng;
+            accuracyM = currentPosition.accuracyM;
+          }
+        }
+      }
+
+      const res = await fetchJson<{
+        data?: {
+          status?: 'AVAILABLE' | 'OFFLINE' | 'ON_TRIP';
+          homeLocation?: LocationOption | null;
+          detectedHub?: { id: string; name: string; code: string; distanceMeters: number } | null;
+        };
+      }>('/api/driver/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: targetStatus,
+          ...(lat !== undefined && lng !== undefined ? { lat, lng, accuracyM } : {}),
+        }),
+      });
+
+      const resolvedStatus = res?.data?.status ?? targetStatus;
+      setDutyStatus(resolvedStatus);
+      writeSnapshot('driver_duty_status', resolvedStatus);
+
+      if (res?.data && 'homeLocation' in res.data) {
+        const nextHome = res.data.homeLocation ?? null;
+        setDriverHomeLocation(nextHome);
+        writeSnapshot('driver_home_location', nextHome);
+      }
+
+      if (targetStatus === 'AVAILABLE') {
+        if (res?.data?.detectedHub) {
+          setDutyNotice(
+            format(tRef.current.driverPages.console.dutyOnlineWithHubNotice, {
+              hub: `${res.data.detectedHub.name} (${res.data.detectedHub.code})`,
+            })
+          );
+        } else {
+          setDutyNotice(tRef.current.driverPages.console.dutyOnlineNotice);
+        }
+      } else {
+        setDutyNotice(tRef.current.driverPages.console.dutyOfflineNotice);
+      }
+
+      void loadDashboardData();
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : tRef.current.driverPages.console.unableUpdateDutyStatus
+      );
+    } finally {
+      setIsTogglingDuty(false);
+    }
+  };
 
   return (
     <div className="min-w-0 space-y-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] text-slate-900 lg:space-y-4">
@@ -1059,6 +1166,103 @@ export default function DriverDashboardPage() {
           </p>
         </div>
       </header>
+
+      {/* Prominent Duty Online/Offline Toggle Control Card */}
+      <section
+        aria-label={t.driverPages.console.dutyStatusCardAria}
+        className="surface flex flex-col gap-3.5 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+      >
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+              {t.driverPages.console.dutyStatusLabel}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                effectiveDutyStatus === 'ON_TRIP'
+                  ? 'border-brand-200 bg-brand-50 text-brand-700'
+                  : effectiveDutyStatus === 'AVAILABLE'
+                  ? 'border-success-200 bg-success-50 text-success-700'
+                  : 'border-slate-200 bg-slate-100 text-slate-700'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`size-2 rounded-full ${
+                  effectiveDutyStatus === 'ON_TRIP'
+                    ? 'bg-brand-600'
+                    : effectiveDutyStatus === 'AVAILABLE'
+                    ? 'bg-success-600'
+                    : 'bg-slate-400'
+                }`}
+              />
+              {effectiveDutyStatus === 'ON_TRIP'
+                ? t.driverPages.console.dutyStatusOnTrip
+                : effectiveDutyStatus === 'AVAILABLE'
+                ? t.driverPages.console.dutyStatusOnline
+                : t.driverPages.console.dutyStatusOffline}
+            </span>
+            {driverHomeLocation && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                <Icon name="pin" className="size-3 text-brand-600" />
+                {driverHomeLocation.name} ({driverHomeLocation.code})
+              </span>
+            )}
+          </div>
+          <p className="text-xs leading-relaxed text-slate-500">
+            {effectiveDutyStatus === 'ON_TRIP'
+              ? t.driverPages.console.dutyOnTripLockedHint
+              : effectiveDutyStatus === 'AVAILABLE'
+              ? t.driverPages.console.dutyOnlineHint
+              : t.driverPages.console.dutyOfflineHint}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {effectiveDutyStatus === 'ON_TRIP' ? (
+            <span className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-4 text-xs font-semibold text-brand-700">
+              <Icon name="shield" className="size-4" />
+              {t.driverPages.console.dutyLockedBadge}
+            </span>
+          ) : effectiveDutyStatus === 'AVAILABLE' ? (
+            <button
+              type="button"
+              disabled={isTogglingDuty}
+              onClick={() => void handleToggleDutyStatus('OFFLINE')}
+              className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+            >
+              {isTogglingDuty ? <Spinner size="sm" /> : <Icon name="clock" className="size-4 text-slate-500" />}
+              <span>{t.driverPages.console.goOfflineRestBtn}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isTogglingDuty}
+              onClick={() => void handleToggleDutyStatus('AVAILABLE')}
+              className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#991B1B] px-5 text-xs font-semibold text-white transition-colors hover:bg-[#7F1D1D] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+            >
+              {isTogglingDuty ? <Spinner size="sm" className="text-white" /> : <Icon name="check" className="size-4" />}
+              <span>{t.driverPages.console.goOnlineReadyBtn}</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      {dutyNotice && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-success-200 bg-success-50 px-4 py-2.5 text-xs font-medium text-success-700">
+          <div className="flex items-center gap-2">
+            <Icon name="check" className="size-4 shrink-0 text-success-600" />
+            <span>{dutyNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDutyNotice(null)}
+            className="cursor-pointer rounded px-2 py-1 text-xs font-semibold text-success-700 hover:bg-success-100"
+          >
+            {t.common.close}
+          </button>
+        </div>
+      )}
 
       {/* Live tracking strip — sits in page flow, clear of the navigation dock */}
       {activeTrip && (

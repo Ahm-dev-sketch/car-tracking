@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
-import { Prisma, DriverStatus, RoleCode } from '@prisma/client';
+import { Prisma, DriverStatus, DriverSessionStatus, MovementStatus, RoleCode, TripStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ApiError } from '@/lib/errors';
+import { findNearestHub } from '@/lib/operational-locations';
 import { invalidateCachePrefix } from '@/lib/server-cache';
 import { logAuditEvent } from '@/server/audit';
 
@@ -260,13 +261,6 @@ export async function updateDriver(
       if (input.status === DriverStatus.AVAILABLE &&
         existing.currentVehicle && ['INACTIVE', 'MAINTENANCE', 'IN_USE'].includes(existing.currentVehicle.status)) {
         throw new ApiError(409, 'VEHICLE_UNAVAILABLE', 'Driver requires an available assigned vehicle');
-      }
-      if (input.status === DriverStatus.AVAILABLE && !existing.currentVehicleId) {
-        throw new ApiError(
-          400,
-          'NO_VEHICLE_ASSIGNED',
-          'Cannot set AVAILABLE status without an assigned vehicle'
-        );
       }
 
       if (input.status === DriverStatus.OFFLINE) {
@@ -551,5 +545,236 @@ export async function listDrivers(filters: DriverQueryFilters) {
       total,
       totalPages: Math.ceil(total / limit),
     },
+  };
+}
+
+export interface SelfDriverStatusInput {
+  status: 'AVAILABLE' | 'OFFLINE';
+  lat?: number | null;
+  lng?: number | null;
+  accuracyM?: number | null;
+}
+
+export async function getOwnDriverDutyStatus(userId: string) {
+  const driver = await prisma.driver.findUnique({
+    where: { userId },
+    include: {
+      homeLocation: {
+        select: { id: true, name: true, code: true, latitude: true, longitude: true },
+      },
+      currentVehicle: {
+        select: {
+          id: true,
+          plateNumber: true,
+          brand: true,
+          model: true,
+          status: true,
+        },
+      },
+    },
+  });
+
+  if (!driver) {
+    throw new ApiError(404, 'NOT_FOUND', 'Driver profile not found');
+  }
+
+  const activeTrip = await prisma.trip.findFirst({
+    where: { driverId: driver.id, status: TripStatus.ACTIVE },
+    select: { id: true },
+  });
+
+  const effectiveStatus = activeTrip ? DriverStatus.ON_TRIP : driver.status;
+
+  return {
+    driverId: driver.id,
+    status: effectiveStatus,
+    lockedByActiveTrip: Boolean(activeTrip || driver.status === DriverStatus.ON_TRIP),
+    activeTripId: activeTrip?.id ?? null,
+    homeLocationId: driver.homeLocationId,
+    homeLocation: driver.homeLocation,
+    currentVehicleId: driver.currentVehicleId,
+    currentVehicle: driver.currentVehicle,
+  };
+}
+
+export async function updateOwnDriverStatus(
+  userId: string,
+  input: SelfDriverStatusInput,
+  ctx?: DriverMutationContext
+) {
+  const { existing, updated, detectedHub } = await prisma.$transaction(
+    async (tx) => {
+      const driverRecord = await tx.driver.findUnique({
+        where: { userId },
+        select: { id: true },
+      });
+
+      if (!driverRecord) {
+        throw new ApiError(404, 'NOT_FOUND', 'Driver profile not found');
+      }
+
+      await tx.$queryRawUnsafe('SELECT id FROM drivers WHERE id = $1 FOR UPDATE', driverRecord.id);
+
+      const existing = await tx.driver.findUnique({
+        where: { id: driverRecord.id },
+        include: {
+          user: { select: { id: true, name: true, isActive: true } },
+          homeLocation: { select: { id: true, name: true, code: true } },
+          currentVehicle: { select: { id: true, plateNumber: true, status: true } },
+        },
+      });
+
+      if (!existing) {
+        throw new ApiError(404, 'NOT_FOUND', 'Driver profile not found');
+      }
+
+      if (!existing.user.isActive) {
+        throw new ApiError(403, 'DRIVER_INACTIVE', 'Driver account is deactivated');
+      }
+
+      const activeTrip = await tx.trip.findFirst({
+        where: { driverId: existing.id, status: TripStatus.ACTIVE },
+        select: { id: true },
+      });
+
+      if (existing.status === DriverStatus.ON_TRIP || activeTrip) {
+        throw new ApiError(
+          409,
+          'DRIVER_BUSY',
+          'Duty status is locked while an active trip is in progress'
+        );
+      }
+
+      const nextStatus =
+        input.status === 'AVAILABLE' ? DriverStatus.AVAILABLE : DriverStatus.OFFLINE;
+
+      const data: Prisma.DriverUpdateInput = {
+        status: nextStatus,
+      };
+
+      let matchedHub: { id: string; name: string; code: string; distanceMeters: number } | null = null;
+      const now = new Date();
+
+      if (nextStatus === DriverStatus.AVAILABLE) {
+        if (
+          input.lat !== null &&
+          input.lat !== undefined &&
+          input.lng !== null &&
+          input.lng !== undefined
+        ) {
+          const locations = await tx.location.findMany({
+            where: { isActive: true },
+            select: { id: true, name: true, code: true, latitude: true, longitude: true },
+          });
+          const nearest = findNearestHub(input.lat, input.lng, locations);
+          if (nearest) {
+            data.homeLocation = { connect: { id: nearest.location.id } };
+            matchedHub = {
+              id: nearest.location.id,
+              name: nearest.location.name,
+              code: nearest.location.code,
+              distanceMeters: nearest.distanceMeters,
+            };
+          }
+
+          if (existing.currentVehicleId) {
+            const accuracyM = input.accuracyM ?? 20;
+            try {
+              await tx.vehicleLocation.upsert({
+                where: { vehicleId: existing.currentVehicleId },
+                create: {
+                  vehicleId: existing.currentVehicleId,
+                  driverId: existing.id,
+                  lat: input.lat,
+                  lng: input.lng,
+                  accuracyM,
+                  movement: MovementStatus.STOPPED,
+                  recordedAt: now,
+                  receivedAt: now,
+                },
+                update: {
+                  driverId: existing.id,
+                  lat: input.lat,
+                  lng: input.lng,
+                  accuracyM,
+                  movement: MovementStatus.STOPPED,
+                  recordedAt: now,
+                  receivedAt: now,
+                },
+              });
+              await tx.driverLocation.create({
+                data: {
+                  driverId: existing.id,
+                  vehicleId: existing.currentVehicleId,
+                  lat: input.lat,
+                  lng: input.lng,
+                  accuracyM,
+                  recordedAt: now,
+                  receivedAt: now,
+                },
+              });
+            } catch (locErr) {
+              console.warn('[updateOwnDriverStatus] Non-blocking telemetry update skipped:', locErr);
+            }
+          }
+        }
+      } else {
+        await tx.driverSession.updateMany({
+          where: { driverId: existing.id, status: DriverSessionStatus.ACTIVE },
+          data: { status: DriverSessionStatus.ENDED, endedAt: now },
+        });
+        await tx.vehicleLocation.updateMany({
+          where: { driverId: existing.id },
+          data: { movement: MovementStatus.OFFLINE },
+        });
+      }
+
+      const updated = await tx.driver.update({
+        where: { id: existing.id },
+        data,
+        include: {
+          homeLocation: { select: { id: true, name: true, code: true, latitude: true, longitude: true } },
+          currentVehicle: { select: { id: true, plateNumber: true, brand: true, model: true, status: true } },
+        },
+      });
+
+      return { existing, updated, detectedHub: matchedHub };
+    },
+    { maxWait: 15000, timeout: 20000 }
+  );
+
+  await logAuditEvent({
+    actorUserId: ctx?.actorUserId ?? userId,
+    action: 'UPDATE_OWN_DRIVER_STATUS',
+    entityType: 'Driver',
+    entityId: updated.id,
+    oldValue: {
+      status: existing.status,
+      homeLocationId: existing.homeLocationId,
+    },
+    newValue: {
+      status: updated.status,
+      homeLocationId: updated.homeLocationId,
+      detectedHub,
+    },
+    ip: ctx?.ip,
+    userAgent: ctx?.userAgent,
+  });
+
+  await Promise.all([
+    invalidateCachePrefix('drivers'),
+    invalidateCachePrefix('vehicles'),
+  ]);
+
+  return {
+    driverId: updated.id,
+    status: updated.status,
+    lockedByActiveTrip: false,
+    activeTripId: null,
+    homeLocationId: updated.homeLocationId,
+    homeLocation: updated.homeLocation,
+    currentVehicleId: updated.currentVehicleId,
+    currentVehicle: updated.currentVehicle,
+    detectedHub,
   };
 }

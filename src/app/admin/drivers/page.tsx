@@ -112,6 +112,9 @@ function AdminDriversContent() {
   const [unassigningDriver, setUnassigningDriver] = useState<DriverItem | null>(null);
   const [isUnassigning, setIsUnassigning] = useState(false);
 
+  // Quick status toggle per row
+  const [togglingDriverId, setTogglingDriverId] = useState<string | null>(null);
+
   // Deactivate Driver Confirm
   const [deactivatingDriver, setDeactivatingDriver] = useState<DriverItem | null>(null);
   const [isDeactivating, setIsDeactivating] = useState(false);
@@ -376,6 +379,31 @@ function AdminDriversContent() {
     }
   };
 
+  const handleQuickToggleStatus = async (d: DriverItem) => {
+    if (!d.user.isActive || d.status === 'ON_TRIP' || togglingDriverId) return;
+    const nextStatus = d.status === 'AVAILABLE' ? 'OFFLINE' : 'AVAILABLE';
+    setTogglingDriverId(d.id);
+    setApiError(null);
+    try {
+      const res = await fetch(`/api/admin/drivers/${d.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.ok) {
+        await fetchDrivers(page, true);
+      } else {
+        const payload = await readErrorPayload(res);
+        const localized = translateErrorCode(locale, payload?.errorCode);
+        setApiError(localized || payload?.message || t.adminPages.drivers.failedUpdate);
+      }
+    } catch {
+      setApiError(t.common.networkError);
+    } finally {
+      setTogglingDriverId(null);
+    }
+  };
+
   const columns: Column<DriverItem>[] = [
     {
       header: t.adminPages.drivers.colName,
@@ -458,6 +486,25 @@ function AdminDriversContent() {
               className="cursor-pointer rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
             >
               {t.adminPages.drivers.assignBtn}
+            </button>
+          )}
+
+          {d.user.isActive && d.status !== 'ON_TRIP' && (
+            <button
+              type="button"
+              disabled={togglingDriverId === d.id}
+              onClick={() => void handleQuickToggleStatus(d)}
+              className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                d.status === 'AVAILABLE'
+                  ? 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  : 'border-success-200 bg-success-50 text-success-700 hover:bg-success-100'
+              }`}
+            >
+              {togglingDriverId === d.id
+                ? t.adminPages.drivers.togglingBtn
+                : d.status === 'AVAILABLE'
+                ? t.adminPages.drivers.quickOfflineBtn
+                : t.adminPages.drivers.quickOnlineBtn}
             </button>
           )}
 
@@ -797,10 +844,14 @@ function AdminDriversContent() {
               id="edit-driver-status"
               name="editStatus"
               value={editStatus}
+              disabled={editingDriver?.status === 'ON_TRIP'}
               onChange={(e) => setEditStatus(e.target.value)}
             >
               <option value="OFFLINE">{t.adminPages.drivers.offlineOption}</option>
               <option value="AVAILABLE">{t.adminPages.drivers.availableOption}</option>
+              {editingDriver?.status === 'ON_TRIP' && (
+                <option value="ON_TRIP">{translateStatus(locale, 'ON_TRIP')}</option>
+              )}
             </select>
           </FormField>
 

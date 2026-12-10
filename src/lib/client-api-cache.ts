@@ -4,6 +4,8 @@ export interface ClientLocationOption {
   id: string;
   name: string;
   code: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface TrackingConfigSnapshot {

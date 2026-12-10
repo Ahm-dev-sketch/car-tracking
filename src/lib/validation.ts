@@ -641,12 +641,25 @@ export const startDriverSessionSchema = z.object({
   vehicleId: z.string().trim().optional().nullable(),
   start_lat: z.coerce.number().optional().nullable(),
   startLat: z.coerce.number().optional().nullable(),
-  start_lng: z.coerce.number().optional().nullable(),
+  start_lng: z.string().trim().optional().nullable(),
   startLng: z.coerce.number().optional().nullable(),
 }).transform((data) => ({
   vehicleId: data.vehicle_id ?? data.vehicleId ?? null,
   startLat: data.start_lat ?? data.startLat ?? null,
-  startLng: data.start_lng ?? data.startLng ?? null,
+  startLng: data.start_lng !== undefined && data.start_lng !== null && data.start_lng !== '' ? Number(data.start_lng) : data.startLng ?? null,
+}));
+
+export const driverSelfStatusSchema = z.object({
+  status: z.enum(['AVAILABLE', 'OFFLINE']),
+  lat: z.coerce.number().finite().min(-90).max(90).optional().nullable(),
+  lng: z.coerce.number().finite().min(-180).max(180).optional().nullable(),
+  accuracyM: z.coerce.number().finite().min(0).max(50000).optional().nullable(),
+  accuracy_m: z.coerce.number().finite().min(0).max(50000).optional().nullable(),
+}).transform((data) => ({
+  status: data.status,
+  lat: data.lat ?? null,
+  lng: data.lng ?? null,
+  accuracyM: data.accuracyM ?? data.accuracy_m ?? null,
 }));
 
 export const updateBookingStatusSchema = z.object({

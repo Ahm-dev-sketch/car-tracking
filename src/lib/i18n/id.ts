@@ -568,6 +568,12 @@ export const id = {
     gpsAccuracyTag: '±{accuracy}m akurasi',
     coordPrefix: 'Koordinat:',
     nearestHubSuffix: '· Hub terdekat: {hub}',
+    refreshGpsHubBtn: 'Deteksi ulang hub terdekat',
+    selectedHubDistanceLabel: 'Jarak dari GPS Anda ke hub terpilih: ~{distance}',
+    emptyHubNoticeTitle: 'Belum ada unit/driver yang Online di hub ini',
+    emptyHubNoticeDesc:
+      'Saat ini tercatat {vehicles} unit tersedia dan {drivers} driver online di hub ini — pesanan tetap dapat diajukan untuk penugasan manual oleh Admin.',
+    hubAvailabilityReadySummary: '{vehicles} unit tersedia · {drivers} driver online siap di hub ini',
     chatWhatsAppBtn: 'Chat WhatsApp',
     driverInProgressMsg: 'Perjalanan sedang berlangsung.',
     searchingHeading: 'Mencari Pengemudi Terdekat...',

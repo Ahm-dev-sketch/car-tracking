@@ -76,6 +76,14 @@ export const OPERATIONAL_HUBS: Record<string, OperationalHubInfo> = {
   },
 
   // Aliases for backward compatibility
+  '302': {
+    name: 'Padalarang',
+    code: '302',
+    lat: -6.8407,
+    lng: 107.4988,
+    zoom: 15,
+    description: 'Padalarang, Bandung Barat',
+  },
   '201': {
     name: 'Karawang',
     code: '202',
@@ -173,9 +181,69 @@ export function calculateDistanceMeters(
 }
 
 /**
+ * Resolve numeric [lat, lng] coordinates for an operational location record,
+ * preferring live database coordinates when present and falling back to
+ * static KCIC hub lookup by code or name.
+ */
+export function resolveLocationCoordinates(loc: {
+  code?: string | null;
+  name?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}): [number, number] | null {
+  if (
+    typeof loc.latitude === 'number' &&
+    Number.isFinite(loc.latitude) &&
+    typeof loc.longitude === 'number' &&
+    Number.isFinite(loc.longitude)
+  ) {
+    return [loc.latitude, loc.longitude];
+  }
+  return getHubCoordinates(loc.code) || getHubCoordinates(loc.name);
+}
+
+/**
+ * Computes straight-line distance (in meters) from a GPS point to a hub.
+ */
+export function getDistanceToHubMeters(
+  lat: number,
+  lng: number,
+  loc: {
+    code?: string | null;
+    name?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  }
+): number | null {
+  const coords = resolveLocationCoordinates(loc);
+  if (!coords) return null;
+  return calculateDistanceMeters(lat, lng, coords[0], coords[1]);
+}
+
+/**
+ * Formats a distance in meters into a compact human-readable label ("350 m" / "2.4 km").
+ */
+export function formatHubDistance(distanceMeters: number): string {
+  if (!Number.isFinite(distanceMeters) || distanceMeters < 0) return '0 m';
+  if (distanceMeters < 1000) {
+    return `${Math.round(distanceMeters)} m`;
+  }
+  const km = distanceMeters / 1000;
+  return `${km >= 100 ? Math.round(km) : km.toFixed(1)} km`;
+}
+
+/**
  * Finds the nearest operational location from given GPS coordinates.
  */
-export function findNearestHub<T extends { id: string; name: string; code: string }>(
+export function findNearestHub<
+  T extends {
+    id: string;
+    name: string;
+    code: string;
+    latitude?: number | null;
+    longitude?: number | null;
+  }
+>(
   lat: number,
   lng: number,
   locations: T[]
@@ -185,7 +253,7 @@ export function findNearestHub<T extends { id: string; name: string; code: strin
   let best: { location: T; distanceMeters: number } | null = null;
 
   for (const loc of locations) {
-    const coords = getHubCoordinates(loc.code) || getHubCoordinates(loc.name);
+    const coords = resolveLocationCoordinates(loc);
     if (!coords) continue;
     const distance = calculateDistanceMeters(lat, lng, coords[0], coords[1]);
     if (!best || distance < best.distanceMeters) {

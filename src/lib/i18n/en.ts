@@ -568,6 +568,12 @@ export const en: Dictionary = {
     gpsAccuracyTag: '±{accuracy}m accuracy',
     coordPrefix: 'Coordinates:',
     nearestHubSuffix: '· Nearest hub: {hub}',
+    refreshGpsHubBtn: 'Re-detect nearest hub',
+    selectedHubDistanceLabel: 'Distance from your GPS to selected hub: ~{distance}',
+    emptyHubNoticeTitle: 'No online fleet/driver currently active at this hub',
+    emptyHubNoticeDesc:
+      '{vehicles} available vehicles and {drivers} online drivers at this hub — your booking can still be submitted for manual dispatch by Admin.',
+    hubAvailabilityReadySummary: '{vehicles} available vehicles · {drivers} online drivers ready at this hub',
     chatWhatsAppBtn: 'Chat on WhatsApp',
     driverInProgressMsg: 'Trip is currently in progress.',
     searchingHeading: 'Finding Nearest Driver...',

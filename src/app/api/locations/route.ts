@@ -7,15 +7,22 @@ export const dynamic = 'force-dynamic';
 
 // KCIC Operational Stations & Depots fallback master data
 const DEFAULT_FALLBACK_LOCATIONS = [
-  { id: 'loc-halim', name: 'Halim', code: '102', isActive: true },
-  { id: 'loc-karawang-202', name: 'Karawang', code: '202', isActive: true },
-  { id: 'loc-karawang-204', name: 'Karawang', code: '204', isActive: true },
-  { id: 'loc-padalarang', name: 'Padalarang', code: '802', isActive: true },
-  { id: 'loc-tegalluar-station', name: 'Tegalluar Station', code: '402', isActive: true },
-  { id: 'loc-tegalluar-depo', name: 'Tegalluar Depo', code: '502', isActive: true },
+  { id: 'loc-halim', name: 'Halim', code: '102', latitude: -6.2443, longitude: 106.8863, isActive: true },
+  { id: 'loc-karawang-202', name: 'Karawang', code: '202', latitude: -6.3712, longitude: 107.2885, isActive: true },
+  { id: 'loc-karawang-204', name: 'Karawang', code: '204', latitude: -6.375, longitude: 107.291, isActive: true },
+  { id: 'loc-padalarang', name: 'Padalarang', code: '802', latitude: -6.8407, longitude: 107.4988, isActive: true },
+  { id: 'loc-tegalluar-station', name: 'Tegalluar Station', code: '402', latitude: -6.9644, longitude: 107.7126, isActive: true },
+  { id: 'loc-tegalluar-depo', name: 'Tegalluar Depo', code: '502', latitude: -6.9715, longitude: 107.7289, isActive: true },
 ];
 
-type LocationRow = { id: string; name: string; code: string; isActive: boolean };
+type LocationRow = {
+  id: string;
+  name: string;
+  code: string;
+  latitude: number | null;
+  longitude: number | null;
+  isActive: boolean;
+};
 
 const LOCATIONS_CACHE_NAMESPACE = 'locations';
 const LOCATIONS_CACHE_SUBKEY = 'active';
@@ -41,6 +48,8 @@ export async function GET() {
             id: true,
             name: true,
             code: true,
+            latitude: true,
+            longitude: true,
             isActive: true,
           },
           orderBy: { name: 'asc' },

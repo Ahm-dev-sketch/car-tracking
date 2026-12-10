@@ -292,8 +292,27 @@ function UserVehiclesContent() {
           <div>{t.userPages.vehicles.loadingCatalog}</div>
         </div>
       ) : vehicles.length === 0 ? (
-        <div className="surface px-6 py-14 text-center text-sm font-medium text-slate-500">
-          {t.userPages.vehicles.emptyFilter}
+        <div className="surface space-y-3 px-6 py-12 text-center">
+          <div className="text-sm font-medium text-slate-600">{t.userPages.vehicles.emptyFilter}</div>
+          {locationFilter && (
+            <div className="mx-auto max-w-lg space-y-3 rounded-xl border border-warning-200 bg-warning-50 p-4 text-left text-xs leading-relaxed text-warning-800">
+              <div className="flex items-start gap-2.5">
+                <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-warning-600" />
+                <div>
+                  <p className="font-semibold text-warning-900">{t.userPages.vehicles.emptyHubBannerTitle}</p>
+                  <p className="mt-0.5">{t.userPages.vehicles.emptyHubBannerDesc}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleOpenBooking()}
+                className="button-primary w-full justify-center sm:w-auto"
+              >
+                <Icon name="plus" className="size-4" />
+                <span>{t.userPages.vehicles.requestManualBookingBtn}</span>
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">

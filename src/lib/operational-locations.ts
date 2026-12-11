@@ -1,7 +1,7 @@
 /**
  * KCIC High-Speed Railway Operational Locations & Hubs
  * Defines standard coordinates, zoom levels, and geographic helpers
- * for Halim, Karawang, Padalarang, Tegalluar Station & Tegalluar Depo.
+ * for Halim, Karawang, Padalarang, and Tegalluar Station.
  */
 
 export interface OperationalHubInfo {
@@ -20,93 +20,41 @@ export const ALL_HUBS_CORRIDOR_CENTER: [number, number] = [-6.6079, 107.3076]; /
 export const ALL_HUBS_CORRIDOR_ZOOM = 9;
 
 export const OPERATIONAL_HUBS: Record<string, OperationalHubInfo> = {
-  // Halim (Code: 102)
-  '102': {
+  // Halim
+  'Halim': {
     name: 'Halim',
-    code: '102',
+    code: 'Halim',
     lat: -6.2443,
     lng: 106.8863,
     zoom: 15,
     description: 'Halim, Jakarta Timur',
   },
-  // Karawang (Code: 202)
-  '202': {
+  // Karawang
+  'Karawang': {
     name: 'Karawang',
-    code: '202',
+    code: 'Karawang',
     lat: -6.3712,
     lng: 107.2885,
     zoom: 15,
-    description: 'Karawang (202)',
+    description: 'Karawang, Jawa Barat',
   },
-  // Karawang (Code: 204)
-  '204': {
-    name: 'Karawang',
-    code: '204',
-    lat: -6.3750,
-    lng: 107.2910,
-    zoom: 15,
-    description: 'Karawang (204)',
-  },
-  // Padalarang (Code: 802)
-  '802': {
+  // Padalarang
+  'Padalarang': {
     name: 'Padalarang',
-    code: '802',
+    code: 'Padalarang',
     lat: -6.8407,
     lng: 107.4988,
     zoom: 15,
     description: 'Padalarang, Bandung Barat',
   },
-  // Tegalluar Station (Code: 402) - Yang station hanya Tegalluar
-  '402': {
+  // Tegalluar Station
+  'Tegalluar Station': {
     name: 'Tegalluar Station',
-    code: '402',
+    code: 'Tegalluar Station',
     lat: -6.9644,
     lng: 107.7126,
     zoom: 15,
     description: 'Tegalluar Station, Bandung',
-  },
-  // Tegalluar Depo (Code: 502)
-  '502': {
-    name: 'Tegalluar Depo',
-    code: '502',
-    lat: -6.9715,
-    lng: 107.7289,
-    zoom: 15,
-    description: 'Tegalluar Depo, Bandung',
-  },
-
-  // Aliases for backward compatibility
-  '302': {
-    name: 'Padalarang',
-    code: '302',
-    lat: -6.8407,
-    lng: 107.4988,
-    zoom: 15,
-    description: 'Padalarang, Bandung Barat',
-  },
-  '201': {
-    name: 'Karawang',
-    code: '202',
-    lat: -6.3712,
-    lng: 107.2885,
-    zoom: 15,
-    description: 'Karawang',
-  },
-  '202-depo': {
-    name: 'Tegalluar Depo',
-    code: '502',
-    lat: -6.9715,
-    lng: 107.7289,
-    zoom: 15,
-    description: 'Tegalluar Depo, Bandung',
-  },
-  '202-depot': {
-    name: 'Tegalluar Depo',
-    code: '502',
-    lat: -6.9715,
-    lng: 107.7289,
-    zoom: 15,
-    description: 'Tegalluar Depo, Bandung',
   },
 };
 

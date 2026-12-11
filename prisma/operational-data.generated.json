@@ -1,42 +1,30 @@
 {
-  "generatedAt": "2026-12-11T04:48:54.364Z",
+  "generatedAt": "2026-12-11T06:38:15.903Z",
   "source": "src/app/data/Data Kendaraan Operasional Kantor.xlsx",
   "locations": [
     {
       "name": "Halim",
-      "code": "102",
+      "code": "Halim",
       "latitude": -6.2443,
       "longitude": 106.8863
     },
     {
       "name": "Karawang",
-      "code": "202",
+      "code": "Karawang",
       "latitude": -6.3712,
       "longitude": 107.2885
     },
     {
-      "name": "Karawang",
-      "code": "204",
-      "latitude": -6.375,
-      "longitude": 107.291
-    },
-    {
       "name": "Padalarang",
-      "code": "802",
+      "code": "Padalarang",
       "latitude": -6.8407,
       "longitude": 107.4988
     },
     {
       "name": "Tegalluar Station",
-      "code": "402",
+      "code": "Tegalluar Station",
       "latitude": -6.9644,
       "longitude": 107.7126
-    },
-    {
-      "name": "Tegalluar Depo",
-      "code": "502",
-      "latitude": -6.9715,
-      "longitude": 107.7289
     }
   ],
   "vehicles": [
@@ -47,7 +35,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 1008 TJL",
@@ -56,7 +44,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "802"
+      "hubCode": "Padalarang"
     },
     {
       "plateNumber": "B 1034 ROS",
@@ -65,7 +53,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 1036 ROS",
@@ -74,7 +62,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 1038 ROS",
@@ -83,7 +71,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "802"
+      "hubCode": "Padalarang"
     },
     {
       "plateNumber": "B 1040 ROS",
@@ -92,7 +80,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "202"
+      "hubCode": "Karawang"
     },
     {
       "plateNumber": "B 1042 ROS",
@@ -101,7 +89,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "802"
+      "hubCode": "Padalarang"
     },
     {
       "plateNumber": "B 1044 ROS",
@@ -110,7 +98,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 1107 TJS",
@@ -119,7 +107,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 5,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 1122 ROS",
@@ -128,7 +116,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 1136 ROS",
@@ -137,7 +125,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "202"
+      "hubCode": "Karawang"
     },
     {
       "plateNumber": "B 1227 TJL",
@@ -146,7 +134,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 1228 TJL",
@@ -155,7 +143,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 1235 TJL",
@@ -164,7 +152,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 1387 RZD",
@@ -173,7 +161,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 1407 TJL",
@@ -182,7 +170,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 1408 TJL",
@@ -191,7 +179,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 1409 TJL",
@@ -200,7 +188,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 1662 TJL",
@@ -209,7 +197,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 1831 ROT",
@@ -218,7 +206,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 1833 ROT",
@@ -227,7 +215,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "202"
+      "hubCode": "Karawang"
     },
     {
       "plateNumber": "B 1835 ROT",
@@ -236,7 +224,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 1905 ROT",
@@ -245,7 +233,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 1907 ROT",
@@ -254,7 +242,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "202"
+      "hubCode": "Karawang"
     },
     {
       "plateNumber": "B 1978 TJR",
@@ -263,7 +251,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 5,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 1980 TJR",
@@ -272,7 +260,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 5,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 1982 TJR",
@@ -281,7 +269,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 5,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 1984 TJR",
@@ -290,7 +278,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 5,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 2571 TKB",
@@ -299,7 +287,7 @@
       "vehicleType": "MPV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 2688 TKH",
@@ -308,7 +296,7 @@
       "vehicleType": "MPV",
       "seatingCapacity": 7,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 2689 TKH",
@@ -317,7 +305,7 @@
       "vehicleType": "MPV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 2750 TJA",
@@ -326,7 +314,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 2756 TJA",
@@ -335,7 +323,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 2770 TJA",
@@ -344,7 +332,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 2861 TJA",
@@ -353,7 +341,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 2863 TJA",
@@ -362,7 +350,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 2875 TJA",
@@ -371,7 +359,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 2883 TJA",
@@ -380,7 +368,7 @@
       "vehicleType": "SUV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 2939 TKD",
@@ -389,7 +377,7 @@
       "vehicleType": "MPV",
       "seatingCapacity": 7,
       "transmission": "AUTOMATIC",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 7100 TJA",
@@ -398,7 +386,7 @@
       "vehicleType": "VAN",
       "seatingCapacity": 20,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 7483 TDB",
@@ -407,7 +395,7 @@
       "vehicleType": "VAN",
       "seatingCapacity": 12,
       "transmission": "MANUAL",
-      "hubCode": "802"
+      "hubCode": "Padalarang"
     },
     {
       "plateNumber": "B 7485 TDB",
@@ -416,7 +404,7 @@
       "vehicleType": "VAN",
       "seatingCapacity": 12,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 7491 TDB",
@@ -425,7 +413,7 @@
       "vehicleType": "VAN",
       "seatingCapacity": 12,
       "transmission": "MANUAL",
-      "hubCode": "202"
+      "hubCode": "Karawang"
     },
     {
       "plateNumber": "B 7505 TDB",
@@ -434,7 +422,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 7507 TDB",
@@ -443,7 +431,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 7509 TDB",
@@ -452,7 +440,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 7510 TDB",
@@ -461,7 +449,7 @@
       "vehicleType": "VAN",
       "seatingCapacity": 12,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 7511 TDB",
@@ -470,7 +458,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 7512 TDB",
@@ -479,7 +467,7 @@
       "vehicleType": "VAN",
       "seatingCapacity": 12,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 7514 TDB",
@@ -488,7 +476,7 @@
       "vehicleType": "VAN",
       "seatingCapacity": 12,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 7515 TDB",
@@ -497,7 +485,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "202"
+      "hubCode": "Karawang"
     },
     {
       "plateNumber": "B 7548 TDB",
@@ -506,7 +494,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 7550 TDB",
@@ -515,7 +503,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 7552 TDB",
@@ -524,7 +512,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 7554 TDB",
@@ -533,7 +521,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 7556 TDB",
@@ -542,7 +530,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 7558 TDB",
@@ -551,7 +539,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 7582 TDB",
@@ -560,7 +548,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 9196 TVB",
@@ -569,7 +557,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "202"
+      "hubCode": "Karawang"
     },
     {
       "plateNumber": "B 9198 TVB",
@@ -578,7 +566,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 9216 TVB",
@@ -587,7 +575,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 9218 TVB",
@@ -596,7 +584,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "802"
+      "hubCode": "Padalarang"
     },
     {
       "plateNumber": "B 9340 TVB",
@@ -605,7 +593,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 9342 TVB",
@@ -614,7 +602,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 9387 TDF",
@@ -623,7 +611,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 9389 TDF",
@@ -632,7 +620,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 9401 TDF",
@@ -641,7 +629,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 9410 TDF",
@@ -650,7 +638,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 9417 TDF",
@@ -659,7 +647,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "202"
+      "hubCode": "Karawang"
     },
     {
       "plateNumber": "B 9437 TVB",
@@ -668,7 +656,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 9439 TBC",
@@ -677,7 +665,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "802"
+      "hubCode": "Padalarang"
     },
     {
       "plateNumber": "B 9441 TVB",
@@ -686,7 +674,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "202"
+      "hubCode": "Karawang"
     },
     {
       "plateNumber": "B 9764 TBC",
@@ -695,7 +683,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "202"
+      "hubCode": "Karawang"
     },
     {
       "plateNumber": "B 9806 TBC",
@@ -704,7 +692,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 9854 TBC",
@@ -713,7 +701,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 9857 TBC",
@@ -722,7 +710,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "202"
+      "hubCode": "Karawang"
     },
     {
       "plateNumber": "B 9859 TBC",
@@ -731,7 +719,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 9887 TVB",
@@ -740,7 +728,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 3,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 9923 TBC",
@@ -749,7 +737,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     },
     {
       "plateNumber": "B 9939 TBC",
@@ -758,7 +746,7 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "402"
+      "hubCode": "Tegalluar Station"
     },
     {
       "plateNumber": "B 9941 TBC",
@@ -767,366 +755,366 @@
       "vehicleType": "TRUCK",
       "seatingCapacity": 5,
       "transmission": "MANUAL",
-      "hubCode": "102"
+      "hubCode": "Halim"
     }
   ],
   "drivers": [
     {
       "name": "ANDIKA",
-      "email": "driver.102.01@kcic.co.id",
-      "phone": "081210200001",
-      "licenseNumber": "SIM-102-0001",
-      "hubCode": "102"
+      "email": "driver.halim.01@kcic.co.id",
+      "phone": "081200000001",
+      "licenseNumber": "SIM-HALIM-0001",
+      "hubCode": "Halim"
     },
     {
       "name": "BAMBANG",
-      "email": "driver.102.02@kcic.co.id",
-      "phone": "081210200002",
-      "licenseNumber": "SIM-102-0002",
-      "hubCode": "102"
+      "email": "driver.halim.02@kcic.co.id",
+      "phone": "081200000002",
+      "licenseNumber": "SIM-HALIM-0002",
+      "hubCode": "Halim"
     },
     {
       "name": "SUHENDI",
-      "email": "driver.102.03@kcic.co.id",
-      "phone": "081210200003",
-      "licenseNumber": "SIM-102-0003",
-      "hubCode": "102"
+      "email": "driver.halim.03@kcic.co.id",
+      "phone": "081200000003",
+      "licenseNumber": "SIM-HALIM-0003",
+      "hubCode": "Halim"
     },
     {
       "name": "DENDI",
-      "email": "driver.202.02@kcic.co.id",
-      "phone": "081220200002",
-      "licenseNumber": "SIM-202-0002",
-      "hubCode": "202"
+      "email": "driver.karawang.01@kcic.co.id",
+      "phone": "081200000004",
+      "licenseNumber": "SIM-KARAWANG-0001",
+      "hubCode": "Karawang"
     },
     {
       "name": "ENCEP",
-      "email": "driver.202.10@kcic.co.id",
-      "phone": "081220200010",
-      "licenseNumber": "SIM-202-0010",
-      "hubCode": "202"
+      "email": "driver.karawang.02@kcic.co.id",
+      "phone": "081200000005",
+      "licenseNumber": "SIM-KARAWANG-0002",
+      "hubCode": "Karawang"
     },
     {
       "name": "KURNIAWAN",
-      "email": "driver.202.06@kcic.co.id",
-      "phone": "081220200006",
-      "licenseNumber": "SIM-202-0006",
-      "hubCode": "202"
+      "email": "driver.karawang.03@kcic.co.id",
+      "phone": "081200000006",
+      "licenseNumber": "SIM-KARAWANG-0003",
+      "hubCode": "Karawang"
     },
     {
       "name": "MAHMUDDIN",
-      "email": "driver.202.08@kcic.co.id",
-      "phone": "081220200008",
-      "licenseNumber": "SIM-202-0008",
-      "hubCode": "202"
+      "email": "driver.karawang.04@kcic.co.id",
+      "phone": "081200000007",
+      "licenseNumber": "SIM-KARAWANG-0004",
+      "hubCode": "Karawang"
     },
     {
       "name": "NUGRAHA",
-      "email": "driver.202.05@kcic.co.id",
-      "phone": "081220200005",
-      "licenseNumber": "SIM-202-0005",
-      "hubCode": "202"
+      "email": "driver.karawang.05@kcic.co.id",
+      "phone": "081200000008",
+      "licenseNumber": "SIM-KARAWANG-0005",
+      "hubCode": "Karawang"
     },
     {
       "name": "PAL GUNADI",
-      "email": "driver.202.07@kcic.co.id",
-      "phone": "081220200007",
-      "licenseNumber": "SIM-202-0007",
-      "hubCode": "202"
+      "email": "driver.karawang.06@kcic.co.id",
+      "phone": "081200000009",
+      "licenseNumber": "SIM-KARAWANG-0006",
+      "hubCode": "Karawang"
     },
     {
       "name": "ROJAK",
-      "email": "driver.202.04@kcic.co.id",
-      "phone": "081220200004",
-      "licenseNumber": "SIM-202-0004",
-      "hubCode": "202"
+      "email": "driver.karawang.07@kcic.co.id",
+      "phone": "081200000010",
+      "licenseNumber": "SIM-KARAWANG-0007",
+      "hubCode": "Karawang"
     },
     {
       "name": "SUWANDI",
-      "email": "driver.202.09@kcic.co.id",
-      "phone": "081220200009",
-      "licenseNumber": "SIM-202-0009",
-      "hubCode": "202"
+      "email": "driver.karawang.08@kcic.co.id",
+      "phone": "081200000011",
+      "licenseNumber": "SIM-KARAWANG-0008",
+      "hubCode": "Karawang"
     },
     {
       "name": "TEJA",
-      "email": "driver.202.03@kcic.co.id",
-      "phone": "081220200003",
-      "licenseNumber": "SIM-202-0003",
-      "hubCode": "202"
+      "email": "driver.karawang.09@kcic.co.id",
+      "phone": "081200000012",
+      "licenseNumber": "SIM-KARAWANG-0009",
+      "hubCode": "Karawang"
     },
     {
       "name": "YAYAN",
-      "email": "driver.202.01@kcic.co.id",
-      "phone": "081220200001",
-      "licenseNumber": "SIM-202-0001",
-      "hubCode": "202"
+      "email": "driver.karawang.10@kcic.co.id",
+      "phone": "081200000013",
+      "licenseNumber": "SIM-KARAWANG-0010",
+      "hubCode": "Karawang"
     },
     {
       "name": "YUDI",
-      "email": "driver.202.11@kcic.co.id",
-      "phone": "081220200011",
-      "licenseNumber": "SIM-202-0011",
-      "hubCode": "202"
-    },
-    {
-      "name": "AA WAHYU",
-      "email": "driver.402.12@kcic.co.id",
-      "phone": "081240200012",
-      "licenseNumber": "SIM-402-0012",
-      "hubCode": "402"
-    },
-    {
-      "name": "AGUS BUDIMAN",
-      "email": "driver.402.11@kcic.co.id",
-      "phone": "081240200011",
-      "licenseNumber": "SIM-402-0011",
-      "hubCode": "402"
-    },
-    {
-      "name": "AGUS SOLAHUDIN",
-      "email": "driver.402.03@kcic.co.id",
-      "phone": "081240200003",
-      "licenseNumber": "SIM-402-0003",
-      "hubCode": "402"
-    },
-    {
-      "name": "AJAT SUDRAJAT",
-      "email": "driver.402.04@kcic.co.id",
-      "phone": "081240200004",
-      "licenseNumber": "SIM-402-0004",
-      "hubCode": "402"
-    },
-    {
-      "name": "ALDIAN",
-      "email": "driver.402.02@kcic.co.id",
-      "phone": "081240200002",
-      "licenseNumber": "SIM-402-0002",
-      "hubCode": "402"
-    },
-    {
-      "name": "ALI MUSLIM",
-      "email": "driver.402.28@kcic.co.id",
-      "phone": "081240200028",
-      "licenseNumber": "SIM-402-0028",
-      "hubCode": "402"
-    },
-    {
-      "name": "APEP SUHENDAR",
-      "email": "driver.402.26@kcic.co.id",
-      "phone": "081240200026",
-      "licenseNumber": "SIM-402-0026",
-      "hubCode": "402"
-    },
-    {
-      "name": "ASEP FIRMAN",
-      "email": "driver.402.09@kcic.co.id",
-      "phone": "081240200009",
-      "licenseNumber": "SIM-402-0009",
-      "hubCode": "402"
-    },
-    {
-      "name": "ASEP M ANWAR",
-      "email": "driver.402.27@kcic.co.id",
-      "phone": "081240200027",
-      "licenseNumber": "SIM-402-0027",
-      "hubCode": "402"
-    },
-    {
-      "name": "DADAN",
-      "email": "driver.402.23@kcic.co.id",
-      "phone": "081240200023",
-      "licenseNumber": "SIM-402-0023",
-      "hubCode": "402"
-    },
-    {
-      "name": "DAVID",
-      "email": "driver.402.22@kcic.co.id",
-      "phone": "081240200022",
-      "licenseNumber": "SIM-402-0022",
-      "hubCode": "402"
-    },
-    {
-      "name": "DEDE HIDAYAT",
-      "email": "driver.402.06@kcic.co.id",
-      "phone": "081240200006",
-      "licenseNumber": "SIM-402-0006",
-      "hubCode": "402"
-    },
-    {
-      "name": "DEDI HUSEIN NURDIN",
-      "email": "driver.402.25@kcic.co.id",
-      "phone": "081240200025",
-      "licenseNumber": "SIM-402-0025",
-      "hubCode": "402"
-    },
-    {
-      "name": "DJOKO HERDIANTO",
-      "email": "driver.402.21@kcic.co.id",
-      "phone": "081240200021",
-      "licenseNumber": "SIM-402-0021",
-      "hubCode": "402"
-    },
-    {
-      "name": "GEMA PANCA NUGRAHA",
-      "email": "driver.402.20@kcic.co.id",
-      "phone": "081240200020",
-      "licenseNumber": "SIM-402-0020",
-      "hubCode": "402"
-    },
-    {
-      "name": "HERI YANTO",
-      "email": "driver.402.01@kcic.co.id",
-      "phone": "081240200001",
-      "licenseNumber": "SIM-402-0001",
-      "hubCode": "402"
-    },
-    {
-      "name": "M FIKRI FIRDAUS",
-      "email": "driver.402.15@kcic.co.id",
-      "phone": "081240200015",
-      "licenseNumber": "SIM-402-0015",
-      "hubCode": "402"
-    },
-    {
-      "name": "M. MAULVISANI",
-      "email": "driver.402.10@kcic.co.id",
-      "phone": "081240200010",
-      "licenseNumber": "SIM-402-0010",
-      "hubCode": "402"
-    },
-    {
-      "name": "NOVA AFANDY",
-      "email": "driver.402.08@kcic.co.id",
-      "phone": "081240200008",
-      "licenseNumber": "SIM-402-0008",
-      "hubCode": "402"
-    },
-    {
-      "name": "NURHADI PURNAMA",
-      "email": "driver.402.16@kcic.co.id",
-      "phone": "081240200016",
-      "licenseNumber": "SIM-402-0016",
-      "hubCode": "402"
-    },
-    {
-      "name": "PEPEN SUPENDI",
-      "email": "driver.402.14@kcic.co.id",
-      "phone": "081240200014",
-      "licenseNumber": "SIM-402-0014",
-      "hubCode": "402"
-    },
-    {
-      "name": "RIKI FITRIYADI",
-      "email": "driver.402.18@kcic.co.id",
-      "phone": "081240200018",
-      "licenseNumber": "SIM-402-0018",
-      "hubCode": "402"
-    },
-    {
-      "name": "RIZKI GUSTIAWAN",
-      "email": "driver.402.29@kcic.co.id",
-      "phone": "081240200029",
-      "licenseNumber": "SIM-402-0029",
-      "hubCode": "402"
-    },
-    {
-      "name": "RIZWAN MAULANA",
-      "email": "driver.402.19@kcic.co.id",
-      "phone": "081240200019",
-      "licenseNumber": "SIM-402-0019",
-      "hubCode": "402"
-    },
-    {
-      "name": "SAEPULOH",
-      "email": "driver.402.24@kcic.co.id",
-      "phone": "081240200024",
-      "licenseNumber": "SIM-402-0024",
-      "hubCode": "402"
-    },
-    {
-      "name": "SARIPUDIN",
-      "email": "driver.402.30@kcic.co.id",
-      "phone": "081240200030",
-      "licenseNumber": "SIM-402-0030",
-      "hubCode": "402"
-    },
-    {
-      "name": "VIO ANUGRAH",
-      "email": "driver.402.05@kcic.co.id",
-      "phone": "081240200005",
-      "licenseNumber": "SIM-402-0005",
-      "hubCode": "402"
-    },
-    {
-      "name": "YANDIKA ZAENUDIN",
-      "email": "driver.402.13@kcic.co.id",
-      "phone": "081240200013",
-      "licenseNumber": "SIM-402-0013",
-      "hubCode": "402"
-    },
-    {
-      "name": "YANGYANG",
-      "email": "driver.402.31@kcic.co.id",
-      "phone": "081240200031",
-      "licenseNumber": "SIM-402-0031",
-      "hubCode": "402"
-    },
-    {
-      "name": "YOGI AHMAD",
-      "email": "driver.402.07@kcic.co.id",
-      "phone": "081240200007",
-      "licenseNumber": "SIM-402-0007",
-      "hubCode": "402"
-    },
-    {
-      "name": "YUDI AGUSWARA",
-      "email": "driver.402.17@kcic.co.id",
-      "phone": "081240200017",
-      "licenseNumber": "SIM-402-0017",
-      "hubCode": "402"
+      "email": "driver.karawang.11@kcic.co.id",
+      "phone": "081200000014",
+      "licenseNumber": "SIM-KARAWANG-0011",
+      "hubCode": "Karawang"
     },
     {
       "name": "ARA SUHARA",
-      "email": "driver.802.03@kcic.co.id",
-      "phone": "081280200003",
-      "licenseNumber": "SIM-802-0003",
-      "hubCode": "802"
+      "email": "driver.padalarang.01@kcic.co.id",
+      "phone": "081200000015",
+      "licenseNumber": "SIM-PADALARANG-0001",
+      "hubCode": "Padalarang"
     },
     {
       "name": "ASEP MULYANA",
-      "email": "driver.802.01@kcic.co.id",
-      "phone": "081280200001",
-      "licenseNumber": "SIM-802-0001",
-      "hubCode": "802"
+      "email": "driver.padalarang.02@kcic.co.id",
+      "phone": "081200000016",
+      "licenseNumber": "SIM-PADALARANG-0002",
+      "hubCode": "Padalarang"
     },
     {
       "name": "BAYU BIMA",
-      "email": "driver.802.04@kcic.co.id",
-      "phone": "081280200004",
-      "licenseNumber": "SIM-802-0004",
-      "hubCode": "802"
+      "email": "driver.padalarang.03@kcic.co.id",
+      "phone": "081200000017",
+      "licenseNumber": "SIM-PADALARANG-0003",
+      "hubCode": "Padalarang"
     },
     {
       "name": "IRFAN FIRDAUS",
-      "email": "driver.802.06@kcic.co.id",
-      "phone": "081280200006",
-      "licenseNumber": "SIM-802-0006",
-      "hubCode": "802"
+      "email": "driver.padalarang.04@kcic.co.id",
+      "phone": "081200000018",
+      "licenseNumber": "SIM-PADALARANG-0004",
+      "hubCode": "Padalarang"
     },
     {
       "name": "ISMAYUDIN",
-      "email": "driver.802.02@kcic.co.id",
-      "phone": "081280200002",
-      "licenseNumber": "SIM-802-0002",
-      "hubCode": "802"
+      "email": "driver.padalarang.05@kcic.co.id",
+      "phone": "081200000019",
+      "licenseNumber": "SIM-PADALARANG-0005",
+      "hubCode": "Padalarang"
     },
     {
       "name": "RUDI BADRU SALAM",
-      "email": "driver.802.05@kcic.co.id",
-      "phone": "081280200005",
-      "licenseNumber": "SIM-802-0005",
-      "hubCode": "802"
+      "email": "driver.padalarang.06@kcic.co.id",
+      "phone": "081200000020",
+      "licenseNumber": "SIM-PADALARANG-0006",
+      "hubCode": "Padalarang"
+    },
+    {
+      "name": "AA WAHYU",
+      "email": "driver.tegalluar.01@kcic.co.id",
+      "phone": "081200000021",
+      "licenseNumber": "SIM-TEGALLUAR-0001",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "AGUS BUDIMAN",
+      "email": "driver.tegalluar.02@kcic.co.id",
+      "phone": "081200000022",
+      "licenseNumber": "SIM-TEGALLUAR-0002",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "AGUS SOLAHUDIN",
+      "email": "driver.tegalluar.03@kcic.co.id",
+      "phone": "081200000023",
+      "licenseNumber": "SIM-TEGALLUAR-0003",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "AJAT SUDRAJAT",
+      "email": "driver.tegalluar.04@kcic.co.id",
+      "phone": "081200000024",
+      "licenseNumber": "SIM-TEGALLUAR-0004",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "ALDIAN",
+      "email": "driver.tegalluar.05@kcic.co.id",
+      "phone": "081200000025",
+      "licenseNumber": "SIM-TEGALLUAR-0005",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "ALI MUSLIM",
+      "email": "driver.tegalluar.06@kcic.co.id",
+      "phone": "081200000026",
+      "licenseNumber": "SIM-TEGALLUAR-0006",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "APEP SUHENDAR",
+      "email": "driver.tegalluar.07@kcic.co.id",
+      "phone": "081200000027",
+      "licenseNumber": "SIM-TEGALLUAR-0007",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "ASEP FIRMAN",
+      "email": "driver.tegalluar.08@kcic.co.id",
+      "phone": "081200000028",
+      "licenseNumber": "SIM-TEGALLUAR-0008",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "ASEP M ANWAR",
+      "email": "driver.tegalluar.09@kcic.co.id",
+      "phone": "081200000029",
+      "licenseNumber": "SIM-TEGALLUAR-0009",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "DADAN",
+      "email": "driver.tegalluar.10@kcic.co.id",
+      "phone": "081200000030",
+      "licenseNumber": "SIM-TEGALLUAR-0010",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "DAVID",
+      "email": "driver.tegalluar.11@kcic.co.id",
+      "phone": "081200000031",
+      "licenseNumber": "SIM-TEGALLUAR-0011",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "DEDE HIDAYAT",
+      "email": "driver.tegalluar.12@kcic.co.id",
+      "phone": "081200000032",
+      "licenseNumber": "SIM-TEGALLUAR-0012",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "DEDI HUSEIN NURDIN",
+      "email": "driver.tegalluar.13@kcic.co.id",
+      "phone": "081200000033",
+      "licenseNumber": "SIM-TEGALLUAR-0013",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "DJOKO HERDIANTO",
+      "email": "driver.tegalluar.14@kcic.co.id",
+      "phone": "081200000034",
+      "licenseNumber": "SIM-TEGALLUAR-0014",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "GEMA PANCA NUGRAHA",
+      "email": "driver.tegalluar.15@kcic.co.id",
+      "phone": "081200000035",
+      "licenseNumber": "SIM-TEGALLUAR-0015",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "HERI YANTO",
+      "email": "driver.tegalluar.16@kcic.co.id",
+      "phone": "081200000036",
+      "licenseNumber": "SIM-TEGALLUAR-0016",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "M FIKRI FIRDAUS",
+      "email": "driver.tegalluar.17@kcic.co.id",
+      "phone": "081200000037",
+      "licenseNumber": "SIM-TEGALLUAR-0017",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "M. MAULVISANI",
+      "email": "driver.tegalluar.18@kcic.co.id",
+      "phone": "081200000038",
+      "licenseNumber": "SIM-TEGALLUAR-0018",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "NOVA AFANDY",
+      "email": "driver.tegalluar.19@kcic.co.id",
+      "phone": "081200000039",
+      "licenseNumber": "SIM-TEGALLUAR-0019",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "NURHADI PURNAMA",
+      "email": "driver.tegalluar.20@kcic.co.id",
+      "phone": "081200000040",
+      "licenseNumber": "SIM-TEGALLUAR-0020",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "PEPEN SUPENDI",
+      "email": "driver.tegalluar.21@kcic.co.id",
+      "phone": "081200000041",
+      "licenseNumber": "SIM-TEGALLUAR-0021",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "RIKI FITRIYADI",
+      "email": "driver.tegalluar.22@kcic.co.id",
+      "phone": "081200000042",
+      "licenseNumber": "SIM-TEGALLUAR-0022",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "RIZKI GUSTIAWAN",
+      "email": "driver.tegalluar.23@kcic.co.id",
+      "phone": "081200000043",
+      "licenseNumber": "SIM-TEGALLUAR-0023",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "RIZWAN MAULANA",
+      "email": "driver.tegalluar.24@kcic.co.id",
+      "phone": "081200000044",
+      "licenseNumber": "SIM-TEGALLUAR-0024",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "SAEPULOH",
+      "email": "driver.tegalluar.25@kcic.co.id",
+      "phone": "081200000045",
+      "licenseNumber": "SIM-TEGALLUAR-0025",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "SARIPUDIN",
+      "email": "driver.tegalluar.26@kcic.co.id",
+      "phone": "081200000046",
+      "licenseNumber": "SIM-TEGALLUAR-0026",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "VIO ANUGRAH",
+      "email": "driver.tegalluar.27@kcic.co.id",
+      "phone": "081200000047",
+      "licenseNumber": "SIM-TEGALLUAR-0027",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "YANDIKA ZAENUDIN",
+      "email": "driver.tegalluar.28@kcic.co.id",
+      "phone": "081200000048",
+      "licenseNumber": "SIM-TEGALLUAR-0028",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "YANGYANG",
+      "email": "driver.tegalluar.29@kcic.co.id",
+      "phone": "081200000049",
+      "licenseNumber": "SIM-TEGALLUAR-0029",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "YOGI AHMAD",
+      "email": "driver.tegalluar.30@kcic.co.id",
+      "phone": "081200000050",
+      "licenseNumber": "SIM-TEGALLUAR-0030",
+      "hubCode": "Tegalluar Station"
+    },
+    {
+      "name": "YUDI AGUSWARA",
+      "email": "driver.tegalluar.31@kcic.co.id",
+      "phone": "081200000051",
+      "licenseNumber": "SIM-TEGALLUAR-0031",
+      "hubCode": "Tegalluar Station"
     }
   ]
 }

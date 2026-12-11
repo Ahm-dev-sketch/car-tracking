@@ -63,19 +63,19 @@ async function main() {
 
   console.log('Roles seeded successfully');
 
-  // ---------- Locations (canonical 6 hubs; `code` is not unique) ----------
+  // ---------- Locations (canonical 4 hubs; `code` == name, not unique) ----------
   const locMap = new Map<string, string>();
 
   for (const loc of data.locations) {
     let existing = await prisma.location.findFirst({
-      where: { name: loc.name, code: loc.code },
+      where: { name: loc.name },
     });
     if (!existing) {
       existing = await prisma.location.create({ data: loc });
     } else {
       await prisma.location.update({
         where: { id: existing.id },
-        data: { latitude: loc.latitude, longitude: loc.longitude },
+        data: { code: loc.code, latitude: loc.latitude, longitude: loc.longitude },
       });
     }
     locMap.set(loc.code, existing.id);

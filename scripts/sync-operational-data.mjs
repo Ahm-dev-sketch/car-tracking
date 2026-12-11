@@ -20,21 +20,28 @@ const EXCEL = path.join(__dirname, '..', 'src', 'app', 'data', 'Data Kendaraan O
 const OUT = path.join(__dirname, '..', 'prisma', 'operational-data.generated.json');
 
 // Canonical hub definitions (SSOT coordinates from src/lib/operational-locations.ts).
+// Codes are the names themselves — no numeric codes.
 const LOCATIONS = [
-  { name: 'Halim', code: '102', latitude: -6.2443, longitude: 106.8863 },
-  { name: 'Karawang', code: '202', latitude: -6.3712, longitude: 107.2885 },
-  { name: 'Karawang', code: '204', latitude: -6.375, longitude: 107.291 },
-  { name: 'Padalarang', code: '802', latitude: -6.8407, longitude: 107.4988 },
-  { name: 'Tegalluar Station', code: '402', latitude: -6.9644, longitude: 107.7126 },
-  { name: 'Tegalluar Depo', code: '502', latitude: -6.9715, longitude: 107.7289 },
+  { name: 'Halim', code: 'Halim', latitude: -6.2443, longitude: 106.8863 },
+  { name: 'Karawang', code: 'Karawang', latitude: -6.3712, longitude: 107.2885 },
+  { name: 'Padalarang', code: 'Padalarang', latitude: -6.8407, longitude: 107.4988 },
+  { name: 'Tegalluar Station', code: 'Tegalluar Station', latitude: -6.9644, longitude: 107.7126 },
 ];
 
-// Excel hub label -> canonical Location.code.
+// Excel hub label -> canonical Location.code (name-based).
 const HUB_NAME_TO_CODE = {
-  HALIM: '102',
-  KARAWANG: '202',
-  PADALARANG: '802',
-  TEGALLUAR: '402',
+  HALIM: 'Halim',
+  KARAWANG: 'Karawang',
+  PADALARANG: 'Padalarang',
+  TEGALLUAR: 'Tegalluar Station',
+};
+
+// Slug per hub for synthetic credential synthesis (email/license).
+const HUB_SLUG = {
+  Halim: 'halim',
+  Karawang: 'karawang',
+  Padalarang: 'padalarang',
+  'Tegalluar Station': 'tegalluar',
 };
 
 const norm = (s) =>
@@ -161,7 +168,7 @@ async function main() {
     let hubCode = HUB_NAME_TO_CODE[hubRaw] || plateToHub.get(plate);
     if (!hubCode) {
       emptyHub.push({ plate, jenis, hubRaw });
-      hubCode = '102'; // safe default; reviewed in report
+      hubCode = 'Halim'; // safe default; reviewed in report
     }
 
     if (seenPlates.has(plate)) {
@@ -199,23 +206,26 @@ async function main() {
     }
   }
 
+  // Stable sort first so synthetic phone indices are deterministic.
+  driversRaw.sort((a, b) => a.hubCode.localeCompare(b.hubCode) || a.name.localeCompare(b.name));
+
   // Deterministic email/phone/license per hub.
   const seqByHub = new Map();
-  const drivers = driversRaw.map((d) => {
+  const drivers = driversRaw.map((d, i) => {
     const seq = (seqByHub.get(d.hubCode) || 0) + 1;
     seqByHub.set(d.hubCode, seq);
+    const slug = HUB_SLUG[d.hubCode] || 'unknown';
     return {
       name: d.name,
-      email: `driver.${d.hubCode}.${String(seq).padStart(2, '0')}@kcic.co.id`,
-      phone: `0812${d.hubCode}${String(seq).padStart(5, '0')}`,
-      licenseNumber: `SIM-${d.hubCode}-${String(seq).padStart(4, '0')}`,
+      email: `driver.${slug}.${String(seq).padStart(2, '0')}@kcic.co.id`,
+      phone: `0812${String(i + 1).padStart(8, '0')}`,
+      licenseNumber: `SIM-${slug.toUpperCase()}-${String(seq).padStart(4, '0')}`,
       hubCode: d.hubCode,
     };
   });
 
-  // Sort for stable output.
+  // Sort vehicles for stable output.
   vehicles.sort((a, b) => a.plateNumber.localeCompare(b.plateNumber));
-  drivers.sort((a, b) => a.hubCode.localeCompare(b.hubCode) || a.name.localeCompare(b.name));
 
   const out = {
     generatedAt: new Date().toISOString(),
@@ -238,7 +248,7 @@ async function main() {
   console.log('Vehicles:', vehicles.length, JSON.stringify(vehByHub));
   console.log('Drivers:', drivers.length, JSON.stringify(drvByHub));
   console.log('Duplicate plates skipped:', JSON.stringify(dupPlates));
-  console.log('Empty-hub (defaulted to 102):', JSON.stringify(emptyHub));
+  console.log('Empty-hub (defaulted to Halim):', JSON.stringify(emptyHub));
   console.log('Skipped noise rows:', skippedNoise.length, JSON.stringify(skippedNoise));
   console.log('Unmatched/fallback models:', unmatched.length, JSON.stringify(unmatched));
 }

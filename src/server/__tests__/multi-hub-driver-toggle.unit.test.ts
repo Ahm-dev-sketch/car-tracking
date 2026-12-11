@@ -65,10 +65,10 @@ import { updateDriver } from '@/server/drivers/service';
 import { findNearestHub, formatHubDistance } from '@/lib/operational-locations';
 
 const FOUR_HUBS = [
-  { id: 'loc-halim', name: 'Halim', code: '102', latitude: -6.2443, longitude: 106.8863 },
-  { id: 'loc-karawang', name: 'Karawang', code: '202', latitude: -6.3712, longitude: 107.2885 },
-  { id: 'loc-padalarang', name: 'Padalarang', code: '802', latitude: -6.8407, longitude: 107.4988 },
-  { id: 'loc-tegalluar-depo', name: 'Tegalluar Depo', code: '502', latitude: -6.9715, longitude: 107.7289 },
+  { id: 'loc-halim', name: 'Halim', code: 'Halim', latitude: -6.2443, longitude: 106.8863 },
+  { id: 'loc-karawang', name: 'Karawang', code: 'Karawang', latitude: -6.3712, longitude: 107.2885 },
+  { id: 'loc-padalarang', name: 'Padalarang', code: 'Padalarang', latitude: -6.8407, longitude: 107.4988 },
+  { id: 'loc-tegalluar-st', name: 'Tegalluar Station', code: 'Tegalluar Station', latitude: -6.9644, longitude: 107.7126 },
 ];
 
 describe('Multi-hub driver Online/Offline toggle & nearest-hub detection', () => {
@@ -108,7 +108,7 @@ describe('Multi-hub driver Online/Offline toggle & nearest-hub detection', () =>
     mocks.db.driver.update.mockResolvedValue({
       id: baseDriver.id,
       status: DriverStatus.AVAILABLE,
-      homeLocationId: 'loc-tegalluar-depo',
+      homeLocationId: 'loc-tegalluar-st',
       homeLocation: FOUR_HUBS[3],
       currentVehicleId: 'veh-502',
       currentVehicle: {
@@ -138,16 +138,16 @@ describe('Multi-hub driver Online/Offline toggle & nearest-hub detection', () =>
     expect(json.success).toBe(true);
     expect(json.data.status).toBe('AVAILABLE');
     expect(json.data.detectedHub).toMatchObject({
-      id: 'loc-tegalluar-depo',
-      code: '502',
-      name: 'Tegalluar Depo',
+      id: 'loc-tegalluar-st',
+      code: 'Tegalluar Station',
+      name: 'Tegalluar Station',
     });
     expect(mocks.db.driver.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'drv-bandung' },
         data: expect.objectContaining({
           status: DriverStatus.AVAILABLE,
-          homeLocation: { connect: { id: 'loc-tegalluar-depo' } },
+          homeLocation: { connect: { id: 'loc-tegalluar-st' } },
         }),
       })
     );
@@ -264,7 +264,7 @@ describe('Multi-hub driver Online/Offline toggle & nearest-hub detection', () =>
     expect(okRes.status).toBe(200);
     const okJson = await okRes.json();
     expect(okJson.data.status).toBe('AVAILABLE');
-    expect(okJson.data.homeLocation.code).toBe('802');
+    expect(okJson.data.homeLocation.code).toBe('Padalarang');
   });
 
   it('allows Admin to quick-toggle an unassigned pool driver between OFFLINE and AVAILABLE', async () => {
@@ -297,26 +297,26 @@ describe('Multi-hub driver Online/Offline toggle & nearest-hub detection', () =>
 
   it('detects exact nearest hub across Jakarta (Halim), Karawang, Padalarang, and Bandung (Tegalluar)', () => {
     const nearHalim = findNearestHub(-6.2461, 106.8856, FOUR_HUBS);
-    expect(nearHalim?.location.code).toBe('102');
+    expect(nearHalim?.location.code).toBe('Halim');
     expect(nearHalim!.distanceMeters).toBeLessThan(1000);
     expect(formatHubDistance(nearHalim!.distanceMeters)).toMatch(/m$/);
 
     const nearKarawang = findNearestHub(-6.374, 107.29, FOUR_HUBS);
-    expect(nearKarawang?.location.code).toBe('202');
+    expect(nearKarawang?.location.code).toBe('Karawang');
 
     const nearPadalarang = findNearestHub(-6.842, 107.497, FOUR_HUBS);
-    expect(nearPadalarang?.location.code).toBe('802');
+    expect(nearPadalarang?.location.code).toBe('Padalarang');
 
-    const nearTegalluar = findNearestHub(-6.9708, 107.7279, FOUR_HUBS);
-    expect(nearTegalluar?.location.code).toBe('502');
+    const nearTegalluar = findNearestHub(-6.965, 107.715, FOUR_HUBS);
+    expect(nearTegalluar?.location.code).toBe('Tegalluar Station');
     expect(nearTegalluar!.distanceMeters).toBeLessThan(1000);
 
-    // Supports legacy Padalarang code '302' even without DB lat/lng
-    const withCode302 = findNearestHub(-6.8407, 107.4988, [
+    // Resolves by name when a location lacks DB lat/lng and its code is a legacy/numeric one
+    const withLegacyCode = findNearestHub(-6.8407, 107.4988, [
       { id: 'h-1', name: 'Halim', code: '102' },
       { id: 'p-302', name: 'Padalarang', code: '302' },
     ]);
-    expect(withCode302?.location.id).toBe('p-302');
+    expect(withLegacyCode?.location.id).toBe('p-302');
   });
 
   it('returns hub availability counts for empty-hub booking banner in GET /api/locations/availability', async () => {
@@ -324,12 +324,12 @@ describe('Multi-hub driver Online/Offline toggle & nearest-hub detection', () =>
     mocks.db.vehicle.count.mockResolvedValueOnce(0).mockResolvedValueOnce(2);
     mocks.db.driver.count.mockResolvedValueOnce(0);
 
-    const req = new NextRequest('https://example.test/api/locations/availability?locationId=loc-tegalluar-depo');
+    const req = new NextRequest('https://example.test/api/locations/availability?locationId=loc-tegalluar-st');
     const res = await getLocationAvailabilityRoute(req, undefined as never);
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.data).toEqual({
-      locationId: 'loc-tegalluar-depo',
+      locationId: 'loc-tegalluar-st',
       availableVehiclesCount: 0,
       totalVehiclesCount: 2,
       onlineDriversCount: 0,

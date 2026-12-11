@@ -52,47 +52,45 @@ import { resolveHubWithinScope } from '@/lib/hub-scope';
 import { syncDriverHubScopeFromGps } from '@/server/drivers/service';
 import { POST as postDriverLocation } from '@/app/api/driver/location/route';
 
-const SIX_HUBS = [
-  { id: 'loc-halim', name: 'Halim', code: '102', latitude: -6.2443, longitude: 106.8863, isActive: true },
-  { id: 'loc-karawang-202', name: 'Karawang', code: '202', latitude: -6.3712, longitude: 107.2885, isActive: true },
-  { id: 'loc-karawang-204', name: 'Karawang', code: '204', latitude: -6.375, longitude: 107.291, isActive: true },
-  { id: 'loc-padalarang', name: 'Padalarang', code: '802', latitude: -6.8407, longitude: 107.4988, isActive: true },
-  { id: 'loc-tegalluar-st', name: 'Tegalluar Station', code: '402', latitude: -6.9644, longitude: 107.7126, isActive: true },
-  { id: 'loc-tegalluar-depo', name: 'Tegalluar Depo', code: '502', latitude: -6.9715, longitude: 107.7289, isActive: true },
+const HUBS = [
+  { id: 'loc-halim', name: 'Halim', code: 'Halim', latitude: -6.2443, longitude: 106.8863, isActive: true },
+  { id: 'loc-karawang', name: 'Karawang', code: 'Karawang', latitude: -6.3712, longitude: 107.2885, isActive: true },
+  { id: 'loc-padalarang', name: 'Padalarang', code: 'Padalarang', latitude: -6.8407, longitude: 107.4988, isActive: true },
+  { id: 'loc-tegalluar-st', name: 'Tegalluar Station', code: 'Tegalluar Station', latitude: -6.9644, longitude: 107.7126, isActive: true },
 ];
 
 describe('GPS Hub Scope Geofencing (resolveHubWithinScope & auto-sync)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.db.location.findMany.mockResolvedValue(SIX_HUBS);
+    mocks.db.location.findMany.mockResolvedValue(HUBS);
     mocks.db.trip.findFirst.mockResolvedValue(null);
     mocks.invalidateCachePrefix.mockResolvedValue(undefined);
   });
 
   it('resolves hub within 25 km radius for Jakarta/Halim, Karawang, Padalarang, and Bandung Timur/Tegalluar', () => {
-    const halim = resolveHubWithinScope(-6.245, 106.887, SIX_HUBS);
+    const halim = resolveHubWithinScope(-6.245, 106.887, HUBS);
     expect(halim.inScope).toBe(true);
-    expect(halim.hub?.code).toBe('102');
+    expect(halim.hub?.code).toBe('Halim');
     expect(halim.distanceMeters).toBeLessThan(25_000);
 
-    const karawang = resolveHubWithinScope(-6.372, 107.289, SIX_HUBS);
+    const karawang = resolveHubWithinScope(-6.372, 107.289, HUBS);
     expect(karawang.inScope).toBe(true);
-    expect(karawang.hub?.code).toBe('202');
+    expect(karawang.hub?.code).toBe('Karawang');
 
-    const padalarang = resolveHubWithinScope(-6.841, 107.499, SIX_HUBS);
+    const padalarang = resolveHubWithinScope(-6.841, 107.499, HUBS);
     expect(padalarang.inScope).toBe(true);
-    expect(padalarang.hub?.code).toBe('802');
+    expect(padalarang.hub?.code).toBe('Padalarang');
 
-    // Bandung Timur / Cileunyi-Tegalluar corridor (~2 km from Tegalluar Depo 502)
-    const bandungTimur = resolveHubWithinScope(-6.9702, 107.7271, SIX_HUBS);
+    // Bandung Timur / Cileunyi-Tegalluar corridor (~2 km from Tegalluar Station)
+    const bandungTimur = resolveHubWithinScope(-6.9702, 107.7271, HUBS);
     expect(bandungTimur.inScope).toBe(true);
-    expect(bandungTimur.hub?.code).toBe('502');
+    expect(bandungTimur.hub?.code).toBe('Tegalluar Station');
     expect(bandungTimur.distanceMeters).toBeLessThan(25_000);
   });
 
   it('returns { hub: null, inScope: false } when coordinates exceed 25 km maxRadiusMeters', () => {
     // Cirebon (~100+ km from any KCIC hub)
-    const outsideScope = resolveHubWithinScope(-6.732, 108.5523, SIX_HUBS, 25_000);
+    const outsideScope = resolveHubWithinScope(-6.732, 108.5523, HUBS, 25_000);
     expect(outsideScope.inScope).toBe(false);
     expect(outsideScope.hub).toBeNull();
     expect(outsideScope.nearestHub).not.toBeNull();
@@ -108,11 +106,11 @@ describe('GPS Hub Scope Geofencing (resolveHubWithinScope & auto-sync)', () => {
       homeLocationId: 'loc-halim',
       currentVehicleId: null,
       user: { isActive: true },
-      homeLocation: SIX_HUBS[0],
+      homeLocation: HUBS[0],
     });
     mocks.db.driver.update.mockResolvedValue({
-      homeLocationId: 'loc-tegalluar-depo',
-      homeLocation: SIX_HUBS[5],
+      homeLocationId: 'loc-tegalluar-st',
+      homeLocation: HUBS[3],
     });
 
     const req = new NextRequest('https://example.test/api/driver/location', {
@@ -128,11 +126,11 @@ describe('GPS Hub Scope Geofencing (resolveHubWithinScope & auto-sync)', () => {
     expect(json.success).toBe(true);
     expect(json.data.inScope).toBe(true);
     expect(json.data.hubUpdated).toBe(true);
-    expect(json.data.homeLocationId).toBe('loc-tegalluar-depo');
+    expect(json.data.homeLocationId).toBe('loc-tegalluar-st');
     expect(mocks.db.driver.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'drv-1' },
-        data: { homeLocation: { connect: { id: 'loc-tegalluar-depo' } } },
+        data: { homeLocation: { connect: { id: 'loc-tegalluar-st' } } },
       })
     );
     expect(mocks.invalidateCachePrefix).toHaveBeenCalledWith('drivers');
@@ -147,7 +145,7 @@ describe('GPS Hub Scope Geofencing (resolveHubWithinScope & auto-sync)', () => {
       homeLocationId: 'loc-halim',
       currentVehicleId: null,
       user: { isActive: true },
-      homeLocation: SIX_HUBS[0],
+      homeLocation: HUBS[0],
     });
 
     const farResult = await syncDriverHubScopeFromGps({
@@ -169,7 +167,7 @@ describe('GPS Hub Scope Geofencing (resolveHubWithinScope & auto-sync)', () => {
       homeLocationId: 'loc-halim',
       currentVehicleId: 'veh-1',
       user: { isActive: true },
-      homeLocation: SIX_HUBS[0],
+      homeLocation: HUBS[0],
     });
 
     const tripResult = await syncDriverHubScopeFromGps({

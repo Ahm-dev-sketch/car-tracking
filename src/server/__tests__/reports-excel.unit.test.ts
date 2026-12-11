@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import ExcelJS from 'exceljs';
+import fs from 'fs';
+import path from 'path';
 import { BookingStatus, ServiceType } from '@prisma/client';
 
 const mocks = vi.hoisted(() => ({
@@ -23,9 +25,21 @@ vi.mock('@/server/storage/service', () => ({
 
 import { GET } from '@/app/api/admin/reports/excel/route';
 
+const PNG_1x1_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+const FIXTURE_PHOTO_DIR = path.join(process.cwd(), 'public', 'uploads', 'nota-dinas');
+const FIXTURE_PHOTO_PATH = path.join(
+  FIXTURE_PHOTO_DIR,
+  'nota-BK-2026-0001-1793933276001-10c5e8e0fd86.jpeg',
+);
+
 describe('GET /api/admin/reports/excel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    fs.rmSync(FIXTURE_PHOTO_PATH, { force: true });
   });
 
   it('rejects unauthenticated requests with 401', async () => {
@@ -140,6 +154,9 @@ describe('GET /api/admin/reports/excel', () => {
     ];
 
     mocks.bookingFindMany.mockResolvedValue(mockBookings);
+
+    fs.mkdirSync(FIXTURE_PHOTO_DIR, { recursive: true });
+    fs.writeFileSync(FIXTURE_PHOTO_PATH, Buffer.from(PNG_1x1_BASE64, 'base64'));
 
     const req = new NextRequest(
       'http://localhost:3000/api/admin/reports/excel?startDate=2026-03-01&endDate=2026-03-31&status=ALL&serviceType=ALL'

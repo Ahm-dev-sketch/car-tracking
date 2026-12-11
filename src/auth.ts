@@ -21,16 +21,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           return null;
         }
 
-        let email = String(credentials.email).toLowerCase().trim();
+        const email = String(credentials.email).toLowerCase().trim();
         const password = String(credentials.password);
-        const allowDemoAuth = process.env.ALLOW_DEMO_AUTH === '1';
-
-        // Friendly shortcut aliases for local development & testing
-        if (allowDemoAuth && !email.includes('@')) {
-          if (email === 'admin') email = 'admin@demo.test';
-          else if (email === 'user') email = 'user@demo.test';
-          else if (email === 'driver' || email === 'driver1') email = 'driver1@demo.test';
-        }
 
         let user = null;
         try {
@@ -42,94 +34,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           console.error('[auth] Database query error in authorize():', dbErr);
         }
 
-        // Demo account auto-provisioning & resilient fallback for review/testing accounts
-        if (allowDemoAuth && !user && (email.endsWith('@demo.test') || email.endsWith('@test.com'))) {
-          const isDemoPassword =
-            password.toLowerCase() === 'demo1234' ||
-            password === 'password123' ||
-            password === 'Demo1234';
-
-          if (isDemoPassword) {
-            const roleCode: 'ADMIN' | 'DRIVER' | 'USER' =
-              email === 'admin@demo.test'
-                ? 'ADMIN'
-                : email.startsWith('driver')
-                ? 'DRIVER'
-                : 'USER';
-            const demoName =
-              roleCode === 'ADMIN'
-                ? 'Staf Operasional KCIC'
-                : roleCode === 'DRIVER'
-                ? 'Dedi Kurniawan'
-                : 'Rizky Pratama';
-
-            // Attempt to seed demo user into Supabase database
-            try {
-              let role = await prisma.role.findFirst({ where: { code: roleCode } });
-              if (!role) {
-                role = await prisma.role.create({
-                  data: { code: roleCode, name: roleCode },
-                });
-              }
-
-              const createdUser = await prisma.user.create({
-                data: {
-                  email,
-                  name: demoName,
-                  phone: '081200000000',
-                  passwordHash: await bcrypt.hash('Demo1234', 10),
-                  roleId: role.id,
-                  isActive: true,
-                },
-                include: { role: true },
-              });
-
-              if (roleCode === 'DRIVER') {
-                await prisma.driver.create({
-                  data: {
-                    userId: createdUser.id,
-                    licenseNumber: 'SIM-0001',
-                    status: 'OFFLINE',
-                  },
-                }).catch(() => {});
-              }
-
-              user = createdUser;
-            } catch (provErr) {
-              console.warn('[auth] Auto-provision failed, falling back to instant demo session:', provErr);
-            }
-
-            if (!user) {
-              return {
-                id: email === 'admin@demo.test' ? 'demo-admin-id' : email.startsWith('driver') ? 'demo-driver-id' : 'demo-user-id',
-                name: demoName,
-                email,
-                role: roleCode,
-                phone: '081200000000',
-                department: roleCode === 'USER' ? 'Operation & Maintenance' : null,
-              };
-            }
-          }
-        }
-
         if (!user || !user.isActive) {
           console.warn(`[auth] Sign-in failed: user "${email}" not found or inactive`);
           return null;
         }
 
-        let isValid = await bcrypt.compare(password, user.passwordHash);
-        
-        // Tolerant matching for demo/test accounts (case-insensitive Demo1234 / password123)
-        if (allowDemoAuth && !isValid && (user.email.endsWith('@demo.test') || user.email.endsWith('@test.com'))) {
-          if (
-            password.toLowerCase() === 'demo1234' ||
-            password === 'password123' ||
-            password === 'Demo1234'
-          ) {
-            isValid = true;
-          }
-        }
-
+        const isValid = await bcrypt.compare(password, user.passwordHash);
         if (!isValid) {
           console.warn(`[auth] Sign-in failed: incorrect password for user "${email}"`);
           return null;

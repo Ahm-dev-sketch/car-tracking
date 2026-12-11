@@ -396,18 +396,9 @@ export const id = {
     submitButton: 'Masuk ke Sistem',
     submitting: 'Sedang masuk…',
     loadingPage: 'Menyiapkan halaman masuk…',
-    demoHeader: 'Akun Demo',
-    demoPasswordHint: 'Demo1234',
-    demoRoles: {
-      admin: 'Admin',
-      driver: 'Pengemudi',
-      user: 'Karyawan',
-    },
     csrfError: 'Sesi autentikasi telah diperbarui. Silakan coba masuk kembali.',
     timeoutError: 'Permintaan masuk melebihi batas waktu. Periksa koneksi Anda lalu coba lagi.',
     invalidCredentials: 'Email atau kata sandi salah',
-    invalidCredentialsDemo:
-      'Email atau password salah. Gunakan tombol Akun Demo di bawah atau periksa kredensial Anda.',
     invalidCredentialsProd:
       'Email atau password salah. Periksa kembali email dan kata sandi akun operasional Anda.',
     loginFailedPrefix: 'Gagal masuk:',

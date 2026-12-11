@@ -396,18 +396,9 @@ export const en: Dictionary = {
     submitButton: 'Sign in',
     submitting: 'Signing in…',
     loadingPage: 'Preparing sign-in page…',
-    demoHeader: 'Demo Accounts',
-    demoPasswordHint: 'Demo1234',
-    demoRoles: {
-      admin: 'Admin',
-      driver: 'Driver',
-      user: 'Employee',
-    },
     csrfError: 'Authentication session refreshed. Please try signing in again.',
     timeoutError: 'Login request timed out. Check your connection and try again.',
     invalidCredentials: 'Invalid email or password',
-    invalidCredentialsDemo:
-      'Invalid email or password. Use the Demo Account buttons below or verify your credentials.',
     invalidCredentialsProd:
       'Invalid email or password. Verify your operational account email and password.',
     loginFailedPrefix: 'Sign-in failed:',

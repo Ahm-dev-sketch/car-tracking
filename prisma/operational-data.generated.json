@@ -1,0 +1,1132 @@
+{
+  "generatedAt": "2026-12-11T04:48:54.364Z",
+  "source": "src/app/data/Data Kendaraan Operasional Kantor.xlsx",
+  "locations": [
+    {
+      "name": "Halim",
+      "code": "102",
+      "latitude": -6.2443,
+      "longitude": 106.8863
+    },
+    {
+      "name": "Karawang",
+      "code": "202",
+      "latitude": -6.3712,
+      "longitude": 107.2885
+    },
+    {
+      "name": "Karawang",
+      "code": "204",
+      "latitude": -6.375,
+      "longitude": 107.291
+    },
+    {
+      "name": "Padalarang",
+      "code": "802",
+      "latitude": -6.8407,
+      "longitude": 107.4988
+    },
+    {
+      "name": "Tegalluar Station",
+      "code": "402",
+      "latitude": -6.9644,
+      "longitude": 107.7126
+    },
+    {
+      "name": "Tegalluar Depo",
+      "code": "502",
+      "latitude": -6.9715,
+      "longitude": 107.7289
+    }
+  ],
+  "vehicles": [
+    {
+      "plateNumber": "-",
+      "brand": "Dongfeng",
+      "model": "Truck",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 1008 TJL",
+      "brand": "Toyota",
+      "model": "Fortuner",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "802"
+    },
+    {
+      "plateNumber": "B 1034 ROS",
+      "brand": "Toyota",
+      "model": "Rush",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 1036 ROS",
+      "brand": "Toyota",
+      "model": "Rush",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 1038 ROS",
+      "brand": "Toyota",
+      "model": "Rush",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "802"
+    },
+    {
+      "plateNumber": "B 1040 ROS",
+      "brand": "Toyota",
+      "model": "Rush 1.5S",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "202"
+    },
+    {
+      "plateNumber": "B 1042 ROS",
+      "brand": "Toyota",
+      "model": "Rush",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "802"
+    },
+    {
+      "plateNumber": "B 1044 ROS",
+      "brand": "Toyota",
+      "model": "Rush",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 1107 TJS",
+      "brand": "Lexus",
+      "model": "RX 300 F Sport",
+      "vehicleType": "SUV",
+      "seatingCapacity": 5,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 1122 ROS",
+      "brand": "Toyota",
+      "model": "Rush",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 1136 ROS",
+      "brand": "Toyota",
+      "model": "Rush 1.5S",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "202"
+    },
+    {
+      "plateNumber": "B 1227 TJL",
+      "brand": "Mitsubishi",
+      "model": "Pajero Sport Dakar 2.4L",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 1228 TJL",
+      "brand": "Mitsubishi",
+      "model": "Pajero",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 1235 TJL",
+      "brand": "Mitsubishi",
+      "model": "Pajero Sport GLX 2.5L",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 1387 RZD",
+      "brand": "Wuling",
+      "model": "Almaz",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 1407 TJL",
+      "brand": "Mitsubishi",
+      "model": "Pajero Sport Dakar 2.4L",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 1408 TJL",
+      "brand": "Mitsubishi",
+      "model": "Pajero Sport Dakar 2.4L",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 1409 TJL",
+      "brand": "Mitsubishi",
+      "model": "Pajero",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 1662 TJL",
+      "brand": "Mitsubishi",
+      "model": "Pajero Sport Dakar 2.4L",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 1831 ROT",
+      "brand": "Toyota",
+      "model": "Rush",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 1833 ROT",
+      "brand": "Toyota",
+      "model": "Rush 1.5S",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "202"
+    },
+    {
+      "plateNumber": "B 1835 ROT",
+      "brand": "Toyota",
+      "model": "Rush 1.5S",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 1905 ROT",
+      "brand": "Toyota",
+      "model": "Rush",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 1907 ROT",
+      "brand": "Toyota",
+      "model": "Rush 1.5S",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "202"
+    },
+    {
+      "plateNumber": "B 1978 TJR",
+      "brand": "Lexus",
+      "model": "RX 300 F Sport",
+      "vehicleType": "SUV",
+      "seatingCapacity": 5,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 1980 TJR",
+      "brand": "Lexus",
+      "model": "RX 300 F Sport",
+      "vehicleType": "SUV",
+      "seatingCapacity": 5,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 1982 TJR",
+      "brand": "Lexus",
+      "model": "RX 300 F Sport",
+      "vehicleType": "SUV",
+      "seatingCapacity": 5,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 1984 TJR",
+      "brand": "Lexus",
+      "model": "RX 300 F Sport",
+      "vehicleType": "SUV",
+      "seatingCapacity": 5,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 2571 TKB",
+      "brand": "Toyota",
+      "model": "Innova",
+      "vehicleType": "MPV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 2688 TKH",
+      "brand": "Toyota",
+      "model": "Kijang Innova 2.0G",
+      "vehicleType": "MPV",
+      "seatingCapacity": 7,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 2689 TKH",
+      "brand": "Toyota",
+      "model": "Kijang Innova 2.0G",
+      "vehicleType": "MPV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 2750 TJA",
+      "brand": "Toyota",
+      "model": "Fortuner",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 2756 TJA",
+      "brand": "Toyota",
+      "model": "Fortuner",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 2770 TJA",
+      "brand": "Toyota",
+      "model": "Fortuner 2.8 VRZ",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 2861 TJA",
+      "brand": "Toyota",
+      "model": "Fortuner",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 2863 TJA",
+      "brand": "Toyota",
+      "model": "Fortuner 2.8 VRZ",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 2875 TJA",
+      "brand": "Toyota",
+      "model": "Fortuner",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 2883 TJA",
+      "brand": "Toyota",
+      "model": "Fortuner",
+      "vehicleType": "SUV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 2939 TKD",
+      "brand": "Toyota",
+      "model": "Alphard 2.5 G",
+      "vehicleType": "MPV",
+      "seatingCapacity": 7,
+      "transmission": "AUTOMATIC",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 7100 TJA",
+      "brand": "Bus",
+      "model": "Bus",
+      "vehicleType": "VAN",
+      "seatingCapacity": 20,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 7483 TDB",
+      "brand": "Toyota",
+      "model": "HiAce Commuter",
+      "vehicleType": "VAN",
+      "seatingCapacity": 12,
+      "transmission": "MANUAL",
+      "hubCode": "802"
+    },
+    {
+      "plateNumber": "B 7485 TDB",
+      "brand": "Toyota",
+      "model": "HiAce Commuter",
+      "vehicleType": "VAN",
+      "seatingCapacity": 12,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 7491 TDB",
+      "brand": "Toyota",
+      "model": "HiAce Commuter",
+      "vehicleType": "VAN",
+      "seatingCapacity": 12,
+      "transmission": "MANUAL",
+      "hubCode": "202"
+    },
+    {
+      "plateNumber": "B 7505 TDB",
+      "brand": "Isuzu",
+      "model": "Elf",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 7507 TDB",
+      "brand": "Isuzu",
+      "model": "NLR 85U (Elf)",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 7509 TDB",
+      "brand": "Isuzu",
+      "model": "Elf",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 7510 TDB",
+      "brand": "Toyota",
+      "model": "HiAce Commuter",
+      "vehicleType": "VAN",
+      "seatingCapacity": 12,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 7511 TDB",
+      "brand": "Isuzu",
+      "model": "Elf",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 7512 TDB",
+      "brand": "Toyota",
+      "model": "HiAce Commuter",
+      "vehicleType": "VAN",
+      "seatingCapacity": 12,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 7514 TDB",
+      "brand": "Toyota",
+      "model": "HiAce Commuter",
+      "vehicleType": "VAN",
+      "seatingCapacity": 12,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 7515 TDB",
+      "brand": "Isuzu",
+      "model": "NLR85U (Elf)",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "202"
+    },
+    {
+      "plateNumber": "B 7548 TDB",
+      "brand": "Isuzu",
+      "model": "NLR 85U (Elf)",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 7550 TDB",
+      "brand": "Isuzu",
+      "model": "Elf",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 7552 TDB",
+      "brand": "Isuzu",
+      "model": "NLR 85U (Elf)",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 7554 TDB",
+      "brand": "Isuzu",
+      "model": "Elf",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 7556 TDB",
+      "brand": "Isuzu",
+      "model": "Elf",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 7558 TDB",
+      "brand": "Isuzu",
+      "model": "Elf",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 7582 TDB",
+      "brand": "Isuzu",
+      "model": "Elf",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 9196 TVB",
+      "brand": "Mitsubishi",
+      "model": "Triton Single Cabin",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "202"
+    },
+    {
+      "plateNumber": "B 9198 TVB",
+      "brand": "Mitsubishi",
+      "model": "Triton Single Cabin",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 9216 TVB",
+      "brand": "Toyota",
+      "model": "Hilux",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 9218 TVB",
+      "brand": "Toyota",
+      "model": "Hilux",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "802"
+    },
+    {
+      "plateNumber": "B 9340 TVB",
+      "brand": "Mitsubishi",
+      "model": "L300",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 9342 TVB",
+      "brand": "Mitsubishi",
+      "model": "L300",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 9387 TDF",
+      "brand": "Isuzu",
+      "model": "FVR",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 9389 TDF",
+      "brand": "Isuzu",
+      "model": "NMR 81U (Double Cab)",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 9401 TDF",
+      "brand": "Isuzu",
+      "model": "NLR85U (Engkel)",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 9410 TDF",
+      "brand": "Isuzu",
+      "model": "Light Truck",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 9417 TDF",
+      "brand": "Isuzu",
+      "model": "NMR 81U",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "202"
+    },
+    {
+      "plateNumber": "B 9437 TVB",
+      "brand": "Toyota",
+      "model": "Hilux",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 9439 TBC",
+      "brand": "Toyota",
+      "model": "Hilux",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "802"
+    },
+    {
+      "plateNumber": "B 9441 TVB",
+      "brand": "Toyota",
+      "model": "Hilux Pickup 4x4",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "202"
+    },
+    {
+      "plateNumber": "B 9764 TBC",
+      "brand": "Toyota",
+      "model": "Hilux",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "202"
+    },
+    {
+      "plateNumber": "B 9806 TBC",
+      "brand": "Mitsubishi",
+      "model": "Triton",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 9854 TBC",
+      "brand": "Toyota",
+      "model": "Hilux Double Cabin 4x4",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 9857 TBC",
+      "brand": "Toyota",
+      "model": "Hilux",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "202"
+    },
+    {
+      "plateNumber": "B 9859 TBC",
+      "brand": "Toyota",
+      "model": "Hilux Double Cabin 4x4",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 9887 TVB",
+      "brand": "Mitsubishi",
+      "model": "L300",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 3,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 9923 TBC",
+      "brand": "Toyota",
+      "model": "Hilux Double Cabin 4x4",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    },
+    {
+      "plateNumber": "B 9939 TBC",
+      "brand": "Toyota",
+      "model": "Hilux",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "402"
+    },
+    {
+      "plateNumber": "B 9941 TBC",
+      "brand": "Toyota",
+      "model": "Hilux Double Cabin 4x4",
+      "vehicleType": "TRUCK",
+      "seatingCapacity": 5,
+      "transmission": "MANUAL",
+      "hubCode": "102"
+    }
+  ],
+  "drivers": [
+    {
+      "name": "ANDIKA",
+      "email": "driver.102.01@kcic.co.id",
+      "phone": "081210200001",
+      "licenseNumber": "SIM-102-0001",
+      "hubCode": "102"
+    },
+    {
+      "name": "BAMBANG",
+      "email": "driver.102.02@kcic.co.id",
+      "phone": "081210200002",
+      "licenseNumber": "SIM-102-0002",
+      "hubCode": "102"
+    },
+    {
+      "name": "SUHENDI",
+      "email": "driver.102.03@kcic.co.id",
+      "phone": "081210200003",
+      "licenseNumber": "SIM-102-0003",
+      "hubCode": "102"
+    },
+    {
+      "name": "DENDI",
+      "email": "driver.202.02@kcic.co.id",
+      "phone": "081220200002",
+      "licenseNumber": "SIM-202-0002",
+      "hubCode": "202"
+    },
+    {
+      "name": "ENCEP",
+      "email": "driver.202.10@kcic.co.id",
+      "phone": "081220200010",
+      "licenseNumber": "SIM-202-0010",
+      "hubCode": "202"
+    },
+    {
+      "name": "KURNIAWAN",
+      "email": "driver.202.06@kcic.co.id",
+      "phone": "081220200006",
+      "licenseNumber": "SIM-202-0006",
+      "hubCode": "202"
+    },
+    {
+      "name": "MAHMUDDIN",
+      "email": "driver.202.08@kcic.co.id",
+      "phone": "081220200008",
+      "licenseNumber": "SIM-202-0008",
+      "hubCode": "202"
+    },
+    {
+      "name": "NUGRAHA",
+      "email": "driver.202.05@kcic.co.id",
+      "phone": "081220200005",
+      "licenseNumber": "SIM-202-0005",
+      "hubCode": "202"
+    },
+    {
+      "name": "PAL GUNADI",
+      "email": "driver.202.07@kcic.co.id",
+      "phone": "081220200007",
+      "licenseNumber": "SIM-202-0007",
+      "hubCode": "202"
+    },
+    {
+      "name": "ROJAK",
+      "email": "driver.202.04@kcic.co.id",
+      "phone": "081220200004",
+      "licenseNumber": "SIM-202-0004",
+      "hubCode": "202"
+    },
+    {
+      "name": "SUWANDI",
+      "email": "driver.202.09@kcic.co.id",
+      "phone": "081220200009",
+      "licenseNumber": "SIM-202-0009",
+      "hubCode": "202"
+    },
+    {
+      "name": "TEJA",
+      "email": "driver.202.03@kcic.co.id",
+      "phone": "081220200003",
+      "licenseNumber": "SIM-202-0003",
+      "hubCode": "202"
+    },
+    {
+      "name": "YAYAN",
+      "email": "driver.202.01@kcic.co.id",
+      "phone": "081220200001",
+      "licenseNumber": "SIM-202-0001",
+      "hubCode": "202"
+    },
+    {
+      "name": "YUDI",
+      "email": "driver.202.11@kcic.co.id",
+      "phone": "081220200011",
+      "licenseNumber": "SIM-202-0011",
+      "hubCode": "202"
+    },
+    {
+      "name": "AA WAHYU",
+      "email": "driver.402.12@kcic.co.id",
+      "phone": "081240200012",
+      "licenseNumber": "SIM-402-0012",
+      "hubCode": "402"
+    },
+    {
+      "name": "AGUS BUDIMAN",
+      "email": "driver.402.11@kcic.co.id",
+      "phone": "081240200011",
+      "licenseNumber": "SIM-402-0011",
+      "hubCode": "402"
+    },
+    {
+      "name": "AGUS SOLAHUDIN",
+      "email": "driver.402.03@kcic.co.id",
+      "phone": "081240200003",
+      "licenseNumber": "SIM-402-0003",
+      "hubCode": "402"
+    },
+    {
+      "name": "AJAT SUDRAJAT",
+      "email": "driver.402.04@kcic.co.id",
+      "phone": "081240200004",
+      "licenseNumber": "SIM-402-0004",
+      "hubCode": "402"
+    },
+    {
+      "name": "ALDIAN",
+      "email": "driver.402.02@kcic.co.id",
+      "phone": "081240200002",
+      "licenseNumber": "SIM-402-0002",
+      "hubCode": "402"
+    },
+    {
+      "name": "ALI MUSLIM",
+      "email": "driver.402.28@kcic.co.id",
+      "phone": "081240200028",
+      "licenseNumber": "SIM-402-0028",
+      "hubCode": "402"
+    },
+    {
+      "name": "APEP SUHENDAR",
+      "email": "driver.402.26@kcic.co.id",
+      "phone": "081240200026",
+      "licenseNumber": "SIM-402-0026",
+      "hubCode": "402"
+    },
+    {
+      "name": "ASEP FIRMAN",
+      "email": "driver.402.09@kcic.co.id",
+      "phone": "081240200009",
+      "licenseNumber": "SIM-402-0009",
+      "hubCode": "402"
+    },
+    {
+      "name": "ASEP M ANWAR",
+      "email": "driver.402.27@kcic.co.id",
+      "phone": "081240200027",
+      "licenseNumber": "SIM-402-0027",
+      "hubCode": "402"
+    },
+    {
+      "name": "DADAN",
+      "email": "driver.402.23@kcic.co.id",
+      "phone": "081240200023",
+      "licenseNumber": "SIM-402-0023",
+      "hubCode": "402"
+    },
+    {
+      "name": "DAVID",
+      "email": "driver.402.22@kcic.co.id",
+      "phone": "081240200022",
+      "licenseNumber": "SIM-402-0022",
+      "hubCode": "402"
+    },
+    {
+      "name": "DEDE HIDAYAT",
+      "email": "driver.402.06@kcic.co.id",
+      "phone": "081240200006",
+      "licenseNumber": "SIM-402-0006",
+      "hubCode": "402"
+    },
+    {
+      "name": "DEDI HUSEIN NURDIN",
+      "email": "driver.402.25@kcic.co.id",
+      "phone": "081240200025",
+      "licenseNumber": "SIM-402-0025",
+      "hubCode": "402"
+    },
+    {
+      "name": "DJOKO HERDIANTO",
+      "email": "driver.402.21@kcic.co.id",
+      "phone": "081240200021",
+      "licenseNumber": "SIM-402-0021",
+      "hubCode": "402"
+    },
+    {
+      "name": "GEMA PANCA NUGRAHA",
+      "email": "driver.402.20@kcic.co.id",
+      "phone": "081240200020",
+      "licenseNumber": "SIM-402-0020",
+      "hubCode": "402"
+    },
+    {
+      "name": "HERI YANTO",
+      "email": "driver.402.01@kcic.co.id",
+      "phone": "081240200001",
+      "licenseNumber": "SIM-402-0001",
+      "hubCode": "402"
+    },
+    {
+      "name": "M FIKRI FIRDAUS",
+      "email": "driver.402.15@kcic.co.id",
+      "phone": "081240200015",
+      "licenseNumber": "SIM-402-0015",
+      "hubCode": "402"
+    },
+    {
+      "name": "M. MAULVISANI",
+      "email": "driver.402.10@kcic.co.id",
+      "phone": "081240200010",
+      "licenseNumber": "SIM-402-0010",
+      "hubCode": "402"
+    },
+    {
+      "name": "NOVA AFANDY",
+      "email": "driver.402.08@kcic.co.id",
+      "phone": "081240200008",
+      "licenseNumber": "SIM-402-0008",
+      "hubCode": "402"
+    },
+    {
+      "name": "NURHADI PURNAMA",
+      "email": "driver.402.16@kcic.co.id",
+      "phone": "081240200016",
+      "licenseNumber": "SIM-402-0016",
+      "hubCode": "402"
+    },
+    {
+      "name": "PEPEN SUPENDI",
+      "email": "driver.402.14@kcic.co.id",
+      "phone": "081240200014",
+      "licenseNumber": "SIM-402-0014",
+      "hubCode": "402"
+    },
+    {
+      "name": "RIKI FITRIYADI",
+      "email": "driver.402.18@kcic.co.id",
+      "phone": "081240200018",
+      "licenseNumber": "SIM-402-0018",
+      "hubCode": "402"
+    },
+    {
+      "name": "RIZKI GUSTIAWAN",
+      "email": "driver.402.29@kcic.co.id",
+      "phone": "081240200029",
+      "licenseNumber": "SIM-402-0029",
+      "hubCode": "402"
+    },
+    {
+      "name": "RIZWAN MAULANA",
+      "email": "driver.402.19@kcic.co.id",
+      "phone": "081240200019",
+      "licenseNumber": "SIM-402-0019",
+      "hubCode": "402"
+    },
+    {
+      "name": "SAEPULOH",
+      "email": "driver.402.24@kcic.co.id",
+      "phone": "081240200024",
+      "licenseNumber": "SIM-402-0024",
+      "hubCode": "402"
+    },
+    {
+      "name": "SARIPUDIN",
+      "email": "driver.402.30@kcic.co.id",
+      "phone": "081240200030",
+      "licenseNumber": "SIM-402-0030",
+      "hubCode": "402"
+    },
+    {
+      "name": "VIO ANUGRAH",
+      "email": "driver.402.05@kcic.co.id",
+      "phone": "081240200005",
+      "licenseNumber": "SIM-402-0005",
+      "hubCode": "402"
+    },
+    {
+      "name": "YANDIKA ZAENUDIN",
+      "email": "driver.402.13@kcic.co.id",
+      "phone": "081240200013",
+      "licenseNumber": "SIM-402-0013",
+      "hubCode": "402"
+    },
+    {
+      "name": "YANGYANG",
+      "email": "driver.402.31@kcic.co.id",
+      "phone": "081240200031",
+      "licenseNumber": "SIM-402-0031",
+      "hubCode": "402"
+    },
+    {
+      "name": "YOGI AHMAD",
+      "email": "driver.402.07@kcic.co.id",
+      "phone": "081240200007",
+      "licenseNumber": "SIM-402-0007",
+      "hubCode": "402"
+    },
+    {
+      "name": "YUDI AGUSWARA",
+      "email": "driver.402.17@kcic.co.id",
+      "phone": "081240200017",
+      "licenseNumber": "SIM-402-0017",
+      "hubCode": "402"
+    },
+    {
+      "name": "ARA SUHARA",
+      "email": "driver.802.03@kcic.co.id",
+      "phone": "081280200003",
+      "licenseNumber": "SIM-802-0003",
+      "hubCode": "802"
+    },
+    {
+      "name": "ASEP MULYANA",
+      "email": "driver.802.01@kcic.co.id",
+      "phone": "081280200001",
+      "licenseNumber": "SIM-802-0001",
+      "hubCode": "802"
+    },
+    {
+      "name": "BAYU BIMA",
+      "email": "driver.802.04@kcic.co.id",
+      "phone": "081280200004",
+      "licenseNumber": "SIM-802-0004",
+      "hubCode": "802"
+    },
+    {
+      "name": "IRFAN FIRDAUS",
+      "email": "driver.802.06@kcic.co.id",
+      "phone": "081280200006",
+      "licenseNumber": "SIM-802-0006",
+      "hubCode": "802"
+    },
+    {
+      "name": "ISMAYUDIN",
+      "email": "driver.802.02@kcic.co.id",
+      "phone": "081280200002",
+      "licenseNumber": "SIM-802-0002",
+      "hubCode": "802"
+    },
+    {
+      "name": "RUDI BADRU SALAM",
+      "email": "driver.802.05@kcic.co.id",
+      "phone": "081280200005",
+      "licenseNumber": "SIM-802-0005",
+      "hubCode": "802"
+    }
+  ]
+}

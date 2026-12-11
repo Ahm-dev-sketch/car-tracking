@@ -10,11 +10,7 @@ import { SplitTextReveal } from '@/components/ui/SplitTextReveal';
 import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 
-interface LoginClientProps {
-  showDemoAccounts: boolean;
-}
-
-function LoginForm({ showDemoAccounts }: LoginClientProps) {
+function LoginForm() {
   const { locale, t } = useTranslation();
   const searchParams = useSearchParams();
   const callbackUrl = searchParams.get('callbackUrl');
@@ -65,9 +61,7 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
         if (res?.error === 'MissingCSRF' || res?.error === 'CSRFError') {
           setError(t.auth.csrfError);
         } else if (res?.error === 'CredentialsSignin') {
-          setError(
-            showDemoAccounts ? t.auth.invalidCredentialsDemo : t.auth.invalidCredentialsProd
-          );
+          setError(t.auth.invalidCredentialsProd);
         } else {
           setError(res?.error ? `${t.auth.loginFailedPrefix} ${res.error}` : t.auth.invalidCredentials);
         }
@@ -112,17 +106,6 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
 
   const fieldClass =
     'h-11 w-full rounded-lg border border-slate-200 bg-white pl-10 pr-4 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10';
-
-  const isUserDemo = email === 'user@demo.test';
-  const isDriverDemo = email === 'driver1@demo.test';
-  const isAdminDemo = email === 'admin@demo.test';
-
-  const demoClass = (active: boolean) =>
-    `flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
-      active
-        ? 'border-[#C8102E] bg-white'
-        : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 hover:bg-white'
-    }`;
 
   return (
     <div className="w-full">
@@ -189,7 +172,7 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
               spellCheck={false}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder={showDemoAccounts ? 'user@demo.test' : t.auth.emailPlaceholder}
+              placeholder={t.auth.emailPlaceholder}
               className={fieldClass}
             />
           </div>
@@ -207,7 +190,7 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={showDemoAccounts ? 'Demo1234' : t.auth.passwordPlaceholder}
+              placeholder={t.auth.passwordPlaceholder}
               className={`${fieldClass} pr-10`}
             />
             <button
@@ -232,61 +215,11 @@ function LoginForm({ showDemoAccounts }: LoginClientProps) {
         </button>
       </form>
 
-      {/* Demo switcher: only rendered when demo mode is explicitly active */}
-      {showDemoAccounts && (
-        <div className="mt-8 border-t border-slate-100 pt-5">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">{t.auth.demoHeader}</span>
-            <span className="font-mono text-[11px] tabular-nums text-slate-500">{t.auth.demoPasswordHint}</span>
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setEmail('user@demo.test');
-                setPassword('Demo1234');
-                setError(null);
-              }}
-              aria-pressed={isUserDemo}
-              className={demoClass(isUserDemo)}
-            >
-              <span className={`size-1.5 rounded-full ${isUserDemo ? 'bg-[#C8102E]' : 'bg-slate-300'}`} aria-hidden="true" />
-              <span className="text-xs font-semibold text-slate-900">{t.auth.demoRoles.user}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEmail('driver1@demo.test');
-                setPassword('Demo1234');
-                setError(null);
-              }}
-              aria-pressed={isDriverDemo}
-              className={demoClass(isDriverDemo)}
-            >
-              <span className={`size-1.5 rounded-full ${isDriverDemo ? 'bg-[#C8102E]' : 'bg-slate-300'}`} aria-hidden="true" />
-              <span className="text-xs font-semibold text-slate-900">{t.auth.demoRoles.driver}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEmail('admin@demo.test');
-                setPassword('Demo1234');
-                setError(null);
-              }}
-              aria-pressed={isAdminDemo}
-              className={demoClass(isAdminDemo)}
-            >
-              <span className={`size-1.5 rounded-full ${isAdminDemo ? 'bg-[#C8102E]' : 'bg-slate-300'}`} aria-hidden="true" />
-              <span className="text-xs font-semibold text-slate-900">{t.auth.demoRoles.admin}</span>
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+      </div>
   );
 }
 
-export default function LoginClient({ showDemoAccounts }: LoginClientProps) {
+export default function LoginClient() {
   const { t } = useTranslation();
 
   return (
@@ -305,7 +238,7 @@ export default function LoginClient({ showDemoAccounts }: LoginClientProps) {
               </div>
             }
           >
-            <LoginForm showDemoAccounts={showDemoAccounts} />
+            <LoginForm />
           </Suspense>
         </div>
       </section>

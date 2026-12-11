@@ -63,9 +63,6 @@ async function handleNotaDinasPost(
     // 3. Find booking in database
     const booking = await prisma.booking.findUnique({
       where: { id },
-      include: {
-        driver: true,
-      },
     });
 
     if (!booking) {
@@ -80,22 +77,21 @@ async function handleNotaDinasPost(
       );
     }
 
-    // 4. Authorization check: owner, assigned driver, or admin
+    // 4. Authorization check: owner (pemesan) or admin
     const isOwner = booking.userId === user.id;
-    const isDriver = booking.driver?.userId === user.id;
     const isAdmin = user.role === 'ADMIN';
 
-    if (!isOwner && !isDriver && !isAdmin) {
+    if (!isOwner && !isAdmin) {
       console.error(
         `[Upload Nota Dinas Error]: User ${user.id} (${user.role}) is not authorized to upload for booking ${id}`
       );
       return NextResponse.json(
         {
           success: false,
-          message: 'Hanya pemesan, driver, atau admin yang dapat mengunggah Nota Dinas untuk pesanan ini',
+          message: 'Hanya pemesan atau admin yang dapat mengunggah Nota Dinas untuk pesanan ini',
           error: {
             code: 'FORBIDDEN',
-            message: 'Hanya pemesan atau driver yang dapat mengunggah Nota Dinas',
+            message: 'Hanya pemesan yang dapat mengunggah Nota Dinas',
           },
         },
         { status: 403 }

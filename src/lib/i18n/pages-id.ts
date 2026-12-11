@@ -684,7 +684,7 @@ export const pagesId = {
       batchAssignSuccess: '{count} unit pada paket #{number} berhasil ditugaskan.',
       rejectNotaBtn: 'Tolak Nota Dinas',
       waitingNotaTag: 'Menunggu Nota Dinas',
-      waitingNotaTitle: 'Dokumen Nota Dinas belum diunggah oleh pemesan atau pengemudi',
+      waitingNotaTitle: 'Dokumen Nota Dinas belum diunggah oleh pemesan',
       detailsBtn: 'Detail',
       cancelBtn: 'Batalkan',
       heading: 'Pemesanan & Penugasan',
@@ -729,12 +729,12 @@ export const pagesId = {
       notaStatusMissing: 'Belum Dilampirkan',
       notaRejectedAdminHeading: 'Nota Dinas Ditolak Admin',
       reasonPrefix: 'Alasan:',
-      waitingRevisionNote: 'Menunggu pemesan atau driver mengunggah ulang dokumen revisi.',
+      waitingRevisionNote: 'Menunggu pemesan mengunggah ulang dokumen revisi.',
       viewDownloadDocBtn: 'Lihat / Unduh Dokumen',
       notaRejectedInline: 'Status: Nota Ditolak',
       rejectNotaShortBtn: 'Tolak Nota',
       waitingNotaUploadDesc:
-        'Trip telah selesai. Menunggu dokumen Nota Dinas diunggah oleh pemesan atau driver untuk diverifikasi.',
+        'Trip telah selesai. Menunggu dokumen Nota Dinas diunggah oleh pemesan untuk diverifikasi.',
       noNotaAttachedDesc: 'Belum ada nota dinas yang dilampirkan pada pesanan ini.',
       pickupLabel: 'Titik Jemput',
       destinationLabel: 'Tujuan',
@@ -779,7 +779,7 @@ export const pagesId = {
       rejectNotaModalTitle: 'Tolak Dokumen Nota Dinas',
       rejectNotaModalDesc: 'Pesanan #{number} ({pickup} → {dest})',
       rejectNotaInstructions:
-        'Berikan alasan penolakan dokumen Nota Dinas agar pemesan/driver mengetahui revisi yang diperlukan (misal: foto blur, salah dokumen, tidak terbaca, dll).',
+        'Berikan alasan penolakan dokumen Nota Dinas agar pemesan mengetahui revisi yang diperlukan (misal: foto blur, salah dokumen, tidak terbaca, dll).',
       rejectNotaPlaceholder:
         'Contoh: Foto nota dinas blur, nomor surat tidak terbaca. Harap foto ulang dengan jelas.',
       cancelModalTitle: 'Batalkan Pesanan',

@@ -562,7 +562,7 @@ export async function transitionBooking(
         throw new ApiError(
           400,
           'NOTA_DINAS_REQUIRED',
-          'Dokumen Nota Dinas belum diunggah. Dokumen Nota Dinas wajib diunggah oleh pemesan atau pengemudi sebelum pesanan dapat disetujui / diselesaikan.'
+          'Dokumen Nota Dinas belum diunggah. Dokumen Nota Dinas wajib diunggah oleh pemesan sebelum pesanan dapat disetujui / diselesaikan.'
         );
       }
 

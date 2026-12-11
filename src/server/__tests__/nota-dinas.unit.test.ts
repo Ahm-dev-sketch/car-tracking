@@ -105,12 +105,42 @@ describe('POST /api/bookings/[id]/nota-dinas', () => {
     expect(body.error.code).toBe('NOT_FOUND');
   });
 
-  it('rejects users who are not owner, driver, or admin with 403', async () => {
+  it('rejects users who are not owner or admin with 403', async () => {
     mocks.auth.mockResolvedValue({ user: { id: 'other-user' } });
     mocks.userFindUnique.mockResolvedValue({
       id: 'other-user',
       name: 'Other',
       role: { code: 'USER' },
+      isActive: true,
+    });
+    mocks.bookingFindUnique.mockResolvedValue({
+      id: 'bk-1',
+      bookingNumber: 'BK-2026-0001',
+      userId: 'user-owner',
+      driverId: 'driver-1',
+      driver: { id: 'driver-1', userId: 'driver-user-id' },
+    });
+
+    const formData = new FormData();
+    formData.append('file', new File(['content'], 'nota.png', { type: 'image/png' }));
+    const req = new NextRequest('http://localhost:3000/api/bookings/bk-1/nota-dinas', {
+      method: 'POST',
+      body: formData,
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ id: 'bk-1' }) });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.success).toBe(false);
+    expect(body.error.code).toBe('FORBIDDEN');
+  });
+
+  it('rejects the assigned driver with 403 (Nota Dinas is booker-only)', async () => {
+    mocks.auth.mockResolvedValue({ user: { id: 'driver-user-id' } });
+    mocks.userFindUnique.mockResolvedValue({
+      id: 'driver-user-id',
+      name: 'Driver',
+      role: { code: 'DRIVER' },
       isActive: true,
     });
     mocks.bookingFindUnique.mockResolvedValue({

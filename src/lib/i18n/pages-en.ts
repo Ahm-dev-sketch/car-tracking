@@ -684,7 +684,7 @@ export const pagesEn: PagesDictionary = {
       batchAssignSuccess: 'Assigned {count} unit(s) for package #{number}.',
       rejectNotaBtn: 'Reject Nota Dinas',
       waitingNotaTag: 'Awaiting Nota Dinas',
-      waitingNotaTitle: 'Nota Dinas document has not been uploaded by passenger or driver yet',
+      waitingNotaTitle: 'Nota Dinas document has not been uploaded by passenger yet',
       detailsBtn: 'Details',
       cancelBtn: 'Cancel',
       heading: 'Reservations & Dispatch',
@@ -729,12 +729,12 @@ export const pagesEn: PagesDictionary = {
       notaStatusMissing: 'Not Attached',
       notaRejectedAdminHeading: 'Nota Dinas Rejected by Admin',
       reasonPrefix: 'Reason:',
-      waitingRevisionNote: 'Waiting for passenger or driver to re-upload a revised document.',
+      waitingRevisionNote: 'Waiting for passenger to re-upload a revised document.',
       viewDownloadDocBtn: 'View / Download Document',
       notaRejectedInline: 'Status: Nota Rejected',
       rejectNotaShortBtn: 'Reject Nota',
       waitingNotaUploadDesc:
-        'Trip finished. Waiting for passenger or driver to upload Nota Dinas for verification.',
+        'Trip finished. Waiting for passenger to upload Nota Dinas for verification.',
       noNotaAttachedDesc: 'No Nota Dinas document attached to this booking.',
       pickupLabel: 'Pickup',
       destinationLabel: 'Destination',
@@ -779,7 +779,7 @@ export const pagesEn: PagesDictionary = {
       rejectNotaModalTitle: 'Reject Nota Dinas Document',
       rejectNotaModalDesc: 'Booking #{number} ({pickup} → {dest})',
       rejectNotaInstructions:
-        'Provide a clear rejection reason so the passenger/driver knows what to revise (e.g. blurry photo, wrong document, unreadable).',
+        'Provide a clear rejection reason so the passenger knows what to revise (e.g. blurry photo, wrong document, unreadable).',
       rejectNotaPlaceholder:
         'Example: Photo is blurry and document number is unreadable. Please retake clearly.',
       cancelModalTitle: 'Cancel Booking',

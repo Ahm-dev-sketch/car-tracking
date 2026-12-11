@@ -2,7 +2,7 @@
  * reset-operational-data.mjs
  *
  * Resets all operational/fleet data (vehicles, drivers, bookings, trips,
- * relocations, attendance, sessions, locations, notifications, chat) while
+ * relocations, attendance, sessions, locations, notifications, chat, audit logs) while
  * PRESERVING user/employee accounts (ADMIN + USER roles) and roles.
  *
  * DRIVER-role accounts are fleet data and are removed; they are recreated by
@@ -35,6 +35,7 @@ const TABLES = [
   'trips',
   'bookings',
   'notifications',
+  'audit_logs',
   'vehicles',
   'drivers',
   'locations',
@@ -70,6 +71,7 @@ async function main() {
       // Operational tables (dependency-first) — delete all rows.
       for (const t of [
         'fleet_chat_messages',
+        'audit_logs',
         'booking_offers',
         'vehicle_locations',
         'driver_locations',

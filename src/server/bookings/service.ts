@@ -10,6 +10,7 @@ import { publishEvent } from '@/server/realtime/hub';
 import { broadcastRealtimeEvent } from '@/server/realtime/supabase-broadcast';
 import { endTrip } from '@/server/trips/service';
 import { assertDriverAttendanceAvailable } from '@/server/attendance/service';
+import { findNearestHub } from '@/lib/operational-locations';
 
 export interface BookingMutationContext {
   actorUserId?: string | null;
@@ -203,12 +204,17 @@ export async function createBooking(
     );
   }
 
-  // Ensure operationalLocationId fallback for backwards compatibility with legacy tests
+  // Ensure operationalLocationId fallback: nearest active hub from pickup coords,
+  // and only create a 'DEF' placeholder when no active location exists or coords are null.
   let operationalLocationId = input.operationalLocationId;
   if (!operationalLocationId) {
-    const loc = await prisma.location.findFirst({ select: { id: true } });
-    if (loc) {
-      operationalLocationId = loc.id;
+    const activeLocations = await prisma.location.findMany({ where: { isActive: true } });
+    const nearest =
+      input.pickupLat != null && input.pickupLng != null
+        ? findNearestHub(input.pickupLat, input.pickupLng, activeLocations)
+        : null;
+    if (nearest) {
+      operationalLocationId = nearest.location.id;
     } else {
       const createdLoc = await prisma.location.create({
         data: { name: 'Default Location', code: 'DEF' },
@@ -741,7 +747,7 @@ export async function transitionBooking(
         select: { id: true },
       });
 
-      if (!driver.user.isActive || driver.status === DriverStatus.ON_TRIP || driverActiveTrip) {
+      if (!driver.user.isActive || driver.status === DriverStatus.ON_TRIP || driver.status === DriverStatus.OFFLINE || driverActiveTrip) {
         throw new ApiError(
           409,
           'DRIVER_UNAVAILABLE',

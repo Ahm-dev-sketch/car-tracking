@@ -250,7 +250,7 @@ describe('Option 1: Manual Admin Booking & Assignment Workflow', () => {
     );
   });
 
-  it('3. Admin can independently assign an OFFLINE driver (no DriverSession) and any AVAILABLE vehicle across hubs', async () => {
+  it('3. Admin can independently assign an AVAILABLE pool driver (no DriverSession) to any AVAILABLE vehicle across hubs', async () => {
     mocks.auth.mockResolvedValue({ user: { id: 'admin-1' } });
     mocks.user.mockResolvedValue({
       id: 'admin-1',
@@ -278,17 +278,17 @@ describe('Option 1: Manual Admin Booking & Assignment Workflow', () => {
       userId: 'user-1',
     });
 
-    // Driver has NO active DriverSession and status is OFFLINE, with no pre-linked vehicle
-    const offlineDriver = {
+    // Driver has NO active DriverSession and status is AVAILABLE, with no pre-linked vehicle
+    const poolDriver = {
       id: 'driver-offline-1',
       userId: 'u-driver-offline',
       currentVehicleId: null,
-      status: DriverStatus.OFFLINE,
+      status: DriverStatus.AVAILABLE,
       user: { id: 'u-driver-offline', isActive: true, name: 'Driver Seven' },
       sessions: [],
     };
-    mocks.driverFindUnique.mockResolvedValue(offlineDriver);
-    mocks.driverFindUniqueOrThrow.mockResolvedValue(offlineDriver);
+    mocks.driverFindUnique.mockResolvedValue(poolDriver);
+    mocks.driverFindUniqueOrThrow.mockResolvedValue(poolDriver);
 
     // Vehicle is AVAILABLE at a different hub
     const poolVehicle = {

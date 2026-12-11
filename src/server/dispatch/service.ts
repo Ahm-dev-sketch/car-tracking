@@ -14,7 +14,7 @@ import {
   getAttendanceMapForDate,
   NON_WORKING_ATTENDANCE_STATUSES,
 } from '@/server/attendance/service';
-import { formatWibDateKey } from '@/lib/jakarta-time';
+import { formatWibDateKey, wibDateKeyToUtcDateColumn } from '@/lib/jakarta-time';
 import { DISPATCH_CONFIG, computeDriverCooldown } from './config';
 import {
   Prisma,
@@ -207,6 +207,7 @@ export async function findEligibleCandidates(
   const freshnessThreshold = new Date(Date.now() - maxIdleStaleMs);
 
   const now = new Date();
+  const bookingDateCol = wibDateKeyToUtcDateColumn(formatWibDateKey(booking.departureAt));
 
   // Drivers in active cooldown or holding a SENT offer for this booking
   const blockedOffers = await prisma.bookingOffer.findMany({
@@ -245,6 +246,12 @@ export async function findEligibleCandidates(
         status: DriverStatus.AVAILABLE,
         id: { notIn: allExcludedIds },
         user: { isActive: true },
+        attendances: {
+          none: {
+            date: bookingDateCol,
+            status: { in: Array.from(NON_WORKING_ATTENDANCE_STATUSES) },
+          },
+        },
       },
     },
     include: {
@@ -366,6 +373,15 @@ export async function findEligibleCandidates(
         booking.operationalLocationId,
         DISPATCH_CONFIG.crossLocationDispatch
       )
+    ) {
+      continue;
+    }
+
+    // Driver same-hub default: auto-dispatch stays within the booking's hub
+    if (
+      !DISPATCH_CONFIG.crossLocationDispatch &&
+      (driver.homeLocationId == null ||
+        driver.homeLocationId !== booking.operationalLocationId)
     ) {
       continue;
     }
@@ -1291,7 +1307,7 @@ export async function manualAssignBooking(
       select: { id: true },
     });
 
-    if (!driver || !driver.user.isActive || driver.status === DriverStatus.ON_TRIP || driverActiveTrip) {
+    if (!driver || !driver.user.isActive || driver.status === DriverStatus.ON_TRIP || driver.status === DriverStatus.OFFLINE || driverActiveTrip) {
       throw new ApiError(409, 'DRIVER_UNAVAILABLE', 'Driver is on a trip or unavailable');
     }
 
@@ -1569,7 +1585,7 @@ export async function getManualAssignmentOptions(
       }),
       prisma.driver.findMany({
         where: {
-          status: { not: DriverStatus.ON_TRIP },
+          status: DriverStatus.AVAILABLE,
           user: { isActive: true },
           trips: { none: { status: TripStatus.ACTIVE } },
         },
@@ -1620,6 +1636,10 @@ export async function getManualAssignmentOptions(
 
   const availableDrivers: ManualAssignDriverOption[] = driversRaw
     .filter((d) => !conflictedDriverIds.has(d.id))
+    .filter((d) => {
+      const att = attendanceMap.get(d.id);
+      return !att || !NON_WORKING_ATTENDANCE_STATUSES.has(att.status);
+    })
     .map((d) => {
       const att = attendanceMap.get(d.id);
       const driverWithLoc = d as typeof d & {

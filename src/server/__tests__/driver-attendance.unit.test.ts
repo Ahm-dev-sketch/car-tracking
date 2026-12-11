@@ -156,7 +156,7 @@ describe('Driver Attendance (Admin-only), Assign Guard & 2-Sheet Excel', () => {
     const driverObj = {
       id: 'drv-leave',
       userId: 'u-drv',
-      status: DriverStatus.OFFLINE,
+      status: DriverStatus.AVAILABLE,
       currentVehicleId: null,
       user: { id: 'u-drv', name: 'Agus', isActive: true },
       sessions: [],
@@ -173,6 +173,43 @@ describe('Driver Attendance (Admin-only), Assign Guard & 2-Sheet Excel', () => {
     ).rejects.toMatchObject({
       status: 409,
       code: 'DRIVER_ATTENDANCE_UNAVAILABLE',
+    });
+  });
+
+  it('rejects manualAssignBooking when the target driver is OFFLINE', async () => {
+    mocks.userFindUnique.mockResolvedValue({
+      id: 'admin-1',
+      name: 'Admin Ops',
+      isActive: true,
+      role: { code: 'ADMIN' },
+    });
+    mocks.queryRawUnsafe.mockResolvedValue([{ id: 'bk-1', status: BookingStatus.PENDING }]);
+    mocks.bookingFindUniqueOrThrow.mockResolvedValue({
+      id: 'bk-1',
+      bookingNumber: 'BK-2026-0100',
+      status: BookingStatus.PENDING,
+      departureAt: new Date('2026-12-07T04:00:00Z'),
+      expectedReturnAt: new Date('2026-12-07T07:00:00Z'),
+      vehicleId: null,
+      driverId: null,
+      vehiclePreferenceId: null,
+    });
+    const offlineDriver = {
+      id: 'drv-offline',
+      userId: 'u-drv',
+      status: DriverStatus.OFFLINE,
+      currentVehicleId: null,
+      user: { id: 'u-drv', name: 'Agus', isActive: true },
+      sessions: [],
+    };
+    mocks.driverFindUnique.mockResolvedValue(offlineDriver);
+    mocks.driverFindUniqueOrThrow.mockResolvedValue(offlineDriver);
+
+    await expect(
+      manualAssignBooking('admin-1', 'bk-1', 'drv-offline', undefined, 'veh-1')
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'DRIVER_UNAVAILABLE',
     });
   });
 

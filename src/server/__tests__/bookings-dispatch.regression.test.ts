@@ -234,7 +234,7 @@ describe('Dispatch offer creation', () => {
     db.vehicle.findUnique.mockResolvedValue(vehicle);
     db.driverSession.findMany.mockResolvedValue([{
       vehicle,
-      driver: { id: 'driver-1', licenseNumber: 'license', user: { id: 'driver-user', name: 'Driver', phone: null } },
+      driver: { id: 'driver-1', homeLocationId: 'location-1', licenseNumber: 'license', user: { id: 'driver-user', name: 'Driver', phone: null } },
     }]);
     db.vehicleLocation.findMany.mockResolvedValue([{ vehicleId: vehicle.id, lat: 1, lng: 1, receivedAt: new Date() }]);
     const result = await findEligibleCandidates('booking-1');

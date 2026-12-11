@@ -114,7 +114,7 @@ describe('Booking-hub auto-filter support for Drivers & Vehicles', () => {
         id: 'drv-halim',
         userId: 'u-halim',
         licenseNumber: 'SIM-01',
-        status: DriverStatus.OFFLINE,
+        status: DriverStatus.AVAILABLE,
         homeLocation: halimHub,
         user: { id: 'u-halim', name: 'Budi Halim', phone: '0811' },
         sessions: [],

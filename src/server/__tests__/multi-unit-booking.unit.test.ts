@@ -15,6 +15,8 @@ const db = vi.hoisted(() => ({
   $queryRawUnsafe: vi.fn(),
   location: {
     findFirst: vi.fn(),
+    findMany: vi.fn(),
+    create: vi.fn(),
   },
   user: {
     findUnique: vi.fn(),
@@ -192,6 +194,45 @@ describe('Multi-unit booking packages & single shared Nota Dinas', () => {
       })
     );
     expect(mockNotifyAdmins).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolves the nearest active hub as fallback when operationalLocationId is omitted', async () => {
+    db.location.findMany.mockResolvedValueOnce([
+      { id: 'loc-halim', name: 'Halim', code: '102', isActive: true },
+      { id: 'loc-tegalluar', name: 'Tegalluar Station', code: '402', isActive: true },
+    ]);
+    db.booking.count.mockResolvedValueOnce(5);
+    db.booking.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: 'bk-nn-1',
+      bookingNumber: data.bookingNumber,
+      status: data.status,
+      departureAt: data.departureAt,
+      expectedReturnAt: data.expectedReturnAt,
+      user: { id: picUser.id, name: picUser.name, email: picUser.email, phone: '08123456789', department: 'Umum' },
+      vehicle: null,
+      operationalLocation: { id: 'loc-halim', name: 'Halim', code: '102' },
+    }));
+
+    await createBooking(picUser.id, {
+      pickupLocation: 'Stasiun Halim',
+      destination: 'Stasiun Tegalluar',
+      pickupLat: -6.2443,
+      pickupLng: 106.8863,
+      departureAt: new Date('2026-12-10T08:00:00Z'),
+      expectedReturnAt: new Date('2026-12-10T11:00:00Z'),
+      passengerCount: 2,
+      passengerName: 'Penumpang Uji',
+      passengerPhone: '0811112222',
+      purpose: 'Meeting',
+    });
+
+    expect(db.location.findMany).toHaveBeenCalledWith({ where: { isActive: true } });
+    expect(db.location.create).not.toHaveBeenCalled();
+    expect(db.booking.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ operationalLocationId: 'loc-halim' }),
+      })
+    );
   });
 
   it('syncs 1 uploaded Nota Dinas file across all active sibling units in the booking group', async () => {

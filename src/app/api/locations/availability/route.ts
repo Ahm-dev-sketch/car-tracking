@@ -3,6 +3,8 @@ import { DriverStatus, VehicleStatus } from '@prisma/client';
 import { withErrorHandling, ApiError } from '@/lib/errors';
 import { getSessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
+import { NON_WORKING_ATTENDANCE_STATUSES } from '@/server/attendance/service';
+import { formatWibDateKey, wibDateKeyToUtcDateColumn } from '@/lib/jakarta-time';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +33,12 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
       where: {
         status: DriverStatus.AVAILABLE,
         user: { isActive: true },
+        attendances: {
+          none: {
+            date: wibDateKeyToUtcDateColumn(formatWibDateKey(new Date())),
+            status: { in: Array.from(NON_WORKING_ATTENDANCE_STATUSES) },
+          },
+        },
         OR: [
           { homeLocationId: locationId },
           {

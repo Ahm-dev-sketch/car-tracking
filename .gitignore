@@ -55,3 +55,7 @@ next-env.d.ts
 # tutorial generation
 tutorial-kcic-fleet.mp4
 /scripts/generate-tutorial/
+
+# sensitive: generated credential docs & source master data
+/car-tracking-akun.pdf
+src/app/data/*.xlsx

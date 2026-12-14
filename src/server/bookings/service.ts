@@ -662,15 +662,16 @@ export async function transitionBooking(
     if (!trip) {
       throw new ApiError(409, 'ACTIVE_TRIP_REQUIRED', 'Booking has no matching active trip to complete');
     }
-    // endTrip owns the booking/vehicle/driver/trip locks and lifecycle side effects.
+    // endTrip owns the booking/vehicle/driver/trip locks and lifecycle side effects;
+    // closeTrip internally transitions the booking to PENDING_COMPLETION.
     await endTrip(trip.driverId, trip.id, {}, { ...ctx, actorUserId: ctx?.actorUserId ?? actor.id });
+    const completed = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, include: bookingMutationInclude });
     await logAuditEvent({
-      actorUserId: ctx?.actorUserId ?? actor.id, action: 'booking.completed',
+      actorUserId: ctx?.actorUserId ?? actor.id, action: 'booking.pending_completion',
       entityType: 'Booking', entityId: bookingId, oldValue: { status: from },
-      newValue: { status: BookingStatus.COMPLETED, driverId: trip.driverId },
+      newValue: { status: completed.status, driverId: completed.driverId },
       ip: ctx?.ip, userAgent: ctx?.userAgent,
     });
-    const completed = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, include: bookingMutationInclude });
     await publishEvent({ type: 'booking:update', data: { bookingId, status: completed.status, userId: completed.userId } });
     return completed;
   }
@@ -684,6 +685,12 @@ export async function transitionBooking(
     if (trip) {
       await endTrip(trip.driverId, trip.id, {}, { ...ctx, actorUserId: ctx?.actorUserId ?? actor.id });
       const completed = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, include: bookingMutationInclude });
+      await logAuditEvent({
+        actorUserId: ctx?.actorUserId ?? actor.id, action: 'booking.pending_completion',
+        entityType: 'Booking', entityId: bookingId, oldValue: { status: from },
+        newValue: { status: completed.status, driverId: completed.driverId },
+        ip: ctx?.ip, userAgent: ctx?.userAgent,
+      });
       await publishEvent({ type: 'booking:update', data: { bookingId, status: completed.status, userId: completed.userId } });
       return completed;
     }

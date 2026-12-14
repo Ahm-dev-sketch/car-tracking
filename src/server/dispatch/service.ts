@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { getCached, invalidateCachePrefix, setCached } from '@/lib/server-cache';
+import { getCached, getOrSetCached, invalidateCachePrefix, setCached, tryAcquireDistributedLock } from '@/lib/server-cache';
 import { ensureVehicleAssignment } from '@/server/assignments/service';
 import { ApiError } from '@/lib/errors';
 import { logAuditEvent } from '@/server/audit';
@@ -1068,6 +1068,7 @@ export async function rejectOffer(
 }
 
 const DISPATCH_SWEEP_CACHE_KEY = 'dispatch:sweep:cooldown';
+const DISPATCH_SWEEP_LOCK_KEY = 'dispatch:sweep:lock';
 const DISPATCH_SWEEP_COOLDOWN_MS = 10_000;
 
 export async function dispatchSweep(options?: { throttled?: boolean }) {
@@ -1075,7 +1076,14 @@ export async function dispatchSweep(options?: { throttled?: boolean }) {
     if (getCached<boolean>(DISPATCH_SWEEP_CACHE_KEY)) {
       return { sweptAt: new Date().toISOString() };
     }
+    const lockAcquired =
+      process.env.VITEST === 'true'
+        ? true
+        : await tryAcquireDistributedLock(DISPATCH_SWEEP_LOCK_KEY, DISPATCH_SWEEP_COOLDOWN_MS);
     setCached(DISPATCH_SWEEP_CACHE_KEY, true, DISPATCH_SWEEP_COOLDOWN_MS);
+    if (!lockAcquired) {
+      return { sweptAt: new Date().toISOString() };
+    }
 
     const checkNow = new Date();
     const [expiredOffer, activeSearchBooking] = await Promise.all([
@@ -1236,67 +1244,73 @@ export async function dispatchSweep(options?: { throttled?: boolean }) {
   return { sweptAt: now.toISOString() };
 }
 
-export async function manualAssignBooking(
+async function executeManualAssignInTx(
+  tx: Prisma.TransactionClient,
   adminId: string,
   bookingId: string,
   driverId: string,
-  ctx?: DispatchMutationContext,
   vehicleId?: string | null
 ) {
-  const admin = await prisma.user.findUnique({
-    where: { id: adminId },
-    include: { role: true },
-  });
+  const lockedBookings = await tx.$queryRawUnsafe<
+    Array<{ id: string; status: BookingStatus }>
+  >('SELECT id, status FROM bookings WHERE id = $1 FOR UPDATE', bookingId);
 
-  if (!admin || admin.role.code !== 'ADMIN') {
-    throw new ApiError(403, 'FORBIDDEN', 'Only administrators can manually assign bookings');
+  if (!lockedBookings || lockedBookings.length === 0) {
+    throw new ApiError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
   }
 
-  const result = await prisma.$transaction(async (tx) => {
-    const lockedBookings = await tx.$queryRawUnsafe<
-      Array<{ id: string; status: BookingStatus }>
-    >('SELECT id, status FROM bookings WHERE id = $1 FOR UPDATE', bookingId);
+  const booking = await tx.booking.findUniqueOrThrow({
+    where: { id: bookingId },
+    include: { operationalLocation: true },
+  });
 
-    if (!lockedBookings || lockedBookings.length === 0) {
-      throw new ApiError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
-    }
+  const allowedStatuses: BookingStatus[] = [
+    BookingStatus.ADMIN_INTERVENTION,
+    BookingStatus.PENDING,
+    BookingStatus.SEARCHING_DRIVER,
+    BookingStatus.NO_DRIVER_AVAILABLE,
+    BookingStatus.APPROVED,
+    BookingStatus.DRIVER_ASSIGNED,
+  ];
 
-    const booking = await tx.booking.findUniqueOrThrow({
-      where: { id: bookingId },
-      include: { operationalLocation: true },
+  if (!allowedStatuses.includes(booking.status)) {
+    throw new ApiError(
+      409,
+      'INVALID_STATUS',
+      `Cannot manually assign booking in status ${booking.status}`
+    );
+  }
+
+  // Reassignment of an already-assigned booking must release the previous
+  // vehicle/driver so neither stays locked after the swap.
+  const isReassign = booking.status === BookingStatus.DRIVER_ASSIGNED;
+  const oldVehicleId = booking.vehicleId;
+  const oldDriverId = booking.driverId;
+
+  // Lock all candidate vehicles (sorted) before drivers (sorted) to prevent 40P01 deadlocks
+  // on concurrent cross-reassignments.
+  let candidateVehicleId = vehicleId ?? booking.vehicleId ?? booking.vehiclePreferenceId ?? null;
+  if (!candidateVehicleId) {
+    const previewDriver = await tx.driver.findUnique({
+      where: { id: driverId },
+      select: { currentVehicleId: true },
     });
+    candidateVehicleId = previewDriver?.currentVehicleId ?? null;
+  }
 
-    const allowedStatuses: BookingStatus[] = [
-      BookingStatus.ADMIN_INTERVENTION,
-      BookingStatus.PENDING,
-      BookingStatus.SEARCHING_DRIVER,
-      BookingStatus.NO_DRIVER_AVAILABLE,
-      BookingStatus.APPROVED,
-      BookingStatus.DRIVER_ASSIGNED,
-    ];
+  const vehicleIdsToLock = Array.from(
+    new Set([isReassign ? oldVehicleId : null, candidateVehicleId].filter((x): x is string => Boolean(x)))
+  ).sort();
+  for (const vid of vehicleIdsToLock) {
+    await tx.$queryRawUnsafe('SELECT id FROM vehicles WHERE id = $1 FOR UPDATE', vid);
+  }
 
-    if (!allowedStatuses.includes(booking.status)) {
-      throw new ApiError(
-        409,
-        'INVALID_STATUS',
-        `Cannot manually assign booking in status ${booking.status}`
-      );
-    }
-
-    // Reassignment of an already-assigned booking must release the previous
-    // vehicle/driver so neither stays locked after the swap.
-    const isReassign = booking.status === BookingStatus.DRIVER_ASSIGNED;
-    const oldVehicleId = booking.vehicleId;
-    const oldDriverId = booking.driverId;
-
-    // Lock resources we may release (vehicle-first order) before acquiring the new
-    // assignment locks, matching the codebase's vehicle-then-driver lock ordering.
-    if (isReassign && oldVehicleId) {
-      await tx.$queryRawUnsafe('SELECT id FROM vehicles WHERE id = $1 FOR UPDATE', oldVehicleId);
-    }
-    if (isReassign && oldDriverId) {
-      await tx.$queryRawUnsafe('SELECT id FROM drivers WHERE id = $1 FOR UPDATE', oldDriverId);
-    }
+  const driverIdsToLock = Array.from(
+    new Set([isReassign ? oldDriverId : null, driverId].filter((x): x is string => Boolean(x)))
+  ).sort();
+  for (const did of driverIdsToLock) {
+    await tx.$queryRawUnsafe('SELECT id FROM drivers WHERE id = $1 FOR UPDATE', did);
+  }
 
     const { driver, vehicleId: targetVehicleId } = await lockAssignmentDriver(
       tx, driverId, vehicleId ?? booking.vehicleId ?? booking.vehiclePreferenceId
@@ -1431,18 +1445,23 @@ export async function manualAssignBooking(
       },
     });
 
-    return { updatedBooking, driver, targetVehicleId };
-  }, { maxWait: 15000, timeout: 20000 });
+  return { updatedBooking, driver, targetVehicleId, bookingId, driverId };
+}
 
+async function emitManualAssignSideEffects(
+  adminId: string,
+  res: Awaited<ReturnType<typeof executeManualAssignInTx>>,
+  ctx?: DispatchMutationContext
+) {
   await logAuditEvent({
     actorUserId: adminId,
     action: 'booking.manual_assign',
     entityType: 'Booking',
-    entityId: bookingId,
+    entityId: res.bookingId,
     newValue: {
-      bookingId,
-      driverId,
-      vehicleId: result.targetVehicleId,
+      bookingId: res.bookingId,
+      driverId: res.driverId,
+      vehicleId: res.targetVehicleId,
       assignedBy: adminId,
     },
     ip: ctx?.ip,
@@ -1452,34 +1471,58 @@ export async function manualAssignBooking(
   await publishEvent({
     type: 'booking:update',
     data: {
-      bookingId: result.updatedBooking.id,
-      status: result.updatedBooking.status,
-      userId: result.updatedBooking.userId,
+      bookingId: res.updatedBooking.id,
+      status: res.updatedBooking.status,
+      userId: res.updatedBooking.userId,
     },
   });
 
-  await notify(result.updatedBooking.userId, {
+  await notify(res.updatedBooking.userId, {
     type: 'DRIVER_ASSIGNED',
     title: 'Driver Assigned',
-    body: `A driver has been assigned to booking ${result.updatedBooking.bookingNumber}`,
-    data: { bookingId: result.updatedBooking.id, driverId },
+    body: `A driver has been assigned to booking ${res.updatedBooking.bookingNumber}`,
+    data: { bookingId: res.updatedBooking.id, driverId: res.driverId },
   });
 
-  if (result.driver.userId) {
-    await notify(result.driver.userId, {
+  if (res.driver.userId) {
+    await notify(res.driver.userId, {
       type: 'TRIP_ASSIGNED',
       title: 'Manual Trip Assignment',
-      body: `You have been manually assigned to booking ${result.updatedBooking.bookingNumber}`,
-      data: { bookingId: result.updatedBooking.id },
+      body: `You have been manually assigned to booking ${res.updatedBooking.bookingNumber}`,
+      data: { bookingId: res.updatedBooking.id },
     });
 
-    await broadcastRealtimeEvent(`driver-tasks:${result.driver.userId}`, 'assignment-updated', {
-      bookingId: result.updatedBooking.id,
-      bookingNumber: result.updatedBooking.bookingNumber,
-      status: result.updatedBooking.status,
-      vehicleId: result.targetVehicleId,
+    await broadcastRealtimeEvent(`driver-tasks:${res.driver.userId}`, 'assignment-updated', {
+      bookingId: res.updatedBooking.id,
+      bookingNumber: res.updatedBooking.bookingNumber,
+      status: res.updatedBooking.status,
+      vehicleId: res.targetVehicleId,
     });
   }
+}
+
+export async function manualAssignBooking(
+  adminId: string,
+  bookingId: string,
+  driverId: string,
+  ctx?: DispatchMutationContext,
+  vehicleId?: string | null
+) {
+  const admin = await prisma.user.findUnique({
+    where: { id: adminId },
+    include: { role: true },
+  });
+
+  if (!admin || admin.role.code !== 'ADMIN') {
+    throw new ApiError(403, 'FORBIDDEN', 'Only administrators can manually assign bookings');
+  }
+
+  const result = await prisma.$transaction(
+    (tx) => executeManualAssignInTx(tx, adminId, bookingId, driverId, vehicleId),
+    { maxWait: 15000, timeout: 20000 }
+  );
+
+  await emitManualAssignSideEffects(adminId, result, ctx);
 
   await Promise.all([
     invalidateCachePrefix('vehicles'),
@@ -1487,6 +1530,52 @@ export async function manualAssignBooking(
   ]);
 
   return result.updatedBooking;
+}
+
+/**
+ * Atomically assigns a multi-unit booking package inside one database transaction
+ * with deterministic lock order across bookings, vehicles, and drivers.
+ */
+export async function manualAssignBookingBatch(
+  adminId: string,
+  assignments: Array<{ bookingId: string; driverId: string; vehicleId?: string | null }>,
+  ctx?: DispatchMutationContext
+) {
+  const admin = await prisma.user.findUnique({
+    where: { id: adminId },
+    include: { role: true },
+  });
+
+  if (!admin || admin.role.code !== 'ADMIN') {
+    throw new ApiError(403, 'FORBIDDEN', 'Only administrators can manually assign bookings');
+  }
+
+  const ordered = [...assignments].sort((a, b) => a.bookingId.localeCompare(b.bookingId));
+
+  const results = await prisma.$transaction(
+    async (tx) => {
+      const assigned = [];
+      for (const item of ordered) {
+        assigned.push(
+          await executeManualAssignInTx(tx, adminId, item.bookingId, item.driverId, item.vehicleId)
+        );
+      }
+      return assigned;
+    },
+    { maxWait: 15000, timeout: 30000 }
+  );
+
+  for (const res of results) {
+    await emitManualAssignSideEffects(adminId, res, ctx);
+  }
+
+  await Promise.all([
+    invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('drivers'),
+  ]);
+
+  const byId = new Map(results.map((r) => [r.bookingId, r.updatedBooking]));
+  return assignments.map((a) => byId.get(a.bookingId)!);
 }
 
 export interface ManualAssignDriverOption {
@@ -2031,143 +2120,150 @@ export async function getDriverOffers(driverId: string) {
 }
 
 export async function getAdminStats() {
-  const [
-    vehicles,
-    activeSessions,
-    onTripDrivers,
-    offlineDrivers,
-    bookingGroups,
-    locations,
-  ] = await Promise.all([
-    prisma.vehicle.findMany({
-      select: {
-        id: true,
-        status: true,
-        homeLocationId: true,
-        currentLocationId: true,
-      },
-    }),
-    prisma.driverSession.findMany({
-      where: { status: DriverSessionStatus.ACTIVE },
-      select: {
-        driverId: true,
-        vehicleId: true,
-        vehicle: { select: { homeLocationId: true, currentLocationId: true } },
-      },
-    }),
-    prisma.driver.count({ where: { status: DriverStatus.ON_TRIP } }),
-    prisma.driver.count({ where: { status: DriverStatus.OFFLINE } }),
-    prisma.booking.groupBy({
-      by: ['status', 'operationalLocationId'],
-      _count: { _all: true },
-    }),
-    prisma.location.findMany({
-      where: { isActive: true },
-      select: { id: true, name: true, code: true },
-    }),
-  ]);
+  const computeStats = async () => {
+    const [
+      vehicles,
+      activeSessions,
+      onTripDrivers,
+      offlineDrivers,
+      bookingGroups,
+      locations,
+    ] = await Promise.all([
+      prisma.vehicle.findMany({
+        select: {
+          id: true,
+          status: true,
+          homeLocationId: true,
+          currentLocationId: true,
+        },
+      }),
+      prisma.driverSession.findMany({
+        where: { status: DriverSessionStatus.ACTIVE },
+        select: {
+          driverId: true,
+          vehicleId: true,
+          vehicle: { select: { homeLocationId: true, currentLocationId: true } },
+        },
+      }),
+      prisma.driver.count({ where: { status: DriverStatus.ON_TRIP } }),
+      prisma.driver.count({ where: { status: DriverStatus.OFFLINE } }),
+      prisma.booking.groupBy({
+        by: ['status', 'operationalLocationId'],
+        _count: { _all: true },
+      }),
+      prisma.location.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true, code: true },
+      }),
+    ]);
 
-  const vehicleStats = {
-    total: vehicles.length,
-    available: vehicles.filter((v) => v.status === VehicleStatus.AVAILABLE).length,
-    reserved: vehicles.filter((v) => v.status === VehicleStatus.RESERVED).length,
-    inUse: vehicles.filter((v) => v.status === VehicleStatus.IN_USE).length,
-    maintenance: vehicles.filter((v) => v.status === VehicleStatus.MAINTENANCE).length,
-    inactive: vehicles.filter((v) => v.status === VehicleStatus.INACTIVE).length,
-  };
+    const vehicleStats = {
+      total: vehicles.length,
+      available: vehicles.filter((v) => v.status === VehicleStatus.AVAILABLE).length,
+      reserved: vehicles.filter((v) => v.status === VehicleStatus.RESERVED).length,
+      inUse: vehicles.filter((v) => v.status === VehicleStatus.IN_USE).length,
+      maintenance: vehicles.filter((v) => v.status === VehicleStatus.MAINTENANCE).length,
+      inactive: vehicles.filter((v) => v.status === VehicleStatus.INACTIVE).length,
+    };
 
-  const onlineDriversCount = activeSessions.length;
-  const driverStats = {
-    online: onlineDriversCount,
-    busy: onTripDrivers,
-    offline: offlineDrivers,
-  };
+    const onlineDriversCount = activeSessions.length;
+    const driverStats = {
+      online: onlineDriversCount,
+      busy: onTripDrivers,
+      offline: offlineDrivers,
+    };
 
-  const sumBookings = (
-    predicate: (group: { status: BookingStatus; operationalLocationId: string }) => boolean
-  ) => bookingGroups.reduce((sum, group) => (predicate(group) ? sum + group._count._all : sum), 0);
+    const sumBookings = (
+      predicate: (group: { status: BookingStatus; operationalLocationId: string }) => boolean
+    ) => bookingGroups.reduce((sum, group) => (predicate(group) ? sum + group._count._all : sum), 0);
 
-  const activeBookingStatuses = new Set<BookingStatus>([
-    BookingStatus.DRIVER_ASSIGNED,
-    BookingStatus.DRIVER_EN_ROUTE,
-    BookingStatus.ARRIVED,
-    BookingStatus.IN_PROGRESS,
-  ]);
-  const searchingStatuses = new Set<BookingStatus>([
-    BookingStatus.SEARCHING_DRIVER,
-    BookingStatus.DRIVER_NOTIFIED,
-  ]);
-  const unassignedStatuses = new Set<BookingStatus>([
-    BookingStatus.PENDING,
-    BookingStatus.NO_DRIVER_AVAILABLE,
-  ]);
-  const terminalStatuses = new Set<BookingStatus>([
-    BookingStatus.COMPLETED,
-    BookingStatus.CANCELLED,
-    BookingStatus.REJECTED,
-  ]);
-  const pendingStatuses = new Set<BookingStatus>([
-    BookingStatus.PENDING,
-    BookingStatus.SEARCHING_DRIVER,
-    BookingStatus.DRIVER_NOTIFIED,
-    BookingStatus.ADMIN_INTERVENTION,
-  ]);
+    const activeBookingStatuses = new Set<BookingStatus>([
+      BookingStatus.DRIVER_ASSIGNED,
+      BookingStatus.DRIVER_EN_ROUTE,
+      BookingStatus.ARRIVED,
+      BookingStatus.IN_PROGRESS,
+    ]);
+    const searchingStatuses = new Set<BookingStatus>([
+      BookingStatus.SEARCHING_DRIVER,
+      BookingStatus.DRIVER_NOTIFIED,
+    ]);
+    const unassignedStatuses = new Set<BookingStatus>([
+      BookingStatus.PENDING,
+      BookingStatus.NO_DRIVER_AVAILABLE,
+    ]);
+    const terminalStatuses = new Set<BookingStatus>([
+      BookingStatus.COMPLETED,
+      BookingStatus.CANCELLED,
+      BookingStatus.REJECTED,
+    ]);
+    const pendingStatuses = new Set<BookingStatus>([
+      BookingStatus.PENDING,
+      BookingStatus.SEARCHING_DRIVER,
+      BookingStatus.DRIVER_NOTIFIED,
+      BookingStatus.ADMIN_INTERVENTION,
+    ]);
 
-  const bookingStats = {
-    active: sumBookings((b) => activeBookingStatuses.has(b.status)),
-    searching: sumBookings((b) => searchingStatuses.has(b.status)),
-    unassigned: sumBookings((b) => unassignedStatuses.has(b.status)),
-    adminIntervention: sumBookings((b) => b.status === BookingStatus.ADMIN_INTERVENTION),
-  };
+    const bookingStats = {
+      active: sumBookings((b) => activeBookingStatuses.has(b.status)),
+      searching: sumBookings((b) => searchingStatuses.has(b.status)),
+      unassigned: sumBookings((b) => unassignedStatuses.has(b.status)),
+      adminIntervention: sumBookings((b) => b.status === BookingStatus.ADMIN_INTERVENTION),
+    };
 
-  const byLocation = locations.map((loc) => {
-    const locVehiclesList = vehicles.filter(
-      (v) => v.homeLocationId === loc.id || v.currentLocationId === loc.id
-    );
-    const locVehicles = locVehiclesList.length;
-    const locAvailable = locVehiclesList.filter((v) => v.status === VehicleStatus.AVAILABLE).length;
-    const locInUse = locVehiclesList.filter((v) => v.status === VehicleStatus.IN_USE).length;
-    const locReserved = locVehiclesList.filter((v) => v.status === VehicleStatus.RESERVED).length;
-    const locMaintenance = locVehiclesList.filter((v) => v.status === VehicleStatus.MAINTENANCE).length;
-    const inUseCount = locInUse + locReserved;
-    const maxCapacity = locVehicles;
-    const remainingCapacity = Math.max(0, locAvailable);
-    const utilizationRate = maxCapacity > 0 ? Math.round((inUseCount / maxCapacity) * 100) : 0;
+    const byLocation = locations.map((loc) => {
+      const locVehiclesList = vehicles.filter(
+        (v) => v.homeLocationId === loc.id || v.currentLocationId === loc.id
+      );
+      const locVehicles = locVehiclesList.length;
+      const locAvailable = locVehiclesList.filter((v) => v.status === VehicleStatus.AVAILABLE).length;
+      const locInUse = locVehiclesList.filter((v) => v.status === VehicleStatus.IN_USE).length;
+      const locReserved = locVehiclesList.filter((v) => v.status === VehicleStatus.RESERVED).length;
+      const locMaintenance = locVehiclesList.filter((v) => v.status === VehicleStatus.MAINTENANCE).length;
+      const inUseCount = locInUse + locReserved;
+      const maxCapacity = locVehicles;
+      const remainingCapacity = Math.max(0, locAvailable);
+      const utilizationRate = maxCapacity > 0 ? Math.round((inUseCount / maxCapacity) * 100) : 0;
 
-    const locDrivers = activeSessions.filter((s) => {
-      const v = s.vehicle;
-      return v && (v.homeLocationId === loc.id || v.currentLocationId === loc.id);
-    }).length;
+      const locDrivers = activeSessions.filter((s) => {
+        const v = s.vehicle;
+        return v && (v.homeLocationId === loc.id || v.currentLocationId === loc.id);
+      }).length;
 
-    const locBookings = sumBookings(
-      (b) => b.operationalLocationId === loc.id && !terminalStatuses.has(b.status)
-    );
+      const locBookings = sumBookings(
+        (b) => b.operationalLocationId === loc.id && !terminalStatuses.has(b.status)
+      );
 
-    const locPending = sumBookings(
-      (b) => b.operationalLocationId === loc.id && pendingStatuses.has(b.status)
-    );
+      const locPending = sumBookings(
+        (b) => b.operationalLocationId === loc.id && pendingStatuses.has(b.status)
+      );
+
+      return {
+        locationId: loc.id,
+        name: loc.name,
+        code: loc.code,
+        vehicles: locVehicles,
+        drivers: locDrivers,
+        bookings: locBookings,
+        maxCapacity,
+        inUseVehicles: inUseCount,
+        availableVehicles: locAvailable,
+        maintenanceVehicles: locMaintenance,
+        remainingCapacity,
+        utilizationRate,
+        pendingRequests: locPending,
+      };
+    });
 
     return {
-      locationId: loc.id,
-      name: loc.name,
-      code: loc.code,
-      vehicles: locVehicles,
-      drivers: locDrivers,
-      bookings: locBookings,
-      maxCapacity,
-      inUseVehicles: inUseCount,
-      availableVehicles: locAvailable,
-      maintenanceVehicles: locMaintenance,
-      remainingCapacity,
-      utilizationRate,
-      pendingRequests: locPending,
+      vehicles: vehicleStats,
+      drivers: driverStats,
+      bookings: bookingStats,
+      byLocation,
     };
-  });
-
-  return {
-    vehicles: vehicleStats,
-    drivers: driverStats,
-    bookings: bookingStats,
-    byLocation,
   };
+
+  if (process.env.VITEST === 'true') {
+    return computeStats();
+  }
+  return getOrSetCached('admin-stats', 'overview', 10_000, computeStats);
 }

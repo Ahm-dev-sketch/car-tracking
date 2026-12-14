@@ -28,6 +28,17 @@ export default async function proxy(req: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
+  if (isLoggedIn) {
+    const role = typeof token?.role === 'string' ? token.role.toUpperCase() : 'USER';
+    if (pathname.startsWith('/admin') && role !== 'ADMIN') {
+      const target = role === 'DRIVER' ? '/driver' : '/user';
+      return NextResponse.redirect(new URL(target, req.nextUrl.origin));
+    }
+    if (pathname.startsWith('/driver') && role !== 'DRIVER' && role !== 'ADMIN') {
+      return NextResponse.redirect(new URL('/user', req.nextUrl.origin));
+    }
+  }
+
   return NextResponse.next();
 }
 

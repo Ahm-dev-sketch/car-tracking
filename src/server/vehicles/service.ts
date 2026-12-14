@@ -125,7 +125,7 @@ export async function listVehicles(filters: VehicleQueryFilters) {
     orderBy = { createdAt: sortDir };
   }
 
-  const [total, vehicles] = await Promise.all([
+  const [total, vehicles, grouped] = await Promise.all([
     prisma.vehicle.count({ where }),
     prisma.vehicle.findMany({
       where,
@@ -156,6 +156,9 @@ export async function listVehicles(filters: VehicleQueryFilters) {
         },
       },
     }),
+    typeof prisma.vehicle?.groupBy === 'function'
+      ? prisma.vehicle.groupBy({ by: ['status'], where, _count: { _all: true } })
+      : Promise.resolve([]),
   ]);
 
   const bookings = filters.actor?.role === 'USER' && vehicles.length > 0
@@ -193,8 +196,26 @@ export async function listVehicles(filters: VehicleQueryFilters) {
     };
   });
 
+  const summary = { available: 0, inUse: 0, reserved: 0, maintenance: 0, inactive: 0 };
+  if (Array.isArray(grouped) && grouped.length > 0) {
+    for (const g of grouped) {
+      if (g.status === VehicleStatus.AVAILABLE) summary.available = g._count._all;
+      else if (g.status === VehicleStatus.IN_USE) summary.inUse = g._count._all;
+      else if (g.status === VehicleStatus.RESERVED) summary.reserved = g._count._all;
+      else if (g.status === VehicleStatus.MAINTENANCE) summary.maintenance = g._count._all;
+      else if (g.status === VehicleStatus.INACTIVE) summary.inactive = g._count._all;
+    }
+  } else {
+    summary.available = data.filter((v) => v.status === VehicleStatus.AVAILABLE).length;
+    summary.inUse = data.filter((v) => v.status === VehicleStatus.IN_USE).length;
+    summary.reserved = data.filter((v) => v.status === VehicleStatus.RESERVED).length;
+    summary.maintenance = data.filter((v) => v.status === VehicleStatus.MAINTENANCE).length;
+    summary.inactive = data.filter((v) => v.status === VehicleStatus.INACTIVE).length;
+  }
+
   return {
     data,
+    summary,
     pagination: {
       page,
       limit,

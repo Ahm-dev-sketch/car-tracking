@@ -75,7 +75,7 @@ function createPrismaClient(): PrismaClient {
       // Keep max connections tight per lambda (default 3) so concurrent Vercel instances
       // do not exhaust Supabase / Postgres connection limits.
       max: poolMax,
-      connectionTimeoutMillis: 20000, // 20s timeout tolerance for serverless cold-starts & connection queues
+      connectionTimeoutMillis: 12000, // 12s (< client fetchJson 15s) so DB contention fails fast with structured error instead of stalled requests
       idleTimeoutMillis: isServerless ? 10000 : 15000,
       allowExitOnIdle: isServerless,
     });

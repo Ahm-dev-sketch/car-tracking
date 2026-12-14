@@ -1,7 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import path from 'path';
 import crypto from 'crypto';
-import { mkdir, writeFile } from 'fs/promises';
+import { mkdir, readFile, writeFile } from 'fs/promises';
 
 export interface UploadFileOptions {
   bucket: string;
@@ -41,22 +41,67 @@ export function getStorageSupabaseClient(): SupabaseClient | null {
   });
 }
 
+const PRIVATE_BUCKETS = new Set(['nota-dinas', 'trip-evidence']);
+
+function getPrivateLocalRoot(bucket: string): string {
+  return path.resolve(process.cwd(), '.private-uploads', bucket);
+}
+
 /**
  * Uploads a file to Supabase Storage with graceful auto-bucket creation,
- * local filesystem fallback in non-serverless environments, and detailed error messages.
+ * private local filesystem fallback in non-serverless environments, and detailed error messages.
  */
 async function saveLocally(bucket: string, finalFilename: string, buffer: Buffer): Promise<StorageUploadResult> {
-  const targetDir = path.join(process.cwd(), 'public', 'uploads', bucket);
+  const safeName = path.basename(finalFilename);
+  const targetDir = PRIVATE_BUCKETS.has(bucket)
+    ? getPrivateLocalRoot(bucket)
+    : path.resolve(process.cwd(), 'public', 'uploads', bucket);
   await mkdir(targetDir, { recursive: true });
-  await writeFile(path.join(targetDir, finalFilename), buffer);
-  const localPath = `/uploads/${bucket}/${finalFilename}`;
+  await writeFile(path.join(targetDir, safeName), buffer);
+  const localPath = `/uploads/${bucket}/${safeName}`;
   return {
     success: true,
     publicUrl: localPath,
     storagePath: localPath,
     storageProvider: 'local',
-    filename: finalFilename,
+    filename: safeName,
   };
+}
+
+/**
+ * Safely reads a locally-stored private upload (`.private-uploads/<bucket>/<file>` with legacy fallback
+ * to `public/uploads/<bucket>/<file>`) after strict filename sanitization to prevent path traversal.
+ */
+export async function readLocalPrivateFile(
+  bucket: string,
+  storedRef: string
+): Promise<{ buffer: Buffer; ext: string } | null> {
+  if (!storedRef || storedRef.includes('..') || storedRef.includes('\\')) {
+    return null;
+  }
+  const safeName = path.basename(storedRef);
+  if (!safeName || safeName === '.' || safeName === '..') {
+    return null;
+  }
+
+  const candidateDirs = [
+    getPrivateLocalRoot(bucket),
+    path.resolve(process.cwd(), 'public', 'uploads', bucket),
+  ];
+
+  for (const dir of candidateDirs) {
+    const resolvedPath = path.resolve(dir, safeName);
+    if (!resolvedPath.startsWith(dir + path.sep)) {
+      continue;
+    }
+    try {
+      const buffer = await readFile(resolvedPath);
+      return { buffer, ext: path.extname(safeName).toLowerCase() };
+    } catch {
+      // Try next directory
+    }
+  }
+  return null;
 }
 
 export async function uploadFileToStorage(

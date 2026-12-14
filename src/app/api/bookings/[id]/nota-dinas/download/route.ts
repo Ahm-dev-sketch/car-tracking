@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
-import { getSignedStorageUrl } from '@/server/storage/service';
+import { getSignedStorageUrl, readLocalPrivateFile } from '@/server/storage/service';
 
 export const dynamic = 'force-dynamic';
 
@@ -89,9 +89,36 @@ export async function GET(
       );
     }
 
-    // 6. Local filesystem fallback: redirect to public static asset
+    // 6. Local private filesystem fallback: stream securely after auth check instead of public redirect
     if (booking.notaDinasUrl.startsWith('/uploads/')) {
-      return NextResponse.redirect(new URL(booking.notaDinasUrl, req.url));
+      const local = await readLocalPrivateFile('nota-dinas', booking.notaDinasUrl);
+      if (!local) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Berkas Nota Dinas tidak ditemukan',
+            error: { code: 'NOT_FOUND', message: 'Local file not found' },
+          },
+          { status: 404 }
+        );
+      }
+      const contentType =
+        local.ext === '.pdf'
+          ? 'application/pdf'
+          : local.ext === '.png'
+          ? 'image/png'
+          : local.ext === '.webp'
+          ? 'image/webp'
+          : 'image/jpeg';
+      return new NextResponse(new Uint8Array(local.buffer), {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Content-Disposition': `inline; filename="nota-dinas${local.ext || '.pdf'}"`,
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
     }
 
     // 7. Supabase object key: sign a short-lived URL
@@ -109,15 +136,14 @@ export async function GET(
 
     return NextResponse.redirect(signedUrl);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Internal server error';
     console.error('[Download Nota Dinas Error]:', error);
     return NextResponse.json(
       {
         success: false,
-        message: error instanceof Error ? error.message : 'Terjadi kesalahan internal server saat mengunduh Nota Dinas',
+        message: 'Terjadi kesalahan internal server saat mengunduh Nota Dinas',
         error: {
           code: 'INTERNAL_ERROR',
-          message,
+          message: 'Internal server error',
         },
       },
       { status: 500 }

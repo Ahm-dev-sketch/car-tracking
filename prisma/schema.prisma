@@ -126,7 +126,7 @@ enum WaitStatus {
 model Location {
   id        String   @id @default(cuid())
   name      String
-  code      String
+  code      String   @unique
   latitude  Float?   @map("latitude")
   longitude Float?   @map("longitude")
   isActive  Boolean  @default(true) @map("is_active")
@@ -140,7 +140,6 @@ model Location {
   relocationsFrom            VehicleRelocation[] @relation("RelocationFromLocation")
   relocationsTo              VehicleRelocation[] @relation("RelocationToLocation")
 
-  @@index([code])
   @@map("locations")
 }
 
@@ -242,6 +241,7 @@ model Driver {
   attendances      DriverAttendance[]
 
   @@index([homeLocationId])
+  @@index([status], map: "drivers_status_idx")
   @@map("drivers")
 }
 
@@ -258,6 +258,8 @@ model VehicleAssignment {
 
   @@index([driverId])
   @@index([vehicleId])
+  @@index([vehicleId, unassignedAt], map: "vehicle_assignments_vehicle_id_unassigned_at_idx")
+  @@index([driverId, unassignedAt], map: "vehicle_assignments_driver_id_unassigned_at_idx")
   @@map("vehicle_assignments")
 }
 
@@ -325,6 +327,11 @@ model Booking {
 
   @@index([status, departureAt])
   @@index([userId])
+  @@index([userId, createdAt(sort: Desc)], map: "bookings_user_id_created_at_idx")
+  @@index([createdAt(sort: Desc)], map: "bookings_created_at_idx")
+  @@index([departureAt, expectedReturnAt], map: "bookings_departure_at_expected_return_at_idx")
+  @@index([status, operationalLocationId], map: "bookings_status_operational_location_id_idx")
+  @@index([waitStatus], map: "bookings_wait_status_idx")
   @@index([userId, status, rejectionSeenAt], map: "bookings_user_id_status_rejection_seen_at_idx")
   @@index([vehicleId, departureAt, expectedReturnAt])
   @@index([operationalLocationId])
@@ -390,6 +397,8 @@ model Trip {
   @@index([driverId, startedAt(sort: Desc)])
   @@index([bookingId])
   @@index([driverId, status], map: "trips_driver_id_status_idx")
+  @@index([vehicleId, status], map: "trips_vehicle_id_status_idx")
+  @@index([status, startedAt(sort: Desc)], map: "trips_status_started_at_idx")
   @@index([bookingId, status], map: "trips_booking_id_status_idx")
   @@map("trips")
 }
@@ -410,6 +419,8 @@ model FleetChatMessage {
   @@index([bookingId, createdAt(sort: Asc)])
   @@index([tripId, createdAt(sort: Asc)])
   @@index([senderId, receiverId])
+  @@index([bookingId, scope, createdAt(sort: Asc)], map: "fleet_chat_messages_booking_id_scope_created_at_idx")
+  @@index([bookingId, scope, isRead], map: "fleet_chat_messages_booking_id_scope_is_read_idx")
   @@map("fleet_chat_messages")
 }
 
@@ -499,6 +510,8 @@ model DriverSession {
 
   @@index([driverId, status])
   @@index([vehicleId])
+  @@index([status], map: "driver_sessions_status_idx")
+  @@index([vehicleId, status], map: "driver_sessions_vehicle_id_status_idx")
   @@map("driver_sessions")
 }
 
@@ -548,4 +561,22 @@ model DriverAttendance {
   @@index([date])
   @@index([status, date])
   @@map("driver_attendances")
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(cuid())
+  key            String
+  scope          String
+  userId         String   @map("user_id")
+  requestHash    String?  @map("request_hash")
+  status         String   @default("PROCESSING")
+  responseStatus Int?     @map("response_status")
+  responseBody   Json?    @map("response_body")
+  expiresAt      DateTime @map("expires_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@unique([key, scope, userId])
+  @@index([expiresAt])
+  @@map("idempotency_records")
 }

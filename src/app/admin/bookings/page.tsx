@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
@@ -28,6 +28,7 @@ import {
   isLastMinuteBooking,
 } from '@/lib/booking-time';
 import { isAdminChatOpen } from '@/lib/booking-status';
+import { readErrorMessage, safeJson, isOfflineError } from '@/lib/fetch-json';
 import {
   saveSnapshot,
   getSnapshot,
@@ -168,7 +169,16 @@ function AdminBookingsContent() {
   const currentUserName = session?.user?.name || 'Admin Dispatch';
 
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
+  const [bookingSummary, setBookingSummary] = useState<{
+    totalAll: number;
+    awaitingAdmin: number;
+    adminPendingAction: number;
+    adminActiveFleet: number;
+    completionReady: number;
+    completionAwaitingUpload: number;
+  } | null>(null);
   const [locations, setLocations] = useState<LocationOption[]>([]);
+  const assigningRef = useRef(false);
   const [totalRecords, setTotalRecords] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
@@ -372,17 +382,28 @@ interface UnitAssignDraft {
 
       const res = await fetch(`/api/bookings?${params.toString()}`);
       if (res.ok) {
-        const json = await res.json();
-        const list: AdminBooking[] = json.data || [];
+        const json = await safeJson<{
+          data?: AdminBooking[];
+          summary?: {
+            totalAll: number;
+            awaitingAdmin: number;
+            adminPendingAction: number;
+            adminActiveFleet: number;
+            completionReady: number;
+            completionAwaitingUpload: number;
+          };
+          pagination?: { total?: number; totalPages?: number };
+        }>(res);
+        const list: AdminBooking[] = json?.data || [];
         setBookings(list);
-        setTotalRecords(json.pagination?.total ?? list.length);
-        setTotalPages(json.pagination?.totalPages ?? 1);
+        setBookingSummary(json?.summary ?? null);
+        setTotalRecords(json?.pagination?.total ?? list.length);
+        setTotalPages(json?.pagination?.totalPages ?? 1);
         setPage(targetPage);
         await saveSnapshot('admin_bookings', list);
         window.dispatchEvent(new Event('bookings:changed'));
       } else {
-        const err = await res.json();
-        setApiError(err.error?.message || t.adminPages.bookings.failedLoad);
+        setApiError(await readErrorMessage(res, t.adminPages.bookings.failedLoad));
       }
     } catch {
       const cached = await getSnapshot<AdminBooking[]>('admin_bookings');
@@ -657,7 +678,8 @@ interface UnitAssignDraft {
   };
 
   const handleManualAssign = async (driverId: string, vehicleId?: string) => {
-    if (!interventionBooking) return;
+    if (!interventionBooking || assigningRef.current) return;
+    assigningRef.current = true;
     setAssigningCandidateId(driverId);
     setInterventionError(null);
 
@@ -701,9 +723,17 @@ interface UnitAssignDraft {
       applyOptimisticAssign();
       setSuccessMessage(t.adminPages.bookings.offlineSavedQueue);
       setInterventionBooking(null);
+      assigningRef.current = false;
       setAssigningCandidateId(null);
       return;
     }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25_000);
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `assign-${bookingId}-${Date.now()}`;
 
     try {
       const payload: { driverId: string; vehicleId?: string } = { driverId };
@@ -713,28 +743,41 @@ interface UnitAssignDraft {
 
       const res = await fetch(`/api/admin/bookings/${bookingId}/manual-assign`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
 
       if (res.ok) {
         setInterventionBooking(null);
         fetchBookings(page);
       } else {
-        const err = await res.json();
-        setInterventionError(err.error?.message || t.adminPages.bookings.failedAssign);
+        setInterventionError(await readErrorMessage(res, t.adminPages.bookings.failedAssign));
       }
-    } catch {
-      await enqueueOfflineAction('ADMIN_ASSIGN_BOOKING', {
-        endpoint: `/api/admin/bookings/${bookingId}/manual-assign`,
-        method: 'POST',
-        payload: { driverId, vehicleId: chosenVehicle },
-        bookingId,
-      });
-      applyOptimisticAssign();
-      setSuccessMessage(t.adminPages.bookings.offlineSavedQueue);
-      setInterventionBooking(null);
+    } catch (err) {
+      if (isOfflineError(err)) {
+        await enqueueOfflineAction('ADMIN_ASSIGN_BOOKING', {
+          endpoint: `/api/admin/bookings/${bookingId}/manual-assign`,
+          method: 'POST',
+          payload: { driverId, vehicleId: chosenVehicle },
+          bookingId,
+        });
+        applyOptimisticAssign();
+        setSuccessMessage(t.adminPages.bookings.offlineSavedQueue);
+        setInterventionBooking(null);
+      } else {
+        setInterventionError(
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Penugasan timeout. Muat ulang data booking sebelum mencoba lagi.'
+            : t.adminPages.bookings.failedAssign
+        );
+      }
     } finally {
+      clearTimeout(timeoutId);
+      assigningRef.current = false;
       setAssigningCandidateId(null);
     }
   };
@@ -742,14 +785,25 @@ interface UnitAssignDraft {
   const handleBatchAssign = async (
     assignments: Array<{ bookingId: string; driverId: string; vehicleId: string }>
   ) => {
-    if (!interventionBooking || assignments.length === 0) return;
+    if (!interventionBooking || assignments.length === 0 || assigningRef.current) return;
+    assigningRef.current = true;
     setAssigningCandidateId('batch');
     setInterventionError(null);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25_000);
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `batch-assign-${interventionBooking.id}-${Date.now()}`;
 
     try {
       const res = await fetch(`/api/admin/bookings/${interventionBooking.id}/manual-assign`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
         body: JSON.stringify(
           assignments.length === 1
             ? {
@@ -758,9 +812,9 @@ interface UnitAssignDraft {
               }
             : { assignments }
         ),
+        signal: controller.signal,
       });
 
-      const json = await res.json().catch(() => null);
       if (res.ok) {
         setInterventionBooking(null);
         if (assignments.length > 1) {
@@ -773,11 +827,17 @@ interface UnitAssignDraft {
         }
         void fetchBookings(page);
       } else {
-        setInterventionError(json?.error?.message || t.adminPages.bookings.failedAssign);
+        setInterventionError(await readErrorMessage(res, t.adminPages.bookings.failedAssign));
       }
-    } catch {
-      setInterventionError(t.adminPages.bookings.failedAssign);
+    } catch (err) {
+      setInterventionError(
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Penugasan paket timeout. Periksa daftar booking sebelum mengulang.'
+          : t.adminPages.bookings.failedAssign
+      );
     } finally {
+      clearTimeout(timeoutId);
+      assigningRef.current = false;
       setAssigningCandidateId(null);
     }
   };
@@ -872,12 +932,16 @@ interface UnitAssignDraft {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ approveGroup }),
       });
-      const json = await res.json();
       if (!res.ok) {
-        setApiError(json.error?.message || t.adminPages.bookings.failedApproveCompletion);
+        setApiError(await readErrorMessage(res, t.adminPages.bookings.failedApproveCompletion));
         return;
       }
-      const updated = json.data;
+      const json = await safeJson<{ data?: Partial<AdminBooking> & { id: string; groupCode?: string | null; bookingNumber?: string } }>(res);
+      const updated = json?.data;
+      if (!updated) {
+        setApiError(t.adminPages.bookings.failedApproveCompletion);
+        return;
+      }
       if (approveGroup) {
         void fetchBookings(page);
       } else {
@@ -914,12 +978,16 @@ interface UnitAssignDraft {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason: rejectReason.trim() }),
       });
-      const json = await res.json();
       if (!res.ok) {
-        setRejectError(json.error?.message || t.adminPages.bookings.failedRejectNota);
+        setRejectError(await readErrorMessage(res, t.adminPages.bookings.failedRejectNota));
         return;
       }
-      const updated = json.data;
+      const json = await safeJson<{ data?: Partial<AdminBooking> & { id: string } }>(res);
+      const updated = json?.data;
+      if (!updated) {
+        setRejectError(t.adminPages.bookings.failedRejectNota);
+        return;
+      }
       setBookings((prev) =>
         prev.map((b) => (b.id === updated.id ? { ...b, ...updated } : b))
       );
@@ -1488,20 +1556,29 @@ interface UnitAssignDraft {
     },
   ];
 
-  const pendingCount = bookings.filter((b) => b.status === 'PENDING' || b.status === 'ADMIN_INTERVENTION').length;
-  const awaitingAdminApprovalCount = bookings.filter((b) => b.status === 'PENDING').length;
-  const activeCount = bookings.filter((b) =>
-    ['SEARCHING_DRIVER', 'DRIVER_NOTIFIED', 'DRIVER_ASSIGNED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(b.status)
-  ).length;
+  const pendingCount =
+    bookingSummary?.adminPendingAction ??
+    bookings.filter((b) => b.status === 'PENDING' || b.status === 'ADMIN_INTERVENTION').length;
+  const awaitingAdminApprovalCount =
+    bookingSummary?.awaitingAdmin ?? bookings.filter((b) => b.status === 'PENDING').length;
+  const activeCount =
+    bookingSummary?.adminActiveFleet ??
+    bookings.filter((b) =>
+      ['SEARCHING_DRIVER', 'DRIVER_NOTIFIED', 'DRIVER_ASSIGNED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(b.status)
+    ).length;
   // Verification-ready mirrors the nav action-required query (PENDING_COMPLETION
   // + notaDinasUrl + no rejection). The sub-count is not-yet-uploaded only, so
   // neither number can inflate the admin's actionable queue.
-  const completionReadyCount = bookings.filter(
-    (b) => b.status === 'PENDING_COMPLETION' && Boolean(b.notaDinasUrl) && !b.rejectedReason
-  ).length;
-  const completionAwaitingUploadCount = bookings.filter(
-    (b) => b.status === 'PENDING_COMPLETION' && !b.notaDinasUrl
-  ).length;
+  const completionReadyCount =
+    bookingSummary?.completionReady ??
+    bookings.filter(
+      (b) => b.status === 'PENDING_COMPLETION' && Boolean(b.notaDinasUrl) && !b.rejectedReason
+    ).length;
+  const completionAwaitingUploadCount =
+    bookingSummary?.completionAwaitingUpload ??
+    bookings.filter(
+      (b) => b.status === 'PENDING_COMPLETION' && !b.notaDinasUrl
+    ).length;
 
   return (
     <div className="space-y-6">

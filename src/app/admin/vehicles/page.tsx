@@ -18,6 +18,7 @@ import { formatBookingDateTime } from '@/lib/booking-time';
 import { FleetUtilizationPanel } from '@/components/admin/FleetUtilizationPanel';
 import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
+import { readErrorMessage, safeJson } from '@/lib/fetch-json';
 
 interface OperationalLocation {
   id: string;
@@ -123,6 +124,13 @@ function AdminVehiclesContent() {
   const [vehicles, setVehicles] = useState<VehicleItem[]>([]);
   const [locations, setLocations] = useState<OperationalLocation[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
+  const [vehicleSummary, setVehicleSummary] = useState<{
+    available: number;
+    inUse: number;
+    reserved: number;
+    maintenance: number;
+    inactive: number;
+  } | null>(null);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState(searchParams.get('search') || '');
@@ -238,17 +246,23 @@ function AdminVehiclesContent() {
 
       const res = await fetch(`/api/vehicles?${params.toString()}`);
       if (res.ok) {
-        const json = await res.json();
-        if (!json.warning) {
+        const json = await safeJson<{
+          data?: VehicleItem[];
+          vehicles?: VehicleItem[];
+          summary?: { available: number; inUse: number; reserved: number; maintenance: number; inactive: number };
+          pagination?: { total?: number; totalPages?: number };
+          warning?: unknown;
+        }>(res);
+        if (json && !json.warning) {
           const list = json.data || json.vehicles || [];
           setVehicles(list);
+          setVehicleSummary(json.summary ?? null);
           setTotalRecords(json.pagination?.total ?? list.length);
           setTotalPages(json.pagination?.totalPages ?? 1);
           setPage(targetPage);
         }
       } else if (!isSilent) {
-        const err = await res.json();
-        setApiError(err.error?.message || t.adminPages.vehicles.failedLoad);
+        setApiError(await readErrorMessage(res, t.adminPages.vehicles.failedLoad));
       }
     } catch {
       if (!isSilent) setApiError(t.adminPages.vehicles.networkLoadError);
@@ -445,8 +459,7 @@ function AdminVehiclesContent() {
         setIsModalOpen(false);
         fetchVehicles(page);
       } else {
-        const err = await res.json();
-        setFormError(err.error?.message || t.common.genericError);
+        setFormError(await readErrorMessage(res, t.common.genericError));
       }
     } catch {
       setFormError(t.common.networkError);
@@ -466,8 +479,7 @@ function AdminVehiclesContent() {
         setDeactivatingVehicle(null);
         fetchVehicles(page);
       } else {
-        const err = await res.json();
-        setApiError(err.error?.message || t.adminPages.vehicles.failedDeactivate);
+        setApiError(await readErrorMessage(res, t.adminPages.vehicles.failedDeactivate));
       }
     } catch {
       setApiError(t.adminPages.vehicles.networkDeactivateError);
@@ -506,8 +518,7 @@ function AdminVehiclesContent() {
         setAssigningVehicle(null);
         fetchVehicles(page);
       } else {
-        const err = await res.json();
-        setAssignError(err.error?.message || t.common.genericError);
+        setAssignError(await readErrorMessage(res, t.common.genericError));
       }
     } catch {
       setAssignError(t.common.networkError);
@@ -607,17 +618,17 @@ function AdminVehiclesContent() {
           startImmediately: relocateStartImmediately,
         }),
       });
-      const json = await res.json();
       if (res.ok) {
+        const json = await safeJson<{ data?: { relocationCode?: string } }>(res);
         setIsRelocateModalOpen(false);
-        const createdCode = json.data?.relocationCode || '';
+        const createdCode = json?.data?.relocationCode || '';
         setActionNotice(
           format(t.adminPages.vehicles.relocationCreatedToast, { code: createdCode })
         );
         handleTabChange('relocations');
         void fetchVehicles(page, true);
       } else {
-        setRelocateError(json.error?.message || t.common.genericError);
+        setRelocateError(await readErrorMessage(res, t.common.genericError));
       }
     } catch {
       setRelocateError(t.common.networkError);
@@ -646,7 +657,6 @@ function AdminVehiclesContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ driverId: startRelocationDriverId }),
       });
-      const json = await res.json();
       if (res.ok) {
         const startedCode = startingRelocation.relocationCode;
         setStartingRelocation(null);
@@ -656,7 +666,7 @@ function AdminVehiclesContent() {
         void fetchRelocations(relocationPage);
         void fetchVehicles(page, true);
       } else {
-        setStartRelocationError(json.error?.message || t.common.genericError);
+        setStartRelocationError(await readErrorMessage(res, t.common.genericError));
       }
     } catch {
       setStartRelocationError(t.common.networkError);
@@ -675,7 +685,6 @@ function AdminVehiclesContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       });
-      const json = await res.json();
       if (res.ok) {
         const completedCode = completingRelocation.relocationCode;
         setCompletingRelocation(null);
@@ -685,7 +694,7 @@ function AdminVehiclesContent() {
         void fetchRelocations(relocationPage);
         void fetchVehicles(page, true);
       } else {
-        setApiError(json.error?.message || t.common.genericError);
+        setApiError(await readErrorMessage(res, t.common.genericError));
       }
     } catch {
       setApiError(t.common.networkError);
@@ -704,7 +713,6 @@ function AdminVehiclesContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       });
-      const json = await res.json();
       if (res.ok) {
         const cancelledCode = cancellingRelocation.relocationCode;
         setCancellingRelocation(null);
@@ -714,7 +722,7 @@ function AdminVehiclesContent() {
         void fetchRelocations(relocationPage);
         void fetchVehicles(page, true);
       } else {
-        setApiError(json.error?.message || t.common.genericError);
+        setApiError(await readErrorMessage(res, t.common.genericError));
       }
     } catch {
       setApiError(t.common.networkError);
@@ -940,9 +948,12 @@ function AdminVehiclesContent() {
     },
   ];
 
-  const availableCount = vehicles.filter((v) => v.status === 'AVAILABLE').length;
-  const inUseCount = vehicles.filter((v) => v.status === 'RESERVED' || v.status === 'IN_USE').length;
-  const maintenanceCount = vehicles.filter((v) => v.status === 'MAINTENANCE').length;
+  const availableCount = vehicleSummary?.available ?? vehicles.filter((v) => v.status === 'AVAILABLE').length;
+  const inUseCount =
+    vehicleSummary !== null
+      ? vehicleSummary.reserved + vehicleSummary.inUse
+      : vehicles.filter((v) => v.status === 'RESERVED' || v.status === 'IN_USE').length;
+  const maintenanceCount = vehicleSummary?.maintenance ?? vehicles.filter((v) => v.status === 'MAINTENANCE').length;
 
   const relocationInTransitCount = relocations.filter((r) => r.status === 'IN_TRANSIT').length;
   const relocationScheduledCount = relocations.filter((r) => r.status === 'SCHEDULED').length;

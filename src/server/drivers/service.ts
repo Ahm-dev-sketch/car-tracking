@@ -343,6 +343,7 @@ export async function updateDriver(
   await Promise.all([
     invalidateCachePrefix('drivers'),
     invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('auth-user'),
   ]);
 
   return updated;
@@ -429,6 +430,7 @@ export async function deactivateDriver(
   await Promise.all([
     invalidateCachePrefix('drivers'),
     invalidateCachePrefix('vehicles'),
+    invalidateCachePrefix('auth-user'),
   ]);
 
   return result;
@@ -489,7 +491,7 @@ export async function listDrivers(filters: DriverQueryFilters) {
     orderBy = { createdAt: sortDir };
   }
 
-  const [total, drivers] = await Promise.all([
+  const [total, drivers, grouped] = await Promise.all([
     prisma.driver.count({ where }),
     prisma.driver.findMany({
       where,
@@ -530,6 +532,9 @@ export async function listDrivers(filters: DriverQueryFilters) {
         },
       },
     }),
+    typeof prisma.driver?.groupBy === 'function'
+      ? prisma.driver.groupBy({ by: ['status'], where, _count: { _all: true } })
+      : Promise.resolve([]),
   ]);
 
   const data = drivers.map((d) => {
@@ -542,8 +547,22 @@ export async function listDrivers(filters: DriverQueryFilters) {
     };
   });
 
+  const summary = { available: 0, onTrip: 0, offline: 0 };
+  if (Array.isArray(grouped) && grouped.length > 0) {
+    for (const g of grouped) {
+      if (g.status === DriverStatus.AVAILABLE) summary.available = g._count._all;
+      else if (g.status === DriverStatus.ON_TRIP) summary.onTrip = g._count._all;
+      else if (g.status === DriverStatus.OFFLINE) summary.offline = g._count._all;
+    }
+  } else {
+    summary.available = data.filter((d) => d.status === DriverStatus.AVAILABLE).length;
+    summary.onTrip = data.filter((d) => d.status === DriverStatus.ON_TRIP).length;
+    summary.offline = data.filter((d) => d.status === DriverStatus.OFFLINE).length;
+  }
+
   return {
     data,
+    summary,
     pagination: {
       page,
       limit,

@@ -125,7 +125,7 @@ export const POST = withRateLimit(
           { status: 200 }
         );
       }
-      throw new ApiError(500, 'TRACKING_INGEST_ERROR', message);
+      throw new ApiError(500, 'TRACKING_INGEST_ERROR', 'Failed to ingest GPS locations');
     }
   }),
   {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling } from '@/lib/errors';
+import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
 import { getSessionUser, requireRole } from '@/lib/auth-guard';
 import { getClientContext } from '@/lib/request-context';
 import { driverSelfStatusSchema } from '@/lib/validation';
@@ -27,5 +28,11 @@ async function handleStatusUpdate(req: NextRequest): Promise<Response> {
   return NextResponse.json({ success: true, data });
 }
 
-export const POST = withErrorHandling(handleStatusUpdate);
-export const PATCH = withErrorHandling(handleStatusUpdate);
+export const POST = withRateLimit(
+  withErrorHandling(handleStatusUpdate),
+  RATE_LIMIT_CONFIG.DRIVER_STATUS
+);
+export const PATCH = withRateLimit(
+  withErrorHandling(handleStatusUpdate),
+  RATE_LIMIT_CONFIG.DRIVER_STATUS
+);

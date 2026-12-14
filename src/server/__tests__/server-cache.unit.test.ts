@@ -254,13 +254,14 @@ describe('server-cache (L1 in-memory + L2 Upstash Redis + route invalidation)', 
     ]);
 
     // 1. Locations: cached on second call
-    await getLocations();
-    await getLocations();
+    const locReq = () => new NextRequest('http://localhost/api/locations');
+    const routeCtx = { params: Promise.resolve({}) } as never;
+    await getLocations(locReq(), routeCtx);
+    await getLocations(locReq(), routeCtx);
     expect(mocks.locationFindMany).toHaveBeenCalledTimes(1);
 
     // 2. Vehicles: cached on second call for ADMIN, but USER scope does not reuse ADMIN cache
     const vehReq = () => new NextRequest('http://localhost/api/vehicles?page=1&limit=10');
-    const routeCtx = { params: Promise.resolve({}) } as never;
     const adminRes1 = await getVehicles(vehReq(), routeCtx);
     const adminRes2 = await getVehicles(vehReq(), routeCtx);
     expect((await adminRes1.json()).data).toHaveLength(1);

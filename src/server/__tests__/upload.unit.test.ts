@@ -146,7 +146,9 @@ describe('POST /api/upload', () => {
       role: { code: 'ADMIN' },
     });
 
-    const imgBlob = new Blob([new Uint8Array(1024)], { type: 'image/png' });
+    const pngBytes = new Uint8Array(1024);
+    pngBytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    const imgBlob = new Blob([pngBytes], { type: 'image/png' });
     const file = new File([imgBlob], 'car.png', { type: 'image/png' });
 
     const formData = new FormData();

@@ -3,6 +3,7 @@ import { withErrorHandling, ApiError } from '@/lib/errors';
 import { getSessionUser } from '@/lib/auth-guard';
 import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
 import { getClientContext } from '@/lib/request-context';
+import { extractIdempotencyKey, executeWithIdempotency } from '@/lib/idempotency';
 import { createBookingSchema, bookingQuerySchema } from '@/lib/validation';
 import { createBooking, listBookings } from '@/server/bookings/service';
 import { dispatchSweep } from '@/server/dispatch/service';
@@ -80,21 +81,30 @@ export const POST = withRateLimit(
     const validated = createBookingSchema.parse(body);
 
     const ctx = getClientContext(req, user.id);
-    const booking = await createBooking(
-      user.id,
-      {
-        ...validated,
-        status: BookingStatus.PENDING,
-      },
-      ctx
-    );
+    const idempotencyKey = extractIdempotencyKey(req);
 
-    return NextResponse.json(
-      {
-        data: booking,
+    const outcome = await executeWithIdempotency({
+      key: idempotencyKey,
+      scope: 'BOOKING_CREATE',
+      userId: user.id,
+      payload: body,
+      execute: async () => {
+        const booking = await createBooking(
+          user.id,
+          {
+            ...validated,
+            status: BookingStatus.PENDING,
+          },
+          ctx
+        );
+        return { status: 201, body: { data: booking } };
       },
-      { status: 201 }
-    );
+    });
+
+    return NextResponse.json(outcome.body, {
+      status: outcome.status,
+      headers: outcome.replayed ? { 'X-Idempotent-Replay': 'true' } : undefined,
+    });
   }),
   RATE_LIMIT_CONFIG.BOOKING_CREATE
 );

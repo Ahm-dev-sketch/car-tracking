@@ -38,7 +38,8 @@ async function broadcastLocationToSupabase(event: ServerRealtimeEvent): Promise<
     return;
   }
 
-  // Strip driverPhone from shared broadcast topics; authenticated REST responses supply authorized phone numbers.
+  // Strip PII and trip itinerary details from shared Supabase broadcast channels;
+  // authenticated REST `/api/tracking/live` supplies driverName, driverPhone, plateNumber, and trip routes.
   const sanitizedPayload: LocationUpdateData = {
     vehicleId: event.data.vehicleId,
     lat: event.data.lat,
@@ -49,10 +50,6 @@ async function broadcastLocationToSupabase(event: ServerRealtimeEvent): Promise<
     recordedAt: event.data.recordedAt,
     receivedAt: event.data.receivedAt,
     movement: event.data.movement,
-    driverName: event.data.driverName ?? null,
-    plateNumber: event.data.plateNumber ?? null,
-    tripOrigin: event.data.tripOrigin ?? null,
-    tripDestination: event.data.tripDestination ?? null,
   };
 
   try {

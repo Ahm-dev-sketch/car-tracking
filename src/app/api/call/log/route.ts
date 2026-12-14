@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling, ApiError } from '@/lib/errors';
+import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
 import { getSessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
@@ -17,7 +18,8 @@ const callLogSchema = z.object({
   message: z.string().trim().optional().nullable(),
 });
 
-export const POST = withErrorHandling(async (req: NextRequest) => {
+export const POST = withRateLimit(
+  withErrorHandling(async (req: NextRequest) => {
   const user = await getSessionUser();
   const body = await req.json();
   const validated = callLogSchema.parse(body);
@@ -203,5 +205,7 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
     },
     { status: 201 }
   );
-});
+  }),
+  RATE_LIMIT_CONFIG.CALL_LOG
+);
 

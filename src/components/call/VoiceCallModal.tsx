@@ -59,6 +59,16 @@ export function VoiceCallModal({
     getSinkIdSupportedServer
   );
 
+  // Lock background scroll while VoiceCallModal is active
+  useEffect(() => {
+    if (callStatus === 'idle') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [callStatus]);
+
   // Reset speaker state when call terminates
   useEffect(() => {
     if (callStatus === 'idle' || callStatus === 'ended') {
@@ -173,7 +183,7 @@ export function VoiceCallModal({
   const controlLabel = 'text-[11px] font-medium text-slate-500';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
       <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white text-center">
         {/* Crimson state rule: the only brand colour on this surface */}
         <div

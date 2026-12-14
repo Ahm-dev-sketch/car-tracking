@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling, ApiError } from '@/lib/errors';
+import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
 import { getSessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { broadcastRealtimeEvent } from '@/server/realtime/supabase-broadcast';
@@ -23,6 +24,12 @@ const sendMessageSchema = z.object({
   scope: z.enum(['ADMIN_USER', 'DRIVER_USER']).optional(),
   message: z.string().trim().min(1, 'Pesan tidak boleh kosong').max(1000),
   senderName: z.string().trim().optional(),
+});
+
+const patchChatSchema = z.object({
+  bookingId: z.string().trim().min(1).optional().nullable(),
+  tripId: z.string().trim().min(1).optional().nullable(),
+  scope: z.enum(['ADMIN_USER', 'DRIVER_USER']).optional(),
 });
 
 interface ResolvedBooking {
@@ -194,85 +201,87 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   }
 });
 
-export const POST = withErrorHandling(async (req: NextRequest) => {
-  const user = await getSessionUser();
-  const body = await req.json();
-  const validated = sendMessageSchema.parse(body);
+export const POST = withRateLimit(
+  withErrorHandling(async (req: NextRequest) => {
+    const user = await getSessionUser();
+    const body = await req.json();
+    const validated = sendMessageSchema.parse(body);
 
-  const { bookingId: bid, tripId: canonicalTripId, booking, allowedScopes } = await authorizeChat(
-    user,
-    validated.bookingId,
-    validated.tripId
-  );
+    const { bookingId: bid, tripId: canonicalTripId, booking, allowedScopes } = await authorizeChat(
+      user,
+      validated.bookingId,
+      validated.tripId
+    );
 
-  const senderName = validated.senderName || user.name || 'User';
-  // senderRole is derived server-side; a session user can never be SYSTEM.
-  const senderRole = user.role;
-  // Authoritative scope: ADMIN/DRIVER are pinned, USER must choose a valid one.
-  const scope = resolveWriteScope(user.role, validated.scope, allowedScopes);
+    const senderName = user.name?.trim() || validated.senderName || 'User';
+    // senderRole is derived server-side; a session user can never be SYSTEM.
+    const senderRole = user.role;
+    // Authoritative scope: ADMIN/DRIVER are pinned, USER must choose a valid one.
+    const scope = resolveWriteScope(user.role, validated.scope, allowedScopes);
 
-  // Auto-link bookingId -> tripId (store the active trip when omitted). The
-  // active trip is scoped to `bid`, so it always belongs to the canonical booking.
-  let tid = canonicalTripId;
-  if (!tid) {
-    try {
-      const activeTrip = await prisma.trip.findFirst({
-        where: { bookingId: bid, status: 'ACTIVE' },
-        select: { id: true },
+    // Auto-link bookingId -> tripId (store the active trip when omitted). The
+    // active trip is scoped to `bid`, so it always belongs to the canonical booking.
+    let tid = canonicalTripId;
+    if (!tid) {
+      try {
+        const activeTrip = await prisma.trip.findFirst({
+          where: { bookingId: bid, status: 'ACTIVE' },
+          select: { id: true },
+        });
+        if (activeTrip) tid = activeTrip.id;
+      } catch {
+        // ignore link resolution errors
+      }
+    }
+
+    // receiverId is a best-effort hint derived from role + scope (never trusted).
+    const resolvedReceiverId = deriveReceiverId(user.role, scope, booking);
+
+    // Presence: only drivers have an online/offline state via an ACTIVE session.
+    let delivered = true;
+    if (resolvedReceiverId) {
+      const d = await prisma.driver.findFirst({
+        where: { OR: [{ userId: resolvedReceiverId }, { id: resolvedReceiverId }] },
+        select: { sessions: { where: { status: 'ACTIVE' }, select: { id: true }, take: 1 } },
       });
-      if (activeTrip) tid = activeTrip.id;
-    } catch {
-      // ignore link resolution errors
+      if (d) {
+        delivered = d.sessions.length > 0;
+      }
     }
-  }
 
-  // receiverId is a best-effort hint derived from role + scope (never trusted).
-  const resolvedReceiverId = deriveReceiverId(user.role, scope, booking);
-
-  // Presence: only drivers have an online/offline state via an ACTIVE session.
-  let delivered = true;
-  if (resolvedReceiverId) {
-    const d = await prisma.driver.findFirst({
-      where: { OR: [{ userId: resolvedReceiverId }, { id: resolvedReceiverId }] },
-      select: { sessions: { where: { status: 'ACTIVE' }, select: { id: true }, take: 1 } },
-    });
-    if (d) {
-      delivered = d.sessions.length > 0;
+    let saved;
+    try {
+      saved = await prisma.fleetChatMessage.create({
+        data: {
+          bookingId: bid,
+          tripId: tid,
+          senderId: user.id,
+          senderName,
+          senderRole,
+          receiverId: resolvedReceiverId,
+          scope,
+          message: validated.message,
+          isRead: false,
+        },
+      });
+    } catch (err: unknown) {
+      console.error('[Chat Messages API] POST:', err);
+      throw new ApiError(503, 'CHAT_UNAVAILABLE', 'Pesan tidak dapat disimpan. Coba lagi.');
     }
-  }
 
-  let saved;
-  try {
-    saved = await prisma.fleetChatMessage.create({
-      data: {
-        bookingId: bid,
-        tripId: tid,
-        senderId: user.id,
-        senderName,
-        senderRole,
-        receiverId: resolvedReceiverId,
-        scope,
-        message: validated.message,
-        isRead: false,
-      },
-    });
-  } catch (err: unknown) {
-    console.error('[Chat Messages API] POST:', err);
-    throw new ApiError(503, 'CHAT_UNAVAILABLE', 'Pesan tidak dapat disimpan. Coba lagi.');
-  }
+    // Best-effort broadcast (unreliable; persistence + delivered is source of truth)
+    await broadcastRealtimeEvent(`chat:booking-${bid}:${scope}`, 'new-message', saved);
 
-  // Best-effort broadcast (unreliable; persistence + delivered is source of truth)
-  await broadcastRealtimeEvent(`chat:booking-${bid}:${scope}`, 'new-message', saved);
-
-  return NextResponse.json({ data: saved, delivered }, { status: 201 });
-});
+    return NextResponse.json({ data: saved, delivered }, { status: 201 });
+  }),
+  RATE_LIMIT_CONFIG.CHAT_MESSAGE
+);
 
 export const PATCH = withErrorHandling(async (req: NextRequest) => {
   const user = await getSessionUser();
-  const body = await req.json().catch(() => ({}));
-  const bookingId = body.bookingId;
-  const tripId = body.tripId;
-  const scopeParam = body.scope;
+  const rawBody = await req.json().catch(() => ({}));
+  const parsed = patchChatSchema.parse(rawBody);
+  const { bookingId, tripId, scope: scopeParam } = parsed;
 
   if (!bookingId && !tripId) {
     return NextResponse.json(

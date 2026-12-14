@@ -68,6 +68,7 @@ interface FleetMapProps {
   zoom?: number;
   className?: string;
   routePoints?: RoutePoint[];
+  scrollWheelZoom?: boolean;
 }
 
 /* Flat 2.0 chrome for Leaflet UI. Leaflet renders popups/tooltips outside React,
@@ -599,6 +600,7 @@ export default function FleetMap({
   zoom = 13,
   className = 'h-[500px] w-full',
   routePoints,
+  scrollWheelZoom = false,
 }: FleetMapProps) {
   useEffect(() => {
     injectMapChrome();
@@ -630,7 +632,7 @@ export default function FleetMap({
       <MapContainer
         center={mapCenter}
         zoom={zoom}
-        scrollWheelZoom={true}
+        scrollWheelZoom={scrollWheelZoom}
         className="h-full w-full z-0"
       >
         <TileLayer

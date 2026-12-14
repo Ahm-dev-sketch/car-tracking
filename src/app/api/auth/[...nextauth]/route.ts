@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { handlers } from '@/auth';
-import { getClientIp, rateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
+import { getClientIp, rateLimitAsync, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
 
 export const { GET } = handlers;
 
@@ -27,13 +27,21 @@ export async function POST(req: NextRequest) {
     }
 
     const ip = getClientIp(req);
-    const result = rateLimit({
-      key: `login:${email}:${ip}`,
-      limit: RATE_LIMIT_CONFIG.LOGIN.limit,
-      windowMs: RATE_LIMIT_CONFIG.LOGIN.windowMs,
-    });
+    const [accountResult, ipResult] = await Promise.all([
+      rateLimitAsync({
+        key: `login:${email}:${ip}`,
+        limit: RATE_LIMIT_CONFIG.LOGIN.limit,
+        windowMs: RATE_LIMIT_CONFIG.LOGIN.windowMs,
+      }),
+      rateLimitAsync({
+        key: `login:ip:${ip}`,
+        limit: RATE_LIMIT_CONFIG.LOGIN_IP.limit,
+        windowMs: RATE_LIMIT_CONFIG.LOGIN_IP.windowMs,
+      }),
+    ]);
 
-    if (!result.success) {
+    const blocked = !accountResult.success ? accountResult : !ipResult.success ? ipResult : null;
+    if (blocked) {
       return NextResponse.json(
         {
           error: {
@@ -44,7 +52,7 @@ export async function POST(req: NextRequest) {
         {
           status: 429,
           headers: {
-            'Retry-After': Math.ceil(result.resetMs / 1000).toString(),
+            'Retry-After': Math.ceil(blocked.resetMs / 1000).toString(),
           },
         }
       );

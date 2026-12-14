@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/auth-guard';
 import { withErrorHandling, ApiError } from '@/lib/errors';
 import { prisma } from '@/lib/prisma';
-import { getSignedStorageUrl } from '@/server/storage/service';
+import { getSignedStorageUrl, readLocalPrivateFile } from '@/server/storage/service';
+import { isValidScopedEvidenceRef } from '@/lib/file-validation';
 
 export const dynamic = 'force-dynamic';
 
 export const GET = withErrorHandling(
   async (
-    req: NextRequest,
+    _req: NextRequest,
     context: { params: Promise<{ id: string; phase: string }> }
   ) => {
     const user = await getSessionUser();
@@ -43,11 +44,36 @@ export const GET = withErrorHandling(
       throw new ApiError(404, 'EVIDENCE_NOT_FOUND', 'Dashboard meter proof photo not found');
     }
 
-    if (storedUrl.startsWith('/uploads/')) {
-      return NextResponse.redirect(new URL(storedUrl, req.url));
+    if (
+      !isValidScopedEvidenceRef(storedUrl, {
+        bookingId: trip.bookingId,
+        tripId: trip.id,
+        driverUserId: trip.driver.userId,
+      })
+    ) {
+      throw new ApiError(403, 'INVALID_EVIDENCE_REF', 'Invalid or unauthorized evidence reference');
     }
-    if (/^https?:\/\//i.test(storedUrl)) {
-      return NextResponse.redirect(storedUrl);
+
+    if (storedUrl.startsWith('/uploads/')) {
+      const local = await readLocalPrivateFile('trip-evidence', storedUrl);
+      if (!local) {
+        throw new ApiError(404, 'EVIDENCE_NOT_FOUND', 'Evidence file not found');
+      }
+      const contentType =
+        local.ext === '.png'
+          ? 'image/png'
+          : local.ext === '.webp'
+          ? 'image/webp'
+          : 'image/jpeg';
+      return new NextResponse(new Uint8Array(local.buffer), {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Content-Disposition': `inline; filename="evidence-${phase}${local.ext || '.jpg'}"`,
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
     }
 
     const signedUrl = await getSignedStorageUrl('trip-evidence', storedUrl, 300);

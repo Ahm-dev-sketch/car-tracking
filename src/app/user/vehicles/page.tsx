@@ -14,6 +14,7 @@ import { BookingModal, LocationOption } from '@/components/booking/BookingModal'
 import { Icon } from '@/components/ui/Icon';
 import { MotionBentoCard } from '@/components/ui/MotionBentoCard';
 import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
+import { readErrorMessage, safeJson } from '@/lib/fetch-json';
 
 interface VehicleLocation {
   id: string;
@@ -128,15 +129,18 @@ function UserVehiclesContent() {
 
       const res = await fetch(`/api/vehicles?${params.toString()}`);
       if (res.ok) {
-        const json = await res.json();
-        const list = json.data || json.vehicles || [];
+        const json = await safeJson<{
+          data?: Vehicle[];
+          vehicles?: Vehicle[];
+          pagination?: { total?: number; totalPages?: number };
+        }>(res);
+        const list = json?.data || json?.vehicles || [];
         setVehicles(list);
-        setTotalRecords(json.pagination?.total ?? list.length);
-        setTotalPages(json.pagination?.totalPages ?? 1);
+        setTotalRecords(json?.pagination?.total ?? list.length);
+        setTotalPages(json?.pagination?.totalPages ?? 1);
         setPage(targetPage);
       } else {
-        const err = await res.json();
-        setApiError(err.error?.message || t.userPages.vehicles.failedLoad);
+        setApiError(await readErrorMessage(res, t.userPages.vehicles.failedLoad));
       }
     } catch {
       setApiError(t.userPages.vehicles.networkError);

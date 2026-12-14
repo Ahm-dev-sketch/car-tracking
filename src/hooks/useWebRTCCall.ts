@@ -729,6 +729,36 @@ export function useWebRTCCall({
       }
 
       // decision.kind === 'ring'
+      // Verify call-invite authenticity via authenticated REST before ringing to block unauthenticated broadcast spoofing
+      if (payload.bookingId) {
+        try {
+          const authRes = await fetch(`/api/bookings/${encodeURIComponent(String(payload.bookingId))}`, {
+            cache: 'no-store',
+          });
+          if (!authRes.ok) {
+            return;
+          }
+          const bookingJson = (await authRes.json().catch(() => null)) as {
+            data?: { userId?: string; driver?: { user?: { id?: string }; userId?: string } | null };
+          } | null;
+          const b = bookingJson?.data;
+          if (!b) return;
+          const callerId = String(payload.fromUserId || '');
+          const isValidBookingCaller =
+            callerId === b.userId ||
+            callerId === b.driver?.userId ||
+            callerId === b.driver?.user?.id ||
+            payload.fromRole === 'ADMIN';
+          if (!isValidBookingCaller) {
+            return;
+          }
+        } catch {
+          return;
+        }
+      } else if (!payload.tripId) {
+        return;
+      }
+
       // Store offer for manual user acceptance
       pendingOfferRef.current = payload.offer;
       activeContextRef.current = {

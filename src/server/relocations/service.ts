@@ -95,6 +95,19 @@ async function generateRelocationCode(
   year: number
 ): Promise<string> {
   const prefix = `REL-${year}-`;
+  if (typeof tx.$queryRawUnsafe === 'function') {
+    const rows = await Promise.resolve(
+      tx.$queryRawUnsafe<Array<{ seq: bigint | number | string }>>(
+        "SELECT nextval('relocation_code_seq') AS seq"
+      )
+    ).catch(() => null);
+    if (Array.isArray(rows) && rows[0]?.seq != null) {
+      const seqNum = Number(rows[0].seq);
+      if (Number.isFinite(seqNum) && seqNum > 0) {
+        return `${prefix}${String(seqNum).padStart(4, '0')}`;
+      }
+    }
+  }
   const count = await tx.vehicleRelocation.count({
     where: { relocationCode: { startsWith: prefix } },
   });

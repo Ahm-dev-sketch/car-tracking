@@ -579,34 +579,59 @@ export function DriverAttendancePanel() {
         {!data?.historyRows.length ? (
           <div className="py-10 text-center text-xs text-slate-500">{a.emptyHistory}</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-2.5">{a.colDate}</th>
-                  <th className="px-4 py-2.5">{a.colDay}</th>
-                  <th className="px-4 py-2.5">{a.colDriver}</th>
-                  <th className="px-4 py-2.5">{a.colStatusInput}</th>
-                  <th className="px-4 py-2.5">{a.colNotes}</th>
-                  <th className="px-4 py-2.5">{a.colRecordedBy}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {data.historyRows.slice(0, 50).map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-2.5 font-mono text-slate-700 tabular-nums">{log.date}</td>
-                    <td className="px-4 py-2.5 text-slate-600">{log.dayName}</td>
-                    <td className="px-4 py-2.5 font-semibold text-slate-900">{log.driverName}</td>
-                    <td className="px-4 py-2.5">
-                      <StatusBadge status={log.status} />
-                    </td>
-                    <td className="px-4 py-2.5 text-slate-600">{log.notes || '—'}</td>
-                    <td className="px-4 py-2.5 text-slate-500">{log.recordedByName}</td>
+          <>
+            {/* Mobile card fallback for Period Log History */}
+            <div className="divide-y divide-slate-100 lg:hidden">
+              {data.historyRows.slice(0, 50).map((log) => (
+                <div key={log.id} className="space-y-2 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-900">{log.driverName}</p>
+                      <p className="font-mono text-xs text-slate-500 tabular-nums">
+                        {log.date} · {log.dayName}
+                      </p>
+                    </div>
+                    <StatusBadge status={log.status} />
+                  </div>
+                  {log.notes ? (
+                    <p className="text-xs text-slate-600">{log.notes}</p>
+                  ) : null}
+                  <p className="text-[11px] text-slate-500">
+                    {a.colRecordedBy}: {log.recordedByName}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden overflow-x-auto lg:block">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2.5">{a.colDate}</th>
+                    <th className="px-4 py-2.5">{a.colDay}</th>
+                    <th className="px-4 py-2.5">{a.colDriver}</th>
+                    <th className="px-4 py-2.5">{a.colStatusInput}</th>
+                    <th className="px-4 py-2.5">{a.colNotes}</th>
+                    <th className="px-4 py-2.5">{a.colRecordedBy}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.historyRows.slice(0, 50).map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2.5 font-mono text-slate-700 tabular-nums">{log.date}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{log.dayName}</td>
+                      <td className="px-4 py-2.5 font-semibold text-slate-900">{log.driverName}</td>
+                      <td className="px-4 py-2.5">
+                        <StatusBadge status={log.status} />
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-600">{log.notes || '—'}</td>
+                      <td className="px-4 py-2.5 text-slate-500">{log.recordedByName}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
     </div>

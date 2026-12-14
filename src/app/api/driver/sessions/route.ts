@@ -70,27 +70,28 @@ export const POST = withRateLimit(
         if (error.status >= 500) {
           console.error('[Driver Session Error]:', error);
         }
+        const safeMessage = error.status >= 500 ? 'Internal server error' : error.message;
         return NextResponse.json(
           {
             success: false,
             error: {
               code: error.code,
-              message: error.message,
+              message: safeMessage,
             },
-            message: error.message,
+            message: safeMessage,
           },
           { status: error.status }
         );
       }
-      const message = error instanceof Error ? error.message : 'Failed to start driver session';
+      console.error('[Driver Session Start Error]:', error);
       return NextResponse.json(
         {
           success: false,
           error: {
             code: 'SESSION_START_FAILED',
-            message,
+            message: 'Failed to start driver session',
           },
-          message,
+          message: 'Failed to start driver session',
         },
         { status: 400 }
       );
@@ -99,4 +100,7 @@ export const POST = withRateLimit(
   RATE_LIMIT_CONFIG.DRIVER_SESSION
 );
 
-export const PATCH = withErrorHandling(handleEndCurrentDriverSession);
+export const PATCH = withRateLimit(
+  withErrorHandling(handleEndCurrentDriverSession),
+  RATE_LIMIT_CONFIG.DRIVER_SESSION
+);

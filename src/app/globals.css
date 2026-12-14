@@ -658,7 +658,7 @@ p { text-wrap: pretty; }
 
 @media (max-width: 767px) {
   input, select, textarea { font-size: 16px !important; }
-  .app-main :where(button) { min-height: 2.75rem; }
+  .app-main :where(button:not([data-compact-btn]):not(.size-7):not(.size-8):not(.h-7):not(.h-8)) { min-height: 2.75rem; }
   .app-main :where([class~="text-[10px]"]) { font-size: 0.6875rem; }
   .app-main :where([class~="text-[11px]"]) { font-size: 0.75rem; }
   .app-main :where(form.flex) { min-width: 0; }

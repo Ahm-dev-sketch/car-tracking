@@ -12,6 +12,7 @@ import { Icon } from '@/components/ui/Icon';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateRole } from '@/lib/i18n';
 import { KCIC_DEPARTMENTS } from '@/lib/departments';
+import { readErrorMessage, safeJson } from '@/lib/fetch-json';
 
 interface UserItem {
   id: string;
@@ -37,6 +38,13 @@ interface RoleItem {
 export default function AdminUsersPage() {
   const { locale, t, format } = useTranslation();
   const [users, setUsers] = useState<UserItem[]>([]);
+  const [userSummary, setUserSummary] = useState<{
+    totalAll: number;
+    active: number;
+    admin: number;
+    driver: number;
+    activeDepartmentPics: Array<{ id: string; name: string; email: string; department: string | null }>;
+  } | null>(null);
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -95,15 +103,25 @@ export default function AdminUsersPage() {
 
       const res = await fetch(`/api/admin/users?${params.toString()}`);
       if (res.ok) {
-        const json = await res.json();
-        const list: UserItem[] = json.data || [];
+        const json = await safeJson<{
+          data?: UserItem[];
+          summary?: {
+            totalAll: number;
+            active: number;
+            admin: number;
+            driver: number;
+            activeDepartmentPics: Array<{ id: string; name: string; email: string; department: string | null }>;
+          };
+          pagination?: { total?: number; totalPages?: number };
+        }>(res);
+        const list: UserItem[] = json?.data || [];
         setUsers(list);
-        setTotalRecords(json.pagination?.total ?? list.length);
-        setTotalPages(json.pagination?.totalPages ?? 1);
+        setUserSummary(json?.summary ?? null);
+        setTotalRecords(json?.pagination?.total ?? list.length);
+        setTotalPages(json?.pagination?.totalPages ?? 1);
         setPage(targetPage);
       } else {
-        const err = await res.json();
-        setApiError(err.error?.message || t.adminPages.users.failedLoad);
+        setApiError(await readErrorMessage(res, t.adminPages.users.failedLoad));
       }
     } catch {
       setApiError(t.adminPages.users.networkLoadError);
@@ -159,11 +177,17 @@ export default function AdminUsersPage() {
     deptValue: string,
     roleIdValue: string,
     excludeId?: string
-  ): UserItem | undefined => {
+  ): { id: string; name: string; email: string } | undefined => {
     const trimmed = deptValue.trim().toLowerCase();
     if (!trimmed) return undefined;
     const roleObj = roles.find((r) => r.id === roleIdValue);
     if (roleObj && roleObj.code !== 'USER') return undefined;
+    if (userSummary?.activeDepartmentPics) {
+      const globalMatch = userSummary.activeDepartmentPics.find(
+        (u) => u.id !== excludeId && (u.department || '').trim().toLowerCase() === trimmed
+      );
+      if (globalMatch) return globalMatch;
+    }
     return users.find(
       (u) =>
         u.id !== excludeId &&
@@ -197,8 +221,7 @@ export default function AdminUsersPage() {
         setIsCreateOpen(false);
         fetchUsers(1);
       } else {
-        const err = await res.json();
-        setCreateError(err.error?.message || t.common.genericError);
+        setCreateError(await readErrorMessage(res, t.common.genericError));
       }
     } catch {
       setCreateError(t.common.networkError);
@@ -230,8 +253,7 @@ export default function AdminUsersPage() {
         setEditingUser(null);
         fetchUsers(page);
       } else {
-        const err = await res.json();
-        setEditError(err.error?.message || t.common.genericError);
+        setEditError(await readErrorMessage(res, t.common.genericError));
       }
     } catch {
       setEditError(t.common.networkError);
@@ -257,8 +279,7 @@ export default function AdminUsersPage() {
         setResettingUser(null);
         setNewPassword('');
       } else {
-        const err = await res.json();
-        setResetError(err.error?.message || t.adminPages.users.failedResetPassword);
+        setResetError(await readErrorMessage(res, t.adminPages.users.failedResetPassword));
       }
     } catch {
       setResetError(t.adminPages.users.networkResetPassword);
@@ -282,8 +303,7 @@ export default function AdminUsersPage() {
         setTogglingUser(null);
         fetchUsers(page);
       } else {
-        const err = await res.json();
-        setApiError(err.error?.message || t.adminPages.users.failedUpdateStatus);
+        setApiError(await readErrorMessage(res, t.adminPages.users.failedUpdateStatus));
       }
     } catch {
       setApiError(t.adminPages.users.networkUpdateStatus);
@@ -396,9 +416,9 @@ export default function AdminUsersPage() {
     },
   ];
 
-  const activeCount = users.filter((u) => u.isActive).length;
-  const adminCount = users.filter((u) => u.role.code === 'ADMIN').length;
-  const driverCount = users.filter((u) => u.role.code === 'DRIVER').length;
+  const activeCount = userSummary?.active ?? users.filter((u) => u.isActive).length;
+  const adminCount = userSummary?.admin ?? users.filter((u) => u.role.code === 'ADMIN').length;
+  const driverCount = userSummary?.driver ?? users.filter((u) => u.role.code === 'DRIVER').length;
 
   return (
     <div className="space-y-6">

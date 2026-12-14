@@ -219,95 +219,130 @@ export async function processOfflineQueue(opts?: { onSyncComplete?: () => void }
     return { processed: 0, remaining: getOfflineQueueCount(), droppedPermanent: 0 };
   }
 
-  flushing = true;
-  const initialCount = getOfflineQueueCount();
-  let processed = 0;
-  let droppedPermanent = 0;
-
-  try {
-    const queue = readQueue();
-    const map = readTripMap();
-    const i = 0;
-
-    while (i < queue.length) {
-      const original = queue[i];
-      const item: OfflineAction = { ...original };
-      if (item.payload != null && typeof item.payload === 'object') {
-        item.payload = Array.isArray(item.payload)
-          ? [...(item.payload as unknown[])]
-          : { ...(item.payload as Record<string, unknown>) };
-      }
-
-      // Rewrite temp trip id -> real trip id before sending.
-      const oldTripId = item.tripId;
-      if (oldTripId != null && map[oldTripId] != null) {
-        const mapped = map[oldTripId];
-        item.endpoint = item.endpoint.split(oldTripId).join(mapped);
-        item.tripId = mapped;
-        if (item.payload != null && typeof item.payload === 'object' && !Array.isArray(item.payload)) {
-          const p = item.payload as Record<string, unknown>;
-          if (p.tripId === oldTripId) p.tripId = mapped;
-        }
-      }
-
-      let res: Response;
-      try {
-        res = await fetch(item.endpoint, {
-          method: item.method,
-          headers: { 'Content-Type': 'application/json' },
-          body: item.method === 'GET' ? undefined : JSON.stringify(item.payload),
-        });
-      } catch {
-        break; // transient network error: stop, keep current + remaining.
-      }
-
-      if (res.ok) {
-        queue.splice(i, 1);
-        processed++;
-        if (item.type === 'DRIVER_START_TRIP') {
-          const body: unknown = await res.json().catch(() => null);
-          const parsed = body as null | { data?: { id?: unknown }; id?: unknown };
-          const realId = parsed?.data?.id ?? parsed?.id;
-          const key = item.tempTripId ?? item.tripId;
-          if (realId && key != null) {
-            map[key] = String(realId);
-          }
-        }
-        continue;
-      }
-
-      const status = res.status;
-      if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
-        queue.splice(i, 1); // permanent: drop, continue to next.
-        droppedPermanent++;
-        continue;
-      }
-
-      break; // transient (>=500, 408, 429).
-    }
-
-    writeQueue(queue);
-    writeTripMap(map);
-
-    const remaining = queue.length;
-    const shouldDispatch = processed >= 1 || (initialCount > 0 && remaining === 0);
+  const runFlush = async (): Promise<ProcessResult> => {
+    flushing = true;
+    const initialCount = getOfflineQueueCount();
+    let processed = 0;
+    let droppedPermanent = 0;
 
     try {
-      opts?.onSyncComplete?.();
-    } catch {
-      // Ignore callback errors.
-    }
+      const queue = readQueue();
+      const map = readTripMap();
+      const i = 0;
 
-    if (shouldDispatch && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
-      try {
-        window.dispatchEvent(new CustomEvent('offline-sync:complete'));
-      } catch {
-        // Ignore dispatch errors.
+      while (i < queue.length) {
+        const original = queue[i];
+        const item: OfflineAction = { ...original };
+        if (item.payload != null && typeof item.payload === 'object') {
+          item.payload = Array.isArray(item.payload)
+            ? [...(item.payload as unknown[])]
+            : { ...(item.payload as Record<string, unknown>) };
+        }
+
+        // Rewrite temp trip id -> real trip id before sending.
+        const oldTripId = item.tripId;
+        if (oldTripId != null && map[oldTripId] != null) {
+          const mapped = map[oldTripId];
+          item.endpoint = item.endpoint.split(oldTripId).join(mapped);
+          item.tripId = mapped;
+          if (item.payload != null && typeof item.payload === 'object' && !Array.isArray(item.payload)) {
+            const p = item.payload as Record<string, unknown>;
+            if (p.tripId === oldTripId) p.tripId = mapped;
+          }
+        }
+
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (
+          item.method === 'POST' &&
+          (item.type === 'USER_CREATE_BOOKING' || item.type === 'ADMIN_ASSIGN_BOOKING')
+        ) {
+          headers['Idempotency-Key'] = item.id;
+        }
+
+        let res: Response;
+        try {
+          res = await fetch(item.endpoint, {
+            method: item.method,
+            headers,
+            body: item.method === 'GET' ? undefined : JSON.stringify(item.payload),
+          });
+        } catch {
+          break; // transient network error: stop, keep current + remaining.
+        }
+
+        if (res.ok) {
+          queue.splice(i, 1);
+          processed++;
+          if (item.type === 'DRIVER_START_TRIP') {
+            const body: unknown = await res.json().catch(() => null);
+            const parsed = body as null | { data?: { id?: unknown }; id?: unknown };
+            const realId = parsed?.data?.id ?? parsed?.id;
+            const key = item.tempTripId ?? item.tripId;
+            if (realId && key != null) {
+              map[key] = String(realId);
+            }
+          }
+          continue;
+        }
+
+        const status = res.status;
+        if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          queue.splice(i, 1); // permanent: drop, continue to next.
+          droppedPermanent++;
+          continue;
+        }
+
+        break; // transient (>=500, 408, 429).
       }
-    }
 
-    return { processed, remaining, droppedPermanent };
-  } finally {
-    flushing = false;
+      writeQueue(queue);
+      writeTripMap(map);
+
+      const remaining = queue.length;
+      const shouldDispatch = processed >= 1 || (initialCount > 0 && remaining === 0);
+
+      try {
+        opts?.onSyncComplete?.();
+      } catch {
+        // Ignore callback errors.
+      }
+
+      if (shouldDispatch && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+        try {
+          window.dispatchEvent(new CustomEvent('offline-sync:complete'));
+        } catch {
+          // Ignore dispatch errors.
+        }
+      }
+
+      return { processed, remaining, droppedPermanent };
+    } finally {
+      flushing = false;
+    }
+  };
+
+  // Serialize replay across browser tabs when Web Locks API is available
+  const navLocks =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & {
+          locks?: {
+            request: (
+              name: string,
+              opts: { ifAvailable?: boolean },
+              cb: (lock: unknown) => Promise<ProcessResult>
+            ) => Promise<ProcessResult>;
+          };
+        }).locks
+      : undefined;
+
+  if (navLocks && typeof navLocks.request === 'function') {
+    return navLocks.request('kcic_offline_sync_flush', { ifAvailable: true }, async (lock) => {
+      if (!lock) {
+        return { processed: 0, remaining: getOfflineQueueCount(), droppedPermanent: 0 };
+      }
+      return runFlush();
+    });
   }
+
+  return runFlush();
 }

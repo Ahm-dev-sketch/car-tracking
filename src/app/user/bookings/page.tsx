@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
@@ -25,6 +25,7 @@ import {
 } from '@/lib/booking-time';
 import { DRIVER_CHAT_STATUSES, isAdminChatOpen } from '@/lib/booking-status';
 import { saveSnapshot, getSnapshot, getOfflineQueue, processOfflineQueue } from '@/lib/offline-sync';
+import { readErrorMessage, safeJson } from '@/lib/fetch-json';
 import {
   clearPendingRejectedAcks,
   enqueuePendingRejectedAck,
@@ -183,6 +184,13 @@ function UserBookingsContent() {
     return () => clearTimeout(timer);
   }, [status]);
   const [totalRecords, setTotalRecords] = useState(0);
+  const [bookingSummary, setBookingSummary] = useState<{
+    awaitingAdmin: number;
+    userSearching: number;
+    userActive: number;
+    needUpload: number;
+    completionReady: number;
+  } | null>(null);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
 
@@ -316,6 +324,7 @@ function UserBookingsContent() {
   const [uploadBooking, setUploadBooking] = useState<Booking | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const uploadingRef = useRef(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Fetch locations (5-minute cached client fetch with offline fallback)
@@ -404,8 +413,18 @@ function UserBookingsContent() {
 
       const res = await fetch(`/api/bookings?${params.toString()}`);
       if (res.ok) {
-        const json = await res.json();
-        const rawList: Booking[] = json.data || [];
+        const json = await safeJson<{
+          data?: Booking[];
+          summary?: {
+            awaitingAdmin: number;
+            userSearching: number;
+            userActive: number;
+            needUpload: number;
+            completionReady: number;
+          };
+          pagination?: { total?: number; totalPages?: number };
+        }>(res);
+        const rawList: Booking[] = json?.data || [];
         const localSeenSet = new Set(currentUserId ? getSeenRejectedIds(currentUserId) : []);
         const list = rawList.map((b) =>
           b.status === 'REJECTED' && !b.rejectionSeenAt && localSeenSet.has(b.id)
@@ -414,12 +433,12 @@ function UserBookingsContent() {
         );
         saveSnapshot('user_bookings', list);
         setBookings(mergePendingOffline(list));
-        setTotalRecords(json.pagination?.total ?? list.length);
-        setTotalPages(json.pagination?.totalPages ?? 1);
+        setBookingSummary(json?.summary ?? null);
+        setTotalRecords(json?.pagination?.total ?? list.length);
+        setTotalPages(json?.pagination?.totalPages ?? 1);
         setPage(targetPage);
       } else {
-        const err = await res.json();
-        setApiError(err.error?.message || t.userPages.bookings.failedLoad);
+        setApiError(await readErrorMessage(res, t.userPages.bookings.failedLoad));
       }
     } catch {
       applySnapshot();
@@ -596,9 +615,12 @@ function UserBookingsContent() {
   };
 
   const handleUploadNotaDinas = async () => {
-    if (!uploadBooking || !uploadFile) return;
+    if (!uploadBooking || !uploadFile || uploadingRef.current) return;
+    uploadingRef.current = true;
     setIsUploading(true);
     setUploadError(null);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30_000);
     try {
       const formData = new FormData();
       formData.append('file', uploadFile);
@@ -606,6 +628,7 @@ function UserBookingsContent() {
       const res = await fetch(`/api/bookings/${uploadBooking.id}/nota-dinas`, {
         method: 'POST',
         body: formData,
+        signal: controller.signal,
       });
 
       let json: { success?: boolean; message?: string; error?: { message?: string }; data?: Partial<Booking> & { id?: string } } | null = null;
@@ -688,8 +711,16 @@ function UserBookingsContent() {
       setUploadFile(null);
     } catch (err: unknown) {
       console.error('[Upload Nota Dinas UI Error]:', err);
-      setUploadError(err instanceof Error ? err.message : t.userPages.bookings.uploadNetworkError);
+      setUploadError(
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Unggahan Nota Dinas timeout. Periksa koneksi lalu coba lagi.'
+          : err instanceof Error
+            ? err.message
+            : t.userPages.bookings.uploadNetworkError
+      );
     } finally {
+      clearTimeout(timeoutId);
+      uploadingRef.current = false;
       setIsUploading(false);
     }
   };
@@ -981,21 +1012,30 @@ function UserBookingsContent() {
     },
   ];
 
-  const pendingCount = bookings.filter((b) =>
-    ['PENDING', 'SEARCHING_DRIVER', 'DRIVER_NOTIFIED'].includes(b.status)
-  ).length;
-  const awaitingAdminCount = bookings.filter((b) => b.status === 'PENDING').length;
-  const activeCount = bookings.filter((b) =>
-    ['DRIVER_ASSIGNED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(b.status)
-  ).length;
+  const pendingCount =
+    bookingSummary?.userSearching ??
+    bookings.filter((b) =>
+      ['PENDING', 'SEARCHING_DRIVER', 'DRIVER_NOTIFIED'].includes(b.status)
+    ).length;
+  const awaitingAdminCount =
+    bookingSummary?.awaitingAdmin ?? bookings.filter((b) => b.status === 'PENDING').length;
+  const activeCount =
+    bookingSummary?.userActive ??
+    bookings.filter((b) =>
+      ['DRIVER_ASSIGNED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(b.status)
+    ).length;
   // Split by upload state. Rejected notas count as the user's action (they must
   // re-upload), so a rejection never inflates the "awaiting verification" side.
-  const needUploadCount = bookings.filter(
-    (b) => b.status === 'PENDING_COMPLETION' && (!b.notaDinasUrl || b.rejectedReason)
-  ).length;
-  const awaitingVerifyCount = bookings.filter(
-    (b) => b.status === 'PENDING_COMPLETION' && Boolean(b.notaDinasUrl) && !b.rejectedReason
-  ).length;
+  const needUploadCount =
+    bookingSummary?.needUpload ??
+    bookings.filter(
+      (b) => b.status === 'PENDING_COMPLETION' && (!b.notaDinasUrl || b.rejectedReason)
+    ).length;
+  const awaitingVerifyCount =
+    bookingSummary?.completionReady ??
+    bookings.filter(
+      (b) => b.status === 'PENDING_COMPLETION' && Boolean(b.notaDinasUrl) && !b.rejectedReason
+    ).length;
 
   return (
     <div className="space-y-6">

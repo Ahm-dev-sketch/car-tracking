@@ -623,11 +623,12 @@ export default function DriverDashboardPage() {
     enabled: status === 'authenticated',
   });
 
+  // Only run fast fallback offer polling when realtime broadcast is unavailable and driver is not mid-trip
   useVisibilityPolling(pollOffersOnly, {
-    intervalMs: 30_000,
+    intervalMs: 25_000,
     cooldownMs: 8_000,
     immediate: false,
-    enabled: status === 'authenticated',
+    enabled: status === 'authenticated' && !activeTrip && !isSupabaseConfigured,
   });
 
   // Instant Supabase Realtime subscription for Admin booking assignments

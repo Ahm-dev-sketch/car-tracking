@@ -135,7 +135,10 @@ export async function createUser(
     userAgent: ctx?.userAgent,
   });
 
-  await invalidateCachePrefix('drivers');
+  await Promise.all([
+    invalidateCachePrefix('drivers'),
+    invalidateCachePrefix('auth-user'),
+  ]);
 
   return user;
 }
@@ -236,7 +239,10 @@ export async function updateUser(
     userAgent: ctx?.userAgent,
   });
 
-  await invalidateCachePrefix('drivers');
+  await Promise.all([
+    invalidateCachePrefix('drivers'),
+    invalidateCachePrefix('auth-user'),
+  ]);
 
   return user;
 }
@@ -256,19 +262,39 @@ export async function listUsers(filters: UserQueryFilters) {
     ];
   }
 
-  const [total, data] = await Promise.all([
-    prisma.user.count({ where }),
-    prisma.user.findMany({
-      where,
-      skip,
-      take: limit,
-      orderBy: { createdAt: 'desc' },
-      select: userPublicSelect,
-    }),
-  ]);
+  const [total, data, totalAllUsers, activeCount, adminCount, driverCount, activeDepartmentPics] =
+    await Promise.all([
+      prisma.user.count({ where }),
+      prisma.user.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        select: userPublicSelect,
+      }),
+      prisma.user.count(),
+      prisma.user.count({ where: { isActive: true } }),
+      prisma.user.count({ where: { role: { code: 'ADMIN' } } }),
+      prisma.user.count({ where: { role: { code: 'DRIVER' } } }),
+      prisma.user.findMany({
+        where: {
+          isActive: true,
+          role: { code: 'USER' },
+          department: { not: null },
+        },
+        select: { id: true, name: true, email: true, department: true },
+      }),
+    ]);
 
   return {
     data,
+    summary: {
+      totalAll: totalAllUsers,
+      active: activeCount,
+      admin: adminCount,
+      driver: driverCount,
+      activeDepartmentPics,
+    },
     pagination: {
       page,
       limit,

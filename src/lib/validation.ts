@@ -13,11 +13,31 @@ export const imageSourceSchema = z
   .string()
   .trim()
   .refine(
-    (val) => !val || val.startsWith('/') || /^https?:\/\//i.test(val) || /^data:image\//i.test(val),
+    (val) =>
+      !val ||
+      val.startsWith('/') ||
+      /^https?:\/\//i.test(val) ||
+      /^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(val),
     { message: 'Invalid image URL or path' }
   )
   .optional()
   .nullable();
+
+const evidenceRefSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(255)
+  .refine(
+    (val) =>
+      !val.includes('..') &&
+      !val.includes('\\') &&
+      !val.includes('?') &&
+      !val.includes('#') &&
+      !/^https?:\/\//i.test(val) &&
+      !val.startsWith('//'),
+    { message: 'Invalid evidence photo reference' }
+  );
 export const driverStatusEnum = z.enum(['OFFLINE', 'AVAILABLE', 'ON_TRIP']);
 export const roleCodeEnum = z.enum(['ADMIN', 'USER', 'DRIVER']);
 export const bookingStatusEnum = z.enum([
@@ -308,10 +328,10 @@ export const createBookingSchema = z
     operationalLocationId: z.string().trim().min(1, 'Operational location is required').optional(),
     vehicle_preference_id: z.string().trim().min(1).optional().nullable(),
     vehiclePreferenceId: z.string().trim().min(1).optional().nullable(),
-    unit_count: z.coerce.number().int().min(1).optional(),
-    unitCount: z.coerce.number().int().min(1).optional(),
-    vehicle_units: z.array(bookingUnitInputSchema).min(1).optional(),
-    vehicleUnits: z.array(bookingUnitInputSchema).min(1).optional(),
+    unit_count: z.coerce.number().int().min(1).max(20).optional(),
+    unitCount: z.coerce.number().int().min(1).max(20).optional(),
+    vehicle_units: z.array(bookingUnitInputSchema).min(1).max(20).optional(),
+    vehicleUnits: z.array(bookingUnitInputSchema).min(1).max(20).optional(),
     pickup_lat: z.coerce.number().optional().nullable(),
     pickupLat: z.coerce.number().optional().nullable(),
     pickup_lng: z.coerce.number().optional().nullable(),
@@ -700,8 +720,8 @@ export const startTripSchema = z
     startOdometerKm: z.coerce.number().int().min(0).max(5000000).optional(),
     start_fuel_level: fuelLevelEnum.optional(),
     startFuelLevel: fuelLevelEnum.optional(),
-    start_dashboard_photo_url: z.string().trim().min(1).optional(),
-    startDashboardPhotoUrl: z.string().trim().min(1).optional(),
+    start_dashboard_photo_url: evidenceRefSchema.optional(),
+    startDashboardPhotoUrl: evidenceRefSchema.optional(),
     start_photo_captured_at: z.coerce.date().optional(),
     startPhotoCapturedAt: z.coerce.date().optional(),
     start_photo_lat: z.coerce.number().min(-90).max(90).optional().nullable(),
@@ -776,8 +796,8 @@ export const endTripSchema = z
     endOdometerKm: z.coerce.number().int().min(0).max(5000000).optional(),
     end_fuel_level: fuelLevelEnum.optional(),
     endFuelLevel: fuelLevelEnum.optional(),
-    end_dashboard_photo_url: z.string().trim().min(1).optional(),
-    endDashboardPhotoUrl: z.string().trim().min(1).optional(),
+    end_dashboard_photo_url: evidenceRefSchema.optional(),
+    endDashboardPhotoUrl: evidenceRefSchema.optional(),
     end_photo_captured_at: z.coerce.date().optional(),
     endPhotoCapturedAt: z.coerce.date().optional(),
     end_photo_lat: z.coerce.number().min(-90).max(90).optional().nullable(),

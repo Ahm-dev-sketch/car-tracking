@@ -5,6 +5,7 @@ import { withErrorHandling, ApiError } from '@/lib/errors';
 import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
 import { prisma } from '@/lib/prisma';
 import { uploadFileToStorage } from '@/server/storage/service';
+import { matchesDeclaredTypeAndMagic } from '@/lib/file-validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,14 +50,26 @@ export const POST = withRateLimit(
       );
     }
 
-    const mimeType = (file.type || 'image/jpeg').toLowerCase();
-    if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+    const rawMime = (file.type || '').toLowerCase().trim();
+    if (rawMime && !ALLOWED_MIME_TYPES.has(rawMime)) {
       throw new ApiError(
         400,
         'INVALID_FILE_TYPE',
         'Format foto harus JPEG, PNG, atau WebP'
       );
     }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const detectedKind = matchesDeclaredTypeAndMagic(buffer, rawMime, '', ['jpeg', 'png', 'webp']);
+    if (!detectedKind) {
+      throw new ApiError(
+        400,
+        'INVALID_FILE_TYPE',
+        'Format foto harus JPEG, PNG, atau WebP yang valid'
+      );
+    }
+    const mimeType =
+      detectedKind === 'png' ? 'image/png' : detectedKind === 'webp' ? 'image/webp' : 'image/jpeg';
 
     const rawPhase = String(formData.get('phase') || 'PRE_TRIP').toUpperCase();
     const phase = rawPhase === 'POST_TRIP' ? 'post-trip' : 'pre-trip';
@@ -95,7 +108,6 @@ export const POST = withRateLimit(
           : '.jpg';
     const folder = bookingId ? `booking-${bookingId}` : tripId ? `trip-${tripId}` : `user-${user.id}`;
     const filename = `${phase}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`;
-    const buffer = Buffer.from(await file.arrayBuffer());
 
     const result = await uploadFileToStorage({
       bucket: 'trip-evidence',

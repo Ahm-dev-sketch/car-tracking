@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { withErrorHandling, ApiError } from '@/lib/errors';
 import { getSessionUser, requireRole } from '@/lib/auth-guard';
 import { getClientContext } from '@/lib/request-context';
@@ -21,61 +22,72 @@ export const POST = withErrorHandling(
       throw new ApiError(400, 'INVALID_ID', 'Missing booking id');
     }
 
-    const body = await req.json().catch(() => ({}));
-    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
-
-    if (!reason) {
+    const rawBody = await req.json().catch(() => ({}));
+    const rejectSchema = z.object({
+      reason: z.string().trim().min(1, 'Alasan penolakan nota dinas wajib diisi').max(500),
+    });
+    const parsedReject = rejectSchema.safeParse(rawBody);
+    if (!parsedReject.success) {
       throw new ApiError(400, 'REASON_REQUIRED', 'Alasan penolakan nota dinas wajib diisi');
     }
+    const reason = parsedReject.data.reason;
 
-    const booking = await prisma.booking.findUnique({
-      where: { id },
-      include: {
-        user: { select: { id: true, name: true, email: true, phone: true } },
-        driver: { include: { user: { select: { id: true, name: true, phone: true } } } },
-        vehicle: true,
-        operationalLocation: true,
-      },
-    });
+    const { booking, updated } = await prisma.$transaction(async (tx) => {
+      if (typeof tx.$queryRawUnsafe === 'function') {
+        await tx.$queryRawUnsafe('SELECT id FROM bookings WHERE id = $1 FOR UPDATE', id);
+      }
 
-    if (!booking) {
-      throw new ApiError(404, 'NOT_FOUND', 'Booking not found');
-    }
-
-    if (booking.status !== BookingStatus.PENDING_COMPLETION) {
-      throw new ApiError(
-        400,
-        'INVALID_STATUS',
-        `Hanya booking berstatus PENDING_COMPLETION yang dapat ditolak nota dinasnya (status saat ini: ${booking.status})`
-      );
-    }
-
-    const updated = await prisma.booking.update({
-      where: { id },
-      data: {
-        rejectedReason: reason,
-      },
-      include: {
-        user: { select: { id: true, name: true, email: true, phone: true } },
-        driver: { include: { user: { select: { id: true, name: true, phone: true } } } },
-        vehicle: true,
-        operationalLocation: true,
-      },
-    });
-
-    const bookingGroupId = (booking as { bookingGroupId?: string | null }).bookingGroupId;
-    if (bookingGroupId && typeof prisma.booking.updateMany === 'function') {
-      await prisma.booking.updateMany({
-        where: {
-          bookingGroupId,
-          id: { not: id },
-          status: BookingStatus.PENDING_COMPLETION,
+      const found = await tx.booking.findUnique({
+        where: { id },
+        include: {
+          user: { select: { id: true, name: true, email: true, phone: true } },
+          driver: { include: { user: { select: { id: true, name: true, phone: true } } } },
+          vehicle: true,
+          operationalLocation: true,
         },
+      });
+
+      if (!found) {
+        throw new ApiError(404, 'NOT_FOUND', 'Booking not found');
+      }
+
+      if (found.status !== BookingStatus.PENDING_COMPLETION) {
+        throw new ApiError(
+          409,
+          'INVALID_STATUS',
+          `Hanya booking berstatus PENDING_COMPLETION yang dapat ditolak nota dinasnya (status saat ini: ${found.status})`
+        );
+      }
+
+      const saved = await tx.booking.update({
+        where: { id },
         data: {
           rejectedReason: reason,
         },
+        include: {
+          user: { select: { id: true, name: true, email: true, phone: true } },
+          driver: { include: { user: { select: { id: true, name: true, phone: true } } } },
+          vehicle: true,
+          operationalLocation: true,
+        },
       });
-    }
+
+      const bookingGroupId = (found as { bookingGroupId?: string | null }).bookingGroupId;
+      if (bookingGroupId && typeof tx.booking.updateMany === 'function') {
+        await tx.booking.updateMany({
+          where: {
+            bookingGroupId,
+            id: { not: id },
+            status: BookingStatus.PENDING_COMPLETION,
+          },
+          data: {
+            rejectedReason: reason,
+          },
+        });
+      }
+
+      return { booking: found, updated: saved };
+    });
 
     const ctx = getClientContext(req, user.id);
     await logAuditEvent({

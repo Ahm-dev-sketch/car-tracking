@@ -7,8 +7,32 @@ import ExcelJS from 'exceljs';
 import sharp from 'sharp';
 import fs from 'fs';
 import path from 'path';
+import { z } from 'zod';
 import { BookingStatus, Prisma, ServiceType } from '@prisma/client';
-import { getSignedStorageUrl } from '@/server/storage/service';
+import * as storageService from '@/server/storage/service';
+
+const excelQuerySchema = z.object({
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  status: z.union([z.literal('ALL'), z.nativeEnum(BookingStatus)]).optional(),
+  serviceType: z.union([z.literal('ALL'), z.nativeEnum(ServiceType)]).optional(),
+  locationId: z.string().trim().min(1).max(128).optional(),
+});
+
+function resolveTrustedAppOrigin(req: NextRequest): string {
+  const configured =
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    process.env.NEXTAUTH_URL?.trim() ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL.trim()}` : '');
+  if (configured) {
+    try {
+      return new URL(configured).origin;
+    } catch {
+      // fall through to request origin
+    }
+  }
+  return req.nextUrl.origin;
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -53,11 +77,19 @@ export const GET = withRateLimit(
   requireRole(user, 'ADMIN');
 
   const { searchParams } = new URL(req.url);
-  const startDateStr = searchParams.get('startDate');
-  const endDateStr = searchParams.get('endDate');
-  const statusParam = searchParams.get('status');
-  const serviceTypeParam = searchParams.get('serviceType');
-  const locationIdParam = searchParams.get('locationId');
+  const parsedQuery = excelQuerySchema.parse({
+    startDate: searchParams.get('startDate') || undefined,
+    endDate: searchParams.get('endDate') || undefined,
+    status: searchParams.get('status') || undefined,
+    serviceType: searchParams.get('serviceType') || undefined,
+    locationId: searchParams.get('locationId') || undefined,
+  });
+
+  const startDateStr = parsedQuery.startDate;
+  const endDateStr = parsedQuery.endDate;
+  const statusParam = parsedQuery.status;
+  const serviceTypeParam = parsedQuery.serviceType;
+  const locationIdParam = parsedQuery.locationId;
 
   // Default date: Current month if not specified
   const now = new Date();
@@ -75,11 +107,11 @@ export const GET = withRateLimit(
   };
 
   if (statusParam && statusParam !== 'ALL') {
-    whereClause.status = statusParam as BookingStatus;
+    whereClause.status = statusParam;
   }
 
   if (serviceTypeParam && serviceTypeParam !== 'ALL') {
-    whereClause.serviceType = serviceTypeParam as ServiceType;
+    whereClause.serviceType = serviceTypeParam;
   }
 
   if (locationIdParam && locationIdParam !== 'ALL') {
@@ -119,10 +151,8 @@ export const GET = withRateLimit(
     take: 1000,
   });
 
-  // Calculate base URL for absolute hyperlinks
-  const proto = req.headers.get('x-forwarded-proto') || 'http';
-  const host = req.headers.get('host') || 'localhost:3000';
-  const baseUrl = `${proto}://${host}`;
+  // Calculate base URL strictly from trusted origin/env instead of raw Host/X-Forwarded-Proto headers
+  const baseUrl = resolveTrustedAppOrigin(req);
 
   // Build Excel Workbook
   const workbook = new ExcelJS.Workbook();
@@ -257,10 +287,11 @@ export const GET = withRateLimit(
     worksheet.getColumn(colNumber).width = h.width;
   });
 
-  // 4. Pre-fetch Nota Dinas photos in small concurrent chunks (max 5 simultaneous) to stay within serverless memory & timeout limits
+  // 4. Pre-fetch Nota Dinas photos in small concurrent chunks (max 5 simultaneous) and cap inline embeds to avoid 504/OOM
   const photoMap = new Map<string, { buffer: Buffer; extension: 'png' | 'jpeg' }>();
   const publicUploadsDir = path.resolve(process.cwd(), 'public', 'uploads');
   const PHOTO_CONCURRENCY = 5;
+  const MAX_INLINE_EXCEL_PHOTOS = 40;
 
   const bookingsWithPhotos = bookings.filter((b) => {
     if (!b.notaDinasUrl) return false;
@@ -268,7 +299,7 @@ export const GET = withRateLimit(
       b.notaDinasUrl.toLowerCase().endsWith('.pdf') ||
       Boolean(b.notaDinasFilename && b.notaDinasFilename.toLowerCase().endsWith('.pdf'));
     return !isPdf;
-  });
+  }).slice(0, MAX_INLINE_EXCEL_PHOTOS);
 
   for (let i = 0; i < bookingsWithPhotos.length; i += PHOTO_CONCURRENCY) {
     const batch = bookingsWithPhotos.slice(i, i + PHOTO_CONCURRENCY);
@@ -279,28 +310,47 @@ export const GET = withRateLimit(
         try {
           let rawBuf: Buffer | null = null;
 
-          // Local filesystem fallback: read only inside public/uploads
+          // Local filesystem: check both private storage (.private-uploads) and legacy public/uploads
+          const readPrivate =
+            'readLocalPrivateFile' in storageService &&
+            typeof storageService.readLocalPrivateFile === 'function'
+              ? storageService.readLocalPrivateFile
+              : null;
+
           if (b.notaDinasUrl.startsWith('/uploads/')) {
-            const diskPath = path.resolve(process.cwd(), 'public', b.notaDinasUrl.replace(/^\/+/, ''));
-            if (diskPath.startsWith(publicUploadsDir) && fs.existsSync(diskPath)) {
-              rawBuf = await fs.promises.readFile(diskPath);
+            const localName = b.notaDinasUrl.replace(/^\/uploads\/nota-dinas\//i, '');
+            if (localName !== b.notaDinasUrl && readPrivate) {
+              const privateFile = await readPrivate('nota-dinas', localName);
+              rawBuf = privateFile?.buffer ?? null;
+            }
+            if (!rawBuf) {
+              const diskPath = path.resolve(process.cwd(), 'public', b.notaDinasUrl.replace(/^\/+/, ''));
+              if (diskPath.startsWith(publicUploadsDir) && fs.existsSync(diskPath)) {
+                rawBuf = await fs.promises.readFile(diskPath);
+              }
             }
           } else {
-            // Supabase private object key: fetch via short-lived signed URL
-            const signedUrl = await getSignedStorageUrl('nota-dinas', b.notaDinasUrl, 60);
-            if (signedUrl) {
-              const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), 6000);
-              try {
-                const resp = await fetch(signedUrl, { signal: controller.signal });
-                if (resp.ok) {
-                  const arrayBuffer = await resp.arrayBuffer();
-                  rawBuf = Buffer.from(arrayBuffer);
+            if (readPrivate) {
+              const privateFile = await readPrivate('nota-dinas', b.notaDinasUrl);
+              rawBuf = privateFile?.buffer ?? null;
+            }
+            if (!rawBuf) {
+              // Supabase private object key: fetch via short-lived signed URL
+              const signedUrl = await storageService.getSignedStorageUrl('nota-dinas', b.notaDinasUrl, 60);
+              if (signedUrl) {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 6000);
+                try {
+                  const resp = await fetch(signedUrl, { signal: controller.signal });
+                  if (resp.ok) {
+                    const arrayBuffer = await resp.arrayBuffer();
+                    rawBuf = Buffer.from(arrayBuffer);
+                  }
+                } catch {
+                  // ignore fetch failure, leave rawBuf null
+                } finally {
+                  clearTimeout(timeoutId);
                 }
-              } catch {
-                // ignore fetch failure, leave rawBuf null
-              } finally {
-                clearTimeout(timeoutId);
               }
             }
           }
@@ -313,9 +363,11 @@ export const GET = withRateLimit(
                 .toBuffer();
               photoMap.set(b.id, { buffer: resized, extension: 'png' });
             } catch {
-              // Fallback to raw buffer
-              const isPng = rawBuf[0] === 0x89 && rawBuf[1] === 0x50;
-              photoMap.set(b.id, { buffer: rawBuf, extension: isPng ? 'png' : 'jpeg' });
+              // Skip raw embed if image > 512KB to protect workbook memory
+              if (rawBuf.length <= 512 * 1024) {
+                const isPng = rawBuf[0] === 0x89 && rawBuf[1] === 0x50;
+                photoMap.set(b.id, { buffer: rawBuf, extension: isPng ? 'png' : 'jpeg' });
+              }
             }
           }
         } catch (err) {

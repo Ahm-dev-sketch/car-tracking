@@ -72,8 +72,38 @@ export async function updateBookingWaitStatus(
 
   const result = await prisma.$transaction(
     async (tx) => {
+      let lockedStatus: BookingStatus = existing.status;
+      let lockedVehicleId: string | null = existing.vehicleId;
+      let lockedDriverId: string | null = existing.driverId;
+
       if (typeof tx.$queryRawUnsafe === 'function') {
-        await tx.$queryRawUnsafe('SELECT id FROM bookings WHERE id = $1 FOR UPDATE', bookingId);
+        const lockedRows = await tx.$queryRawUnsafe<
+          Array<{
+            id: string;
+            status?: BookingStatus;
+            vehicle_id?: string | null;
+            driver_id?: string | null;
+          }>
+        >(
+          'SELECT id, status, vehicle_id, driver_id FROM bookings WHERE id = $1 FOR UPDATE',
+          bookingId
+        );
+        if (Array.isArray(lockedRows) && lockedRows[0]) {
+          if (lockedRows[0].status !== undefined) lockedStatus = lockedRows[0].status;
+          if (lockedRows[0].vehicle_id !== undefined) lockedVehicleId = lockedRows[0].vehicle_id;
+          if (lockedRows[0].driver_id !== undefined) lockedDriverId = lockedRows[0].driver_id;
+        }
+      }
+
+      if (TERMINAL_BOOKING_STATUSES.has(lockedStatus)) {
+        throw new ApiError(409, 'INVALID_STATUS', `Pesanan sudah berstatus ${lockedStatus}`);
+      }
+      if (action === 'DECLINE' && lockedStatus === BookingStatus.IN_PROGRESS) {
+        throw new ApiError(
+          409,
+          'ACTIVE_TRIP_EXISTS',
+          'Tidak dapat membatalkan pesanan yang perjalanannya sedang berlangsung'
+        );
       }
 
       if (action === 'DECLINE') {
@@ -85,17 +115,17 @@ export async function updateBookingWaitStatus(
           throw new ApiError(409, 'ACTIVE_TRIP_EXISTS', 'Hentikan perjalanan aktif sebelum membatalkan pesanan');
         }
 
-        if (existing.vehicleId) {
+        if (lockedVehicleId) {
           if (typeof tx.$queryRawUnsafe === 'function') {
-            await tx.$queryRawUnsafe('SELECT id FROM vehicles WHERE id = $1 FOR UPDATE', existing.vehicleId);
+            await tx.$queryRawUnsafe('SELECT id FROM vehicles WHERE id = $1 FOR UPDATE', lockedVehicleId);
           }
-          const vehicle = await tx.vehicle.findUnique({ where: { id: existing.vehicleId } });
+          const vehicle = await tx.vehicle.findUnique({ where: { id: lockedVehicleId } });
           const standingAssignment = await tx.vehicleAssignment.findFirst({
-            where: { vehicleId: existing.vehicleId, unassignedAt: null },
+            where: { vehicleId: lockedVehicleId, unassignedAt: null },
           });
           const committedBooking = await tx.booking.findFirst({
             where: {
-              vehicleId: existing.vehicleId,
+              vehicleId: lockedVehicleId,
               id: { not: bookingId },
               status: {
                 in: [
@@ -109,19 +139,19 @@ export async function updateBookingWaitStatus(
             },
           });
           const vehicleTrip = await tx.trip.findFirst({
-            where: { vehicleId: existing.vehicleId, status: TripStatus.ACTIVE },
+            where: { vehicleId: lockedVehicleId, status: TripStatus.ACTIVE },
           });
 
           if (
             vehicle &&
             vehicle.status === VehicleStatus.RESERVED &&
-            (!vehicle.currentDriverId || vehicle.currentDriverId === existing.driverId) &&
+            (!vehicle.currentDriverId || vehicle.currentDriverId === lockedDriverId) &&
             !standingAssignment &&
             !committedBooking &&
             !vehicleTrip
           ) {
             await tx.vehicle.updateMany({
-              where: { id: existing.vehicleId, status: VehicleStatus.RESERVED },
+              where: { id: lockedVehicleId, status: VehicleStatus.RESERVED },
               data: { status: VehicleStatus.AVAILABLE },
             });
           }
@@ -218,7 +248,6 @@ export async function updateBookingWaitStatus(
     bookingId,
     waitStatus: result.updatedBooking.waitStatus,
     status: result.updatedBooking.status,
-    userId: existing.userId,
   });
   await publishEvent({
     type: 'booking:update',

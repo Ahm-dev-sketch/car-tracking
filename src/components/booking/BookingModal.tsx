@@ -22,6 +22,7 @@ import { formatBookingDateTime } from '@/lib/booking-time';
 import { looksLikeGoogleMapsUrl, isShortLink, parseGoogleMapsUrl } from '@/lib/google-maps-url';
 import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
+import { readErrorMessage, safeJson, isOfflineError } from '@/lib/fetch-json';
 
 export interface LocationOption {
   id: string;
@@ -132,6 +133,8 @@ export function BookingModal({
 
   // Submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
 
@@ -609,18 +612,25 @@ export function BookingModal({
 
   const handleSubmit = async (e?: React.FormEvent, overrideVehiclePreferenceId?: string) => {
     if (e) e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setFormError(null);
     setIsSubmitting(true);
 
+    const stopSubmitting = () => {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    };
+
     if (!operationalLocationId) {
       setFormError(t.bookingModal.validationLocationRequired);
-      setIsSubmitting(false);
+      stopSubmitting();
       return;
     }
 
     if (!userCoords && geoStatus === 'denied') {
       setFormError(t.bookingModal.gpsRequiredSubmit);
-      setIsSubmitting(false);
+      stopSubmitting();
       return;
     }
 
@@ -766,25 +776,46 @@ export function BookingModal({
     // Offline before even attempting the fetch
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       enqueueAsOffline();
+      submittingRef.current = false;
       return;
     }
+
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `bk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25_000);
 
     try {
       const res = await fetch('/api/bookings', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKeyRef.current,
+        },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
 
-      const json = await res.json();
-
       if (!res.ok) {
-        setFormError(json.error?.message || t.bookingModal.failedSubmit);
+        const message = await readErrorMessage(res, t.bookingModal.failedSubmit);
+        setFormError(message);
         return;
       }
 
-      const bookingData = json.data || json;
-      onSuccess?.(bookingData);
+      const json = await safeJson<{ data?: Record<string, unknown> } & Record<string, unknown>>(res);
+      if (!json) {
+        setFormError(t.bookingModal.failedSubmit);
+        return;
+      }
+
+      idempotencyKeyRef.current = null;
+      const bookingData = (json.data || json) as typeof noDriverState extends null ? never : Record<string, unknown>;
+      onSuccess?.(bookingData as never);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('bookings:changed'));
       }
@@ -794,16 +825,27 @@ export function BookingModal({
       // Check dispatchState
       if (bookingData.dispatchState === 'NO_DRIVER_AVAILABLE') {
         setNoDriverState({
-          booking: bookingData,
-          alternatives: bookingData.alternatives || [],
+          booking: bookingData as never,
+          alternatives: (bookingData.alternatives as never) || [],
         });
       } else {
-        setSubmittedBooking(bookingData);
+        setSubmittedBooking(bookingData as never);
       }
-    } catch {
-      // Network failure => save on-device and enqueue for later (no red error)
-      enqueueAsOffline();
+    } catch (err) {
+      if (isOfflineError(err)) {
+        // Genuine offline/transport failure => enqueue cleanly on device
+        idempotencyKeyRef.current = null;
+        enqueueAsOffline();
+      } else {
+        setFormError(
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Server terlalu lama merespons. Periksa daftar pesanan sebelum mencoba ulang.'
+            : t.bookingModal.failedSubmit
+        );
+      }
     } finally {
+      clearTimeout(timeoutId);
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

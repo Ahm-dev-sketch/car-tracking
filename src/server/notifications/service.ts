@@ -90,9 +90,60 @@ export async function notifyAdmins(payload: NotificationPayload): Promise<void> 
       },
       select: { id: true },
     });
-    for (const admin of admins) {
-      await notify(admin.id, payload);
+    if (admins.length === 0) return;
+
+    const notifDelegate = prisma.notification as typeof prisma.notification & {
+      createManyAndReturn?: (args: {
+        data: Array<{
+          userId: string;
+          type: string;
+          title: string;
+          body: string;
+          data?: Prisma.InputJsonValue;
+        }>;
+      }) => Promise<Array<{
+        id: bigint;
+        userId: string;
+        type: string;
+        title: string;
+        body: string;
+        data: Prisma.JsonValue | null;
+        readAt: Date | null;
+        createdAt: Date;
+      }>>;
+    };
+
+    if (typeof notifDelegate.createManyAndReturn === 'function') {
+      const rows = await notifDelegate.createManyAndReturn({
+        data: admins.map((admin) => ({
+          userId: admin.id,
+          type: payload.type,
+          title: payload.title,
+          body: payload.body,
+          data: (payload.data ?? undefined) as Prisma.InputJsonValue | undefined,
+        })),
+      });
+
+      await Promise.allSettled(
+        rows.map((row) => {
+          const serialized = serializeNotification(row);
+          return publishEvent({
+            type: 'notification',
+            data: {
+              id: serialized.id,
+              userId: serialized.userId,
+              type: serialized.type,
+              title: serialized.title,
+              body: serialized.body,
+              createdAt: serialized.createdAt.toISOString(),
+            },
+          });
+        })
+      );
+      return;
     }
+
+    await Promise.allSettled(admins.map((admin) => notify(admin.id, payload)));
   } catch (error) {
     logger.warn({ msg: 'Admin notification delivery failed', type: payload.type, error: error instanceof Error ? error.message : String(error) });
   }

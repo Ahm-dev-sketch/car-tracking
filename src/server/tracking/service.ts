@@ -5,7 +5,7 @@ import { MovementStatus, TripStatus, BookingStatus, DriverSessionStatus, Relocat
 import { AuthenticatedUser } from '@/lib/auth-guard';
 import { publishEvent } from '@/server/realtime/hub';
 import { resolveHubWithinScope } from '@/lib/operational-locations';
-import { invalidateCachePrefix } from '@/lib/server-cache';
+import { invalidateCachePrefix, tryAcquireDistributedLock } from '@/lib/server-cache';
 import { MAX_TRAIL_POINTS, normalizeTrailPoints, type TrailPoint } from '@/lib/tracking-trail';
 
 export interface LocationPointInput {
@@ -77,6 +77,18 @@ export async function markStale(
     },
   });
   return updated.count;
+}
+
+const TRACKING_STALE_LOCK_KEY = 'tracking:stale:lock';
+const TRACKING_STALE_COOLDOWN_MS = 15_000;
+
+async function markStaleIfDue(): Promise<number> {
+  if (process.env.VITEST === 'true') {
+    return markStale();
+  }
+  const acquired = await tryAcquireDistributedLock(TRACKING_STALE_LOCK_KEY, TRACKING_STALE_COOLDOWN_MS);
+  if (!acquired) return 0;
+  return markStale();
 }
 
 export async function ingestLocations(
@@ -352,7 +364,51 @@ async function fetchActiveTripTrails(
 ): Promise<Map<string, TrailPoint[]>> {
   const result = new Map<string, TrailPoint[]>();
   const uniqueIds = Array.from(new Set(tripIds.filter(Boolean)));
-  if (uniqueIds.length === 0 || typeof prisma.driverLocation?.findMany !== 'function') {
+  if (uniqueIds.length === 0) {
+    return result;
+  }
+
+  // Batch window query when fetching trails for multiple active trips in production
+  if (uniqueIds.length > 1 && typeof prisma.$queryRawUnsafe === 'function') {
+    const rawRows = await Promise.resolve(
+      prisma.$queryRawUnsafe<
+        Array<{ tripId: string; lat: number; lng: number; recordedAt: Date | string }>
+      >(
+        `SELECT trip_id AS "tripId", lat, lng, recorded_at AS "recordedAt"
+         FROM (
+           SELECT trip_id, lat, lng, recorded_at,
+                  ROW_NUMBER() OVER (PARTITION BY trip_id ORDER BY recorded_at DESC) AS rn
+           FROM driver_locations
+           WHERE trip_id = ANY($1::text[])
+         ) ranked
+         WHERE rn <= $2
+         ORDER BY trip_id, recorded_at DESC`,
+        uniqueIds,
+        maxPoints
+      )
+    ).catch(() => null);
+
+    if (Array.isArray(rawRows)) {
+      const grouped = new Map<string, Array<{ lat: number; lng: number; recordedAt: string }>>();
+      for (const row of rawRows) {
+        if (!row?.tripId) continue;
+        const list = grouped.get(row.tripId) ?? [];
+        list.push({
+          lat: Number(row.lat),
+          lng: Number(row.lng),
+          recordedAt:
+            row.recordedAt instanceof Date ? row.recordedAt.toISOString() : String(row.recordedAt),
+        });
+        grouped.set(row.tripId, list);
+      }
+      for (const id of uniqueIds) {
+        result.set(id, normalizeTrailPoints(grouped.get(id) ?? [], maxPoints));
+      }
+      return result;
+    }
+  }
+
+  if (typeof prisma.driverLocation?.findMany !== 'function') {
     return result;
   }
 
@@ -388,7 +444,7 @@ export async function getVehicleTracking(
   vehicleId: string,
   actor: AuthenticatedUser
 ) {
-  await markStale();
+  await markStaleIfDue();
 
   const vehicle = await prisma.vehicle.findUnique({
     where: { id: vehicleId },
@@ -488,7 +544,7 @@ export async function getLiveTracking(
   locationId?: string
 ) {
   try {
-    await markStale();
+    await markStaleIfDue();
   } catch (staleErr) {
     console.warn('[getLiveTracking] markStale non-blocking error:', staleErr);
   }

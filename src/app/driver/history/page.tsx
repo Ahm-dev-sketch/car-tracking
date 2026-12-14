@@ -9,6 +9,7 @@ import { Drawer } from '@/components/ui/Drawer';
 import { TripEvidencePanel, type TripMeterEvidenceData } from '@/components/admin/TripEvidencePanel';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { formatBookingDateTime } from '@/lib/booking-time';
+import { readErrorMessage, safeJson } from '@/lib/fetch-json';
 
 interface TripItem extends TripMeterEvidenceData {
   id: string;
@@ -51,15 +52,14 @@ export default function DriverTripHistoryPage() {
     try {
       const res = await fetch(`/api/trips?page=${targetPage}&limit=10`);
       if (res.ok) {
-        const json = await res.json();
-        const list: TripItem[] = json.data || [];
+        const json = await safeJson<{ data?: TripItem[]; pagination?: { total?: number; totalPages?: number } }>(res);
+        const list: TripItem[] = json?.data || [];
         setTrips(list);
-        setTotalRecords(json.pagination?.total ?? list.length);
-        setTotalPages(json.pagination?.totalPages ?? 1);
+        setTotalRecords(json?.pagination?.total ?? list.length);
+        setTotalPages(json?.pagination?.totalPages ?? 1);
         setPage(targetPage);
       } else {
-        const err = await res.json();
-        setError(err.error?.message || t.driverPages.history.failedLoad);
+        setError(await readErrorMessage(res, t.driverPages.history.failedLoad));
       }
     } catch {
       setError(t.driverPages.history.networkError);

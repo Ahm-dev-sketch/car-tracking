@@ -15,6 +15,7 @@ import { Icon } from '@/components/ui/Icon';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateErrorCode, translateStatus } from '@/lib/i18n';
 import { readErrorPayload } from '@/lib/api-response';
+import { readErrorMessage, safeJson } from '@/lib/fetch-json';
 import { DriverAttendancePanel } from '@/components/admin/DriverAttendancePanel';
 import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
@@ -61,6 +62,11 @@ function AdminDriversContent() {
   const [drivers, setDrivers] = useState<DriverItem[]>([]);
   const [locations, setLocations] = useState<OperationalLocation[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
+  const [driverSummary, setDriverSummary] = useState<{
+    available: number;
+    onTrip: number;
+    offline: number;
+  } | null>(null);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState(searchParams.get('search') || '');
@@ -161,17 +167,22 @@ function AdminDriversContent() {
 
       const res = await fetch(`/api/drivers?${params.toString()}`);
       if (res.ok) {
-        const json = await res.json();
-        if (!json.warning) {
+        const json = await safeJson<{
+          data?: DriverItem[];
+          summary?: { available: number; onTrip: number; offline: number };
+          pagination?: { total?: number; totalPages?: number };
+          warning?: unknown;
+        }>(res);
+        if (json && !json.warning) {
           const list: DriverItem[] = json.data || [];
           setDrivers(list);
+          setDriverSummary(json.summary ?? null);
           setTotalRecords(json.pagination?.total ?? list.length);
           setTotalPages(json.pagination?.totalPages ?? 1);
           setPage(targetPage);
         }
       } else if (!isSilent) {
-        const err = await res.json();
-        setApiError(err.error?.message || t.adminPages.drivers.failedLoad);
+        setApiError(await readErrorMessage(res, t.adminPages.drivers.failedLoad));
       }
     } catch {
       if (!isSilent) setApiError(t.adminPages.drivers.networkLoadError);
@@ -237,8 +248,7 @@ function AdminDriversContent() {
         setPassword('');
         fetchDrivers(1);
       } else {
-        const err = await res.json();
-        setAddError(err.error?.message || t.adminPages.drivers.failedCreate);
+        setAddError(await readErrorMessage(res, t.adminPages.drivers.failedCreate));
       }
     } catch {
       setAddError(t.common.networkError);
@@ -268,8 +278,7 @@ function AdminDriversContent() {
         setEditingDriver(null);
         fetchDrivers(page);
       } else {
-        const err = await res.json();
-        setEditError(err.error?.message || t.adminPages.drivers.failedUpdate);
+        setEditError(await readErrorMessage(res, t.adminPages.drivers.failedUpdate));
       }
     } catch {
       setEditError(t.common.networkError);
@@ -320,8 +329,7 @@ function AdminDriversContent() {
         setAssigningDriver(null);
         fetchDrivers(page);
       } else {
-        const err = await res.json();
-        setAssignError(err.error?.message || t.adminPages.drivers.failedAssign);
+        setAssignError(await readErrorMessage(res, t.adminPages.drivers.failedAssign));
       }
     } catch {
       setAssignError(t.common.networkError);
@@ -345,8 +353,7 @@ function AdminDriversContent() {
         setUnassigningDriver(null);
         fetchDrivers(page);
       } else {
-        const err = await res.json();
-        setApiError(err.error?.message || t.adminPages.drivers.failedUnassign);
+        setApiError(await readErrorMessage(res, t.adminPages.drivers.failedUnassign));
       }
     } catch {
       setApiError(t.adminPages.drivers.networkUnassignError);
@@ -536,9 +543,9 @@ function AdminDriversContent() {
     },
   ];
 
-  const availableCount = drivers.filter((d) => d.status === 'AVAILABLE').length;
-  const onTripCount = drivers.filter((d) => d.status === 'ON_TRIP').length;
-  const offlineCount = drivers.filter((d) => d.status === 'OFFLINE').length;
+  const availableCount = driverSummary?.available ?? drivers.filter((d) => d.status === 'AVAILABLE').length;
+  const onTripCount = driverSummary?.onTrip ?? drivers.filter((d) => d.status === 'ON_TRIP').length;
+  const offlineCount = driverSummary?.offline ?? drivers.filter((d) => d.status === 'OFFLINE').length;
 
   return (
     <div className="space-y-6">

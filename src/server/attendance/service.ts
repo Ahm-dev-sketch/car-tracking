@@ -327,51 +327,82 @@ export async function markAllDriversPresent(
 ) {
   const dateCol = wibDateKeyToUtcDateColumn(input.date);
 
-  const drivers = await prisma.driver.findMany({
-    where: {
-      user: { isActive: true },
-      ...(input.driverIds && input.driverIds.length > 0 ? { id: { in: input.driverIds } } : {}),
-    },
-    select: { id: true },
-  });
-
-  if (drivers.length === 0) {
-    return { updatedCount: 0, skippedCount: 0 };
-  }
-
-  const existingRows = await prisma.driverAttendance.findMany({
-    where: {
-      date: dateCol,
-      driverId: { in: drivers.map((d) => d.id) },
-    },
-    select: { driverId: true },
-  });
-  const existingSet = new Set(existingRows.map((r) => r.driverId));
-
-  const targetDrivers = input.overwrite
-    ? drivers
-    : drivers.filter((d) => !existingSet.has(d.id));
-
-  for (const d of targetDrivers) {
-    await prisma.driverAttendance.upsert({
+  const runBulk = async (db: Pick<typeof prisma, 'driver' | 'driverAttendance'>) => {
+    const drivers = await db.driver.findMany({
       where: {
-        driverId_date: {
+        user: { isActive: true },
+        ...(input.driverIds && input.driverIds.length > 0 ? { id: { in: input.driverIds } } : {}),
+      },
+      select: { id: true },
+    });
+
+    if (drivers.length === 0) {
+      return { updatedCount: 0, skippedCount: 0 };
+    }
+
+    const existingRows = await db.driverAttendance.findMany({
+      where: {
+        date: dateCol,
+        driverId: { in: drivers.map((d) => d.id) },
+      },
+      select: { driverId: true },
+    });
+    const existingSet = new Set(existingRows.map((r) => r.driverId));
+
+    const targetDrivers = input.overwrite
+      ? drivers
+      : drivers.filter((d) => !existingSet.has(d.id));
+
+    if (!input.overwrite && typeof db.driverAttendance.createMany === 'function') {
+      if (targetDrivers.length > 0) {
+        const res = await db.driverAttendance.createMany({
+          data: targetDrivers.map((d) => ({
+            driverId: d.id,
+            date: dateCol,
+            status: AttendanceStatus.PRESENT,
+            recordedById: adminId,
+          })),
+          skipDuplicates: true,
+        });
+        return {
+          updatedCount: res.count,
+          skippedCount: drivers.length - res.count,
+        };
+      }
+      return { updatedCount: 0, skippedCount: drivers.length };
+    }
+
+    for (const d of targetDrivers) {
+      await db.driverAttendance.upsert({
+        where: {
+          driverId_date: {
+            driverId: d.id,
+            date: dateCol,
+          },
+        },
+        update: {
+          status: AttendanceStatus.PRESENT,
+          recordedById: adminId,
+        },
+        create: {
           driverId: d.id,
           date: dateCol,
+          status: AttendanceStatus.PRESENT,
+          recordedById: adminId,
         },
-      },
-      update: {
-        status: AttendanceStatus.PRESENT,
-        recordedById: adminId,
-      },
-      create: {
-        driverId: d.id,
-        date: dateCol,
-        status: AttendanceStatus.PRESENT,
-        recordedById: adminId,
-      },
-    });
-  }
+      });
+    }
+
+    return {
+      updatedCount: targetDrivers.length,
+      skippedCount: drivers.length - targetDrivers.length,
+    };
+  };
+
+  const { updatedCount, skippedCount } =
+    typeof prisma.$transaction === 'function'
+      ? await prisma.$transaction((tx) => runBulk(tx))
+      : await runBulk(prisma);
 
   await logAuditEvent({
     actorUserId: ctx?.actorUserId ?? adminId,
@@ -380,8 +411,8 @@ export async function markAllDriversPresent(
     entityId: input.date,
     newValue: {
       date: input.date,
-      updatedCount: targetDrivers.length,
-      skippedCount: drivers.length - targetDrivers.length,
+      updatedCount,
+      skippedCount,
       overwrite: Boolean(input.overwrite),
     },
     ip: ctx?.ip,
@@ -389,8 +420,8 @@ export async function markAllDriversPresent(
   });
 
   return {
-    updatedCount: targetDrivers.length,
-    skippedCount: drivers.length - targetDrivers.length,
+    updatedCount,
+    skippedCount,
   };
 }
 

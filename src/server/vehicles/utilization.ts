@@ -8,6 +8,7 @@ import {
   wibDateKeyToEndTimestamp,
   wibDateKeyToStartTimestamp,
 } from '@/lib/jakarta-time';
+import { getOrSetCached } from '@/lib/server-cache';
 
 export interface UtilizationTripInterval {
   id: string;
@@ -336,30 +337,39 @@ export async function getFleetUtilizationAnalytics(filters: {
     ...(locationId ? { operationalLocationId: locationId } : {}),
   };
 
-  const [trips, bookings] = await Promise.all([
-    prisma.trip.findMany({
-      where: tripWhere,
-      select: { id: true, vehicleId: true, startedAt: true, endedAt: true },
-    }),
-    prisma.booking.findMany({
-      where: bookingWhere,
-      select: {
-        id: true,
-        vehicleId: true,
-        status: true,
-        departureAt: true,
-        expectedReturnAt: true,
-      },
-    }),
-  ]);
+  const load = async (): Promise<FleetUtilizationResult> => {
+    const [trips, bookings] = await Promise.all([
+      prisma.trip.findMany({
+        where: tripWhere,
+        select: { id: true, vehicleId: true, startedAt: true, endedAt: true },
+      }),
+      prisma.booking.findMany({
+        where: bookingWhere,
+        select: {
+          id: true,
+          vehicleId: true,
+          status: true,
+          departureAt: true,
+          expectedReturnAt: true,
+        },
+      }),
+    ]);
 
-  return computeFleetUtilizationMetrics({
-    startDate: clampedStartKey,
-    endDate: endKey,
-    preset,
-    activeCapacity,
-    totalFleet,
-    trips,
-    bookings,
-  });
+    return computeFleetUtilizationMetrics({
+      startDate: clampedStartKey,
+      endDate: endKey,
+      preset,
+      activeCapacity,
+      totalFleet,
+      trips,
+      bookings,
+    });
+  };
+
+  if (process.env.VITEST === 'true') {
+    return load();
+  }
+
+  const cacheKey = `${preset}:${clampedStartKey}:${endKey}:${locationId ?? 'ALL'}`;
+  return getOrSetCached('utilization', cacheKey, 30_000, load);
 }

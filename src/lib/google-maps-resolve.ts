@@ -88,6 +88,50 @@ async function geocodeViaNominatim(
   return null;
 }
 
+const MAX_SHORT_LINK_REDIRECTS = 5;
+const FETCH_TIMEOUT_MS = 5000;
+
+function isPrivateOrLocalHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    lower === 'localhost' ||
+    lower.endsWith('.localhost') ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.internal') ||
+    lower === '0.0.0.0' ||
+    lower === '::1' ||
+    lower.startsWith('fc') ||
+    lower.startsWith('fd') ||
+    lower.startsWith('fe80:')
+  ) {
+    return true;
+  }
+
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+
+  return false;
+}
+
+function isSafeExternalMapsRedirectTarget(candidateUrl: string): boolean {
+  try {
+    const u = new URL(candidateUrl);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    if (isPrivateOrLocalHostname(u.hostname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function resolveMapsLink(
   url: string,
   fetchImpl: typeof fetch
@@ -98,21 +142,47 @@ export async function resolveMapsLink(
 
   let finalUrl = url;
   if (isShortLink(url)) {
-    let res: Response;
-    try {
-      res = await fetchImpl(url, {
-        redirect: 'follow',
-        headers: { 'User-Agent': SHORT_LINK_USER_AGENT },
-      });
-    } catch {
-      throw new ApiError(502, 'RESOLVE_FAILED', 'Could not expand short link');
-    }
+    let currentUrl = url;
+    for (let hop = 0; hop < MAX_SHORT_LINK_REDIRECTS; hop++) {
+      if (!isSafeExternalMapsRedirectTarget(currentUrl)) {
+        throw new ApiError(400, 'INVALID_URL', 'Blocked unsafe redirect target');
+      }
 
-    const expanded = (res as Response & { finalUrl?: string }).finalUrl ?? res.url;
-    if (!expanded) {
-      throw new ApiError(502, 'RESOLVE_FAILED', 'Could not expand short link');
+      let res: Response;
+      try {
+        res = await fetchImpl(currentUrl, {
+          redirect: 'manual',
+          headers: { 'User-Agent': SHORT_LINK_USER_AGENT },
+          signal:
+            typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+              ? AbortSignal.timeout(FETCH_TIMEOUT_MS)
+              : undefined,
+        });
+      } catch {
+        throw new ApiError(502, 'RESOLVE_FAILED', 'Could not expand short link');
+      }
+
+      const status = typeof res.status === 'number' ? res.status : 200;
+      const locationHeader =
+        res.headers && typeof res.headers.get === 'function' ? res.headers.get('location') : null;
+
+      if (status >= 300 && status < 400 && locationHeader) {
+        const nextUrl = new URL(locationHeader, currentUrl).toString();
+        if (!isSafeExternalMapsRedirectTarget(nextUrl)) {
+          throw new ApiError(400, 'INVALID_URL', 'Blocked unsafe redirect target');
+        }
+        currentUrl = nextUrl;
+        finalUrl = nextUrl;
+        continue;
+      }
+
+      const expanded = (res as Response & { finalUrl?: string }).finalUrl ?? res.url;
+      if (!expanded || !isSafeExternalMapsRedirectTarget(expanded)) {
+        throw new ApiError(502, 'RESOLVE_FAILED', 'Could not expand short link');
+      }
+      finalUrl = expanded;
+      break;
     }
-    finalUrl = expanded;
   }
 
   const parsed = parseGoogleMapsUrl(finalUrl);

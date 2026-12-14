@@ -7,6 +7,7 @@ import { ensureVehicleAssignment } from '@/server/assignments/service';
 import { notify, notifyAdmins } from '@/server/notifications/service';
 import { AuthenticatedUser } from '@/lib/auth-guard';
 import { resolveHubWithinScope } from '@/lib/operational-locations';
+import { isValidScopedEvidenceRef } from '@/lib/file-validation';
 import {
   TripStatus,
   VehicleStatus,
@@ -157,6 +158,9 @@ export async function startTrip(
   const startOdometerKm = input.startOdometerKm;
   const startFuelLevel = input.startFuelLevel;
   const startDashboardPhotoUrl = input.startDashboardPhotoUrl.trim();
+  if (!isValidScopedEvidenceRef(startDashboardPhotoUrl)) {
+    throw new ApiError(400, 'INVALID_EVIDENCE_REF', 'Format referensi foto bukti meteran awal tidak valid');
+  }
   const startPhotoCapturedAt = input.startPhotoCapturedAt ?? new Date();
 
   const trip = await prisma.$transaction(async (tx) => {
@@ -199,6 +203,15 @@ export async function startTrip(
     }
     if (!driver.user.isActive) {
       throw new ApiError(409, 'DRIVER_INACTIVE', 'Driver account is inactive');
+    }
+    if (
+      input.bookingId &&
+      !isValidScopedEvidenceRef(startDashboardPhotoUrl, {
+        bookingId: input.bookingId,
+        driverUserId: driver.userId,
+      })
+    ) {
+      throw new ApiError(403, 'INVALID_EVIDENCE_REF', 'Foto bukti meteran awal tidak sesuai dengan pesanan ini');
     }
     if (driver.status === DriverStatus.ON_TRIP) {
       throw new ApiError(409, 'DRIVER_BUSY', 'Driver is already on an active trip');
@@ -362,6 +375,16 @@ async function closeTrip(
           'INVALID_ODOMETER',
           `Odometer akhir (${input.endOdometerKm} km) tidak boleh lebih kecil daripada odometer awal (${trip.startOdometerKm} km)`
         );
+      }
+      if (
+        trip.bookingId &&
+        !isValidScopedEvidenceRef(input.endDashboardPhotoUrl.trim(), {
+          bookingId: trip.bookingId,
+          tripId: trip.id,
+          driverUserId: trip.driver.userId,
+        })
+      ) {
+        throw new ApiError(403, 'INVALID_EVIDENCE_REF', 'Referensi foto bukti meteran akhir tidak valid');
       }
     }
     const endedAt = new Date();
@@ -617,7 +640,7 @@ export async function listTrips(
     };
   }
 
-  const [total, rows] = await Promise.all([
+  const [total, rows, grouped] = await Promise.all([
     prisma.trip.count({ where }),
     prisma.trip.findMany({
       where,
@@ -640,10 +663,27 @@ export async function listTrips(
         },
       },
     }),
+    typeof prisma.trip?.groupBy === 'function'
+      ? prisma.trip.groupBy({ by: ['status'], where, _count: { _all: true } })
+      : Promise.resolve([]),
   ]);
+
+  const summary = { active: 0, completed: 0, aborted: 0 };
+  if (Array.isArray(grouped) && grouped.length > 0) {
+    for (const g of grouped) {
+      if (g.status === TripStatus.ACTIVE) summary.active = g._count._all;
+      else if (g.status === TripStatus.COMPLETED) summary.completed = g._count._all;
+      else if (g.status === TripStatus.ABORTED) summary.aborted = g._count._all;
+    }
+  } else {
+    summary.active = rows.filter((r) => r.status === TripStatus.ACTIVE).length;
+    summary.completed = rows.filter((r) => r.status === TripStatus.COMPLETED).length;
+    summary.aborted = rows.filter((r) => r.status === TripStatus.ABORTED).length;
+  }
 
   return {
     data: rows,
+    summary,
     pagination: {
       page,
       limit,

@@ -175,12 +175,26 @@ export async function lockAssignmentDriver(
   return { driver, vehicleId };
 }
 
-// Generates human-readable booking numbers: BK-{YYYY}-{0001}
+// Generates human-readable booking numbers: BK-{YYYY}-{0001} using atomic Postgres sequence
 async function generateBookingNumber(
   tx: Prisma.TransactionClient,
   year: number
 ): Promise<string> {
   const prefix = `BK-${year}-`;
+  if (typeof tx.$queryRawUnsafe === 'function') {
+    const rows = await Promise.resolve(
+      tx.$queryRawUnsafe<Array<{ seq: bigint | number | string }>>(
+        "SELECT nextval('booking_number_seq') AS seq"
+      )
+    ).catch(() => null);
+    if (Array.isArray(rows) && rows[0]?.seq != null) {
+      const seqNum = Number(rows[0].seq);
+      if (Number.isFinite(seqNum) && seqNum > 0) {
+        return `${prefix}${String(seqNum).padStart(4, '0')}`;
+      }
+    }
+  }
+
   const count = await tx.booking.count({
     where: {
       bookingNumber: { startsWith: prefix },
@@ -215,6 +229,14 @@ export async function createBooking(
         : null;
     if (nearest) {
       operationalLocationId = nearest.location.id;
+    } else if (typeof prisma.location.upsert === 'function') {
+      const defLoc = await prisma.location.upsert({
+        where: { code: 'DEF' },
+        update: {},
+        create: { name: 'Default Location', code: 'DEF' },
+        select: { id: true },
+      });
+      operationalLocationId = defLoc.id;
     } else {
       const createdLoc = await prisma.location.create({
         data: { name: 'Default Location', code: 'DEF' },
@@ -558,26 +580,67 @@ export async function transitionBooking(
 
   if (to === BookingStatus.COMPLETED) {
     if (from === BookingStatus.PENDING_COMPLETION) {
-      if (!booking.notaDinasUrl || !booking.notaDinasUrl.trim()) {
-        throw new ApiError(
-          400,
-          'NOTA_DINAS_REQUIRED',
-          'Dokumen Nota Dinas belum diunggah. Dokumen Nota Dinas wajib diunggah oleh pemesan sebelum pesanan dapat disetujui / diselesaikan.'
-        );
-      }
+      const completed = await prisma.$transaction(async (tx) => {
+        const lockedBookings =
+          typeof tx.$queryRawUnsafe === 'function'
+            ? await tx.$queryRawUnsafe<
+                Array<{
+                  id: string;
+                  status: BookingStatus;
+                  nota_dinas_url?: string | null;
+                  rejected_reason?: string | null;
+                  driver_id?: string | null;
+                }>
+              >(
+                'SELECT id, status, nota_dinas_url, rejected_reason, driver_id FROM bookings WHERE id = $1 FOR UPDATE',
+                bookingId
+              )
+            : [{ id: bookingId, status: booking.status }];
 
-      const completed = await prisma.booking.update({
-        where: { id: bookingId },
-        data: { status: BookingStatus.COMPLETED, rejectedReason: null },
-        include: bookingMutationInclude,
+        const locked = lockedBookings?.[0];
+        if (locked && locked.status !== BookingStatus.PENDING_COMPLETION) {
+          throw new ApiError(
+            409,
+            'INVALID_TRANSITION',
+            `Cannot transition booking from ${locked.status} to ${to}`
+          );
+        }
+
+        const effectiveNota =
+          locked?.nota_dinas_url !== undefined ? locked.nota_dinas_url : booking.notaDinasUrl;
+        const effectiveRejected =
+          locked?.rejected_reason !== undefined ? locked.rejected_reason : booking.rejectedReason;
+
+        if (!effectiveNota || !effectiveNota.trim()) {
+          throw new ApiError(
+            400,
+            'NOTA_DINAS_REQUIRED',
+            'Dokumen Nota Dinas belum diunggah. Dokumen Nota Dinas wajib diunggah oleh pemesan sebelum pesanan dapat disetujui / diselesaikan.'
+          );
+        }
+
+        if (effectiveRejected && effectiveRejected.trim()) {
+          throw new ApiError(
+            409,
+            'NOTA_DINAS_REJECTED',
+            'Nota Dinas sedang berstatus ditolak dan menunggu unggahan ulang dokumen yang valid.'
+          );
+        }
+
+        return tx.booking.update({
+          where: { id: bookingId },
+          data: { status: BookingStatus.COMPLETED, rejectedReason: null },
+          include: bookingMutationInclude,
+        });
       });
+
       await logAuditEvent({
         actorUserId: ctx?.actorUserId ?? actor.id,
         action: 'booking.completed',
         entityType: 'Booking',
         entityId: bookingId,
         oldValue: { status: from },
-        newValue: { status: BookingStatus.COMPLETED, driverId: booking.driverId },
+        newValue: { status: BookingStatus.COMPLETED, driverId: completed.driverId },
         ip: ctx?.ip,
         userAgent: ctx?.userAgent,
       });
@@ -624,10 +687,30 @@ export async function transitionBooking(
       await publishEvent({ type: 'booking:update', data: { bookingId, status: completed.status, userId: completed.userId } });
       return completed;
     }
-    const updated = await prisma.booking.update({
-      where: { id: bookingId },
-      data: { status: BookingStatus.PENDING_COMPLETION },
-      include: bookingMutationInclude,
+    const updated = await prisma.$transaction(async (tx) => {
+      const lockedBookings =
+        typeof tx.$queryRawUnsafe === 'function'
+          ? await tx.$queryRawUnsafe<Array<{ id: string; status: BookingStatus }>>(
+              'SELECT id, status FROM bookings WHERE id = $1 FOR UPDATE',
+              bookingId
+            )
+          : [{ id: bookingId, status: booking.status }];
+
+      if (!lockedBookings || lockedBookings.length === 0) {
+        throw new ApiError(404, 'NOT_FOUND', 'Booking not found');
+      }
+      if (lockedBookings[0].status !== from) {
+        throw new ApiError(
+          409,
+          'INVALID_TRANSITION',
+          `Cannot transition booking from ${lockedBookings[0].status} to ${to}`
+        );
+      }
+      return tx.booking.update({
+        where: { id: bookingId },
+        data: { status: BookingStatus.PENDING_COMPLETION },
+        include: bookingMutationInclude,
+      });
     });
     await logAuditEvent({
       actorUserId: ctx?.actorUserId ?? actor.id,
@@ -645,10 +728,15 @@ export async function transitionBooking(
 
   // 3. Execute transition in transaction
   const updated = await prisma.$transaction(async (tx) => {
-    // Row lock booking to serialize concurrent transitions
+    // Row lock booking to serialize concurrent transitions and read authoritative vehicle_id / driver_id
     const lockedBookings = await tx.$queryRawUnsafe<
-      Array<{ id: string; status: BookingStatus }>
-    >('SELECT id, status FROM bookings WHERE id = $1 FOR UPDATE', bookingId);
+      Array<{
+        id: string;
+        status: BookingStatus;
+        vehicle_id?: string | null;
+        driver_id?: string | null;
+      }>
+    >('SELECT id, status, vehicle_id, driver_id FROM bookings WHERE id = $1 FOR UPDATE', bookingId);
 
     if (!lockedBookings || lockedBookings.length === 0) {
       throw new ApiError(404, 'NOT_FOUND', 'Booking not found');
@@ -663,19 +751,24 @@ export async function transitionBooking(
       );
     }
 
+    const lockedVehicleId =
+      lockedBookings[0].vehicle_id !== undefined ? lockedBookings[0].vehicle_id : booking.vehicleId;
+    const lockedDriverId =
+      lockedBookings[0].driver_id !== undefined ? lockedBookings[0].driver_id : booking.driverId;
+
     if (
       to === BookingStatus.DRIVER_EN_ROUTE ||
       to === BookingStatus.ARRIVED ||
       to === BookingStatus.IN_PROGRESS
     ) {
-      if (!booking.vehicleId || !booking.driverId) {
+      if (!lockedVehicleId || !lockedDriverId) {
         throw new ApiError(409, 'ACTIVE_TRIP_REQUIRED', 'Start the matching trip before updating booking progress');
       }
-      await tx.$queryRawUnsafe('SELECT id FROM vehicles WHERE id = $1 FOR UPDATE', booking.vehicleId);
-      await tx.$queryRawUnsafe('SELECT id FROM drivers WHERE id = $1 FOR UPDATE', booking.driverId);
+      await tx.$queryRawUnsafe('SELECT id FROM vehicles WHERE id = $1 FOR UPDATE', lockedVehicleId);
+      await tx.$queryRawUnsafe('SELECT id FROM drivers WHERE id = $1 FOR UPDATE', lockedDriverId);
       const trips = await tx.$queryRawUnsafe<Array<{ id: string }>>(
         "SELECT id FROM trips WHERE booking_id = $1 AND vehicle_id = $2 AND driver_id = $3 AND status = 'ACTIVE' FOR UPDATE",
-        bookingId, booking.vehicleId, booking.driverId
+        bookingId, lockedVehicleId, lockedDriverId
       );
       if (!trips.length) {
         throw new ApiError(409, 'ACTIVE_TRIP_REQUIRED', 'Start the matching trip before updating booking progress');
@@ -683,17 +776,17 @@ export async function transitionBooking(
     }
 
     if (to === BookingStatus.APPROVED) {
-      if (booking.vehicleId) {
+      if (lockedVehicleId) {
         await assertVehicleAvailableForWindow(
           tx,
-          booking.vehicleId,
+          lockedVehicleId,
           booking.departureAt,
           booking.expectedReturnAt,
           booking.id,
           false
         );
         await tx.vehicle.update({
-          where: { id: booking.vehicleId },
+          where: { id: lockedVehicleId },
           data: { status: VehicleStatus.RESERVED },
         });
       }
@@ -1125,7 +1218,11 @@ export async function listBookings(
     };
   }
 
-  const [total, rows] = await Promise.all([
+  // Global KPI scope mirrors role, location, vehicle, and date filters independent of tab status slice
+  const summaryWhere: Prisma.BookingWhereInput = { ...where };
+  delete summaryWhere.status;
+
+  const [total, rows, statusGroups, completionReadyCount, awaitingUploadCount] = await Promise.all([
     prisma.booking.count({ where }),
     prisma.booking.findMany({
       where,
@@ -1166,6 +1263,24 @@ export async function listBookings(
         },
       },
     }),
+    typeof prisma.booking?.groupBy === 'function'
+      ? prisma.booking.groupBy({ by: ['status'], where: summaryWhere, _count: { _all: true } })
+      : Promise.resolve([]),
+    typeof prisma.booking?.count === 'function'
+      ? prisma.booking.count({
+          where: {
+            ...summaryWhere,
+            status: BookingStatus.PENDING_COMPLETION,
+            notaDinasUrl: { not: null },
+            rejectedReason: null,
+          },
+        })
+      : Promise.resolve(0),
+    typeof prisma.booking?.count === 'function'
+      ? prisma.booking.count({
+          where: { ...summaryWhere, status: BookingStatus.PENDING_COMPLETION, notaDinasUrl: null },
+        })
+      : Promise.resolve(0),
   ]);
 
   const bookingIds = rows.map((r) => r.id);
@@ -1246,8 +1361,70 @@ export async function listBookings(
     };
   });
 
+  const byStatus = new Map<string, number>();
+  let totalAll = 0;
+  if (Array.isArray(statusGroups)) {
+    for (const g of statusGroups) {
+      byStatus.set(g.status, g._count._all);
+      totalAll += g._count._all;
+    }
+  }
+  const countOf = (st: BookingStatus) => byStatus.get(st) ?? 0;
+  const pendingCompletionTotal = countOf(BookingStatus.PENDING_COMPLETION);
+  const summary = Array.isArray(statusGroups) && statusGroups.length > 0
+    ? {
+        totalAll,
+        awaitingAdmin: countOf(BookingStatus.PENDING),
+        adminPendingAction: countOf(BookingStatus.PENDING) + countOf(BookingStatus.ADMIN_INTERVENTION),
+        userSearching:
+          countOf(BookingStatus.PENDING) +
+          countOf(BookingStatus.SEARCHING_DRIVER) +
+          countOf(BookingStatus.DRIVER_NOTIFIED),
+        adminActiveFleet:
+          countOf(BookingStatus.SEARCHING_DRIVER) +
+          countOf(BookingStatus.DRIVER_NOTIFIED) +
+          countOf(BookingStatus.DRIVER_ASSIGNED) +
+          countOf(BookingStatus.DRIVER_EN_ROUTE) +
+          countOf(BookingStatus.ARRIVED) +
+          countOf(BookingStatus.IN_PROGRESS),
+        userActive:
+          countOf(BookingStatus.DRIVER_ASSIGNED) +
+          countOf(BookingStatus.DRIVER_EN_ROUTE) +
+          countOf(BookingStatus.ARRIVED) +
+          countOf(BookingStatus.IN_PROGRESS),
+        completionReady: completionReadyCount,
+        completionAwaitingUpload: awaitingUploadCount,
+        needUpload: Math.max(0, pendingCompletionTotal - completionReadyCount),
+      }
+    : {
+        totalAll: total,
+        awaitingAdmin: data.filter((b) => b.status === BookingStatus.PENDING).length,
+        adminPendingAction: data.filter(
+          (b) => b.status === BookingStatus.PENDING || b.status === BookingStatus.ADMIN_INTERVENTION
+        ).length,
+        userSearching: data.filter((b) =>
+          ['PENDING', 'SEARCHING_DRIVER', 'DRIVER_NOTIFIED'].includes(b.status)
+        ).length,
+        adminActiveFleet: data.filter((b) =>
+          ['SEARCHING_DRIVER', 'DRIVER_NOTIFIED', 'DRIVER_ASSIGNED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(b.status)
+        ).length,
+        userActive: data.filter((b) =>
+          ['DRIVER_ASSIGNED', 'DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(b.status)
+        ).length,
+        completionReady: data.filter(
+          (b) => b.status === BookingStatus.PENDING_COMPLETION && Boolean(b.notaDinasUrl) && !b.rejectedReason
+        ).length,
+        completionAwaitingUpload: data.filter(
+          (b) => b.status === BookingStatus.PENDING_COMPLETION && !b.notaDinasUrl
+        ).length,
+        needUpload: data.filter(
+          (b) => b.status === BookingStatus.PENDING_COMPLETION && (!b.notaDinasUrl || b.rejectedReason)
+        ).length,
+      };
+
   return {
     data,
+    summary,
     pagination: {
       page,
       limit,

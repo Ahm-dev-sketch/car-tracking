@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FleetMap, VehicleMarkerData, getVehicleConditionVisual, type TrailPoint } from '@/components/map';
 import { appendRealtimeTrails, mergeRestTrails, type TrailStore } from '@/lib/tracking-trail';
@@ -55,6 +55,25 @@ function AdminFleetMapContent() {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [livePollIntervalMs, setLivePollIntervalMs] = useState(20_000);
+  const vehiclesCacheRef = useRef<{
+    filter: string;
+    fetchedAt: number;
+    data: Array<{
+      id: string;
+      plateNumber: string;
+      brand: string;
+      model: string;
+      status: string;
+      homeLocation?: { id: string; name: string; code: string } | null;
+      currentOperationalLocation?: { id: string; name: string; code: string } | null;
+      currentDriver?: {
+        id: string;
+        licenseNumber: string;
+        user: { id: string; name: string; phone: string };
+      } | null;
+      updatedAt?: string;
+    }>;
+  } | null>(null);
 
   // Load locations & live tracking config (cached for session)
   useEffect(() => {
@@ -125,31 +144,32 @@ function AdminFleetMapContent() {
               : null,
           }));
 
-        // Load registered fleet units to ensure ALL units (Available, Inactive, Maintenance, etc.)
-        // appear on the radar map across the entire corridor or for the filtered hub
+        // Load registered fleet units (refreshed max every 60s per hub filter) to show idle/parked units on map
         try {
-          const vUrl = locationFilter
-            ? `/api/vehicles?locationId=${encodeURIComponent(locationFilter)}&limit=100`
-            : '/api/vehicles?limit=100';
+          const cachedVehicles = vehiclesCacheRef.current;
+          const cacheValid =
+            cachedVehicles &&
+            cachedVehicles.filter === locationFilter &&
+            Date.now() - cachedVehicles.fetchedAt < 60_000;
 
-          const vRes = await fetch(vUrl, { signal, cache: 'no-store' });
-          if (vRes.ok) {
-            const vJson = await vRes.json();
-            const hubVehicles: Array<{
-              id: string;
-              plateNumber: string;
-              brand: string;
-              model: string;
-              status: string;
-              homeLocation?: { id: string; name: string; code: string } | null;
-              currentOperationalLocation?: { id: string; name: string; code: string } | null;
-              currentDriver?: {
-                id: string;
-                licenseNumber: string;
-                user: { id: string; name: string; phone: string };
-              } | null;
-              updatedAt?: string;
-            }> = vJson.data || [];
+          let hubVehicles = cacheValid ? cachedVehicles.data : [];
+          if (!cacheValid) {
+            const vUrl = locationFilter
+              ? `/api/vehicles?locationId=${encodeURIComponent(locationFilter)}&limit=250`
+              : '/api/vehicles?limit=250';
+
+            const vRes = await fetch(vUrl, { signal, cache: 'no-store' });
+            if (vRes.ok) {
+              const vJson = await vRes.json();
+              hubVehicles = vJson.data || [];
+              vehiclesCacheRef.current = {
+                filter: locationFilter,
+                fetchedAt: Date.now(),
+                data: hubVehicles,
+              };
+            }
+          }
+          if (hubVehicles.length > 0) {
 
             // Group offsets per hub so parked pool units cluster around their respective operational hub
             const hubCounters: Record<string, number> = {};
@@ -220,14 +240,14 @@ function AdminFleetMapContent() {
     }
   }, [locationFilter]);
 
+  // Admin subscribes to all realtime telemetry via useRealtime
+  const { vehicles: realtimeVehicles, connectionState } = useRealtime();
+
   useVisibilityPolling(fetchLiveFleet, {
-    intervalMs: livePollIntervalMs,
+    intervalMs: connectionState === 'open' ? Math.max(60_000, livePollIntervalMs) : livePollIntervalMs,
     cooldownMs: 8_000,
     immediate: true,
   });
-
-  // Admin subscribes to all realtime telemetry via useRealtime
-  const { vehicles: realtimeVehicles, connectionState } = useRealtime();
 
   useEffect(() => {
     setTrailStore((prev) => appendRealtimeTrails(prev, realtimeVehicles, vehicles));

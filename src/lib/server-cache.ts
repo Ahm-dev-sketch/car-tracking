@@ -276,6 +276,41 @@ export async function invalidateCachePrefix(prefix: string): Promise<void> {
 export const invalidateCacheByPrefix = invalidateCachePrefix;
 
 /**
+ * Best-effort distributed cooldown lock for background sweeps / stale markers.
+ * Fast-paths via local L1 cooldown first so warm containers avoid redundant Redis calls,
+ * then coordinates across Vercel serverless instances with Redis `SET ... PX ... NX` when configured.
+ */
+export async function tryAcquireDistributedLock(key: string, ttlMs: number): Promise<boolean> {
+  if (ttlMs <= 0) return true;
+  if (getCached<boolean>(key)) {
+    return false;
+  }
+
+  if (isRedisConfigured()) {
+    const acquired = await execRedisCommand<string | null>([
+      'SET',
+      key,
+      '1',
+      'PX',
+      String(ttlMs),
+      'NX',
+    ]);
+    if (acquired === 'OK') {
+      setCached(key, true, ttlMs);
+      return true;
+    }
+    if (acquired === null) {
+      setCached(key, true, Math.min(ttlMs, 5_000));
+      return false;
+    }
+    // undefined means Redis timed out/errored — fall through to local L1 cooldown
+  }
+
+  setCached(key, true, ttlMs);
+  return true;
+}
+
+/**
  * Clear all local cache state and version counters (primarily intended for automated tests).
  */
 export function clearServerCache(): void {

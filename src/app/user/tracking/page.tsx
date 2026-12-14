@@ -164,12 +164,20 @@ function UserTrackingContent() {
     }
   }, []);
 
+  // Connect to realtime WS / Supabase Realtime
+  const vehicleIds = useMemo(() => liveVehicles.map((v) => v.vehicleId), [liveVehicles]);
+  const { vehicles: realtimeVehicles, connectionState } = useRealtime({
+    vehicleIds,
+  });
+
   const hasActiveTrip = activeBookings.some((b) =>
     ['DRIVER_EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(b.status)
   );
-  const livePollIntervalMs = hasActiveTrip
+  const basePollIntervalMs = hasActiveTrip
     ? Math.max(5_000, trackingConfig.tripIntervalSec * 1000)
     : Math.max(10_000, Math.min(20_000, trackingConfig.idleIntervalSec * 1000));
+  const livePollIntervalMs =
+    connectionState === 'open' ? Math.max(60_000, basePollIntervalMs) : basePollIntervalMs;
 
   const pollTracking = useCallback(
     async (signal: AbortSignal) => {
@@ -182,12 +190,6 @@ function UserTrackingContent() {
     intervalMs: livePollIntervalMs,
     cooldownMs: 8_000,
     immediate: true,
-  });
-
-  // Connect to realtime WS / Supabase Realtime
-  const vehicleIds = useMemo(() => liveVehicles.map((v) => v.vehicleId), [liveVehicles]);
-  const { vehicles: realtimeVehicles, connectionState } = useRealtime({
-    vehicleIds,
   });
 
   useEffect(() => {

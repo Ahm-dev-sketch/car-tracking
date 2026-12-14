@@ -246,7 +246,7 @@ describe('POST /api/bookings/[id]/nota-dinas', () => {
       error: 'Bucket Supabase Storage "nota-dinas" belum tersedia.',
     });
 
-    const validFile = new File(['valid'], 'nota-surat.pdf', { type: 'application/pdf' });
+    const validFile = new File(['%PDF-1.4\nvalid'], 'nota-surat.pdf', { type: 'application/pdf' });
     const formData = new FormData();
     formData.append('file', validFile);
     const req = new NextRequest('http://localhost:3000/api/bookings/bk-1/nota-dinas', {
@@ -293,7 +293,8 @@ describe('POST /api/bookings/[id]/nota-dinas', () => {
       notaDinasFilename: 'Screenshot (352).png',
     });
 
-    const validFile = new File(['fake-image-bytes'], 'Screenshot (352).png', {
+    const pngHeader = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    const validFile = new File([pngHeader], 'Screenshot (352).png', {
       type: 'image/png',
     });
     const formData = new FormData();

@@ -30,27 +30,28 @@ export async function handleEndCurrentDriverSession(req: NextRequest): Promise<R
       if (error.status >= 500) {
         console.error('[Driver Session Error]:', error);
       }
+      const safeMessage = error.status >= 500 ? 'Internal server error' : error.message;
       return NextResponse.json(
         {
           success: false,
           error: {
             code: error.code,
-            message: error.message,
+            message: safeMessage,
           },
-          message: error.message,
+          message: safeMessage,
         },
         { status: error.status }
       );
     }
-    const message = error instanceof Error ? error.message : 'Failed to end driver session';
+    console.error('[Driver Session End Error]:', error);
     return NextResponse.json(
       {
         success: false,
         error: {
           code: 'SESSION_END_FAILED',
-          message,
+          message: 'Failed to end driver session',
         },
-        message,
+        message: 'Failed to end driver session',
       },
       { status: 400 }
     );

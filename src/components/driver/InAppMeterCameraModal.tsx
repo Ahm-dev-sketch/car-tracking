@@ -13,6 +13,7 @@ import {
   burnWatermarkToCanvas,
   canvasToJpegBlob,
 } from '@/lib/watermark-photo';
+import { readErrorMessage, safeJson } from '@/lib/fetch-json';
 
 export interface MeterProofCaptureResult {
   odometerKm: number;
@@ -93,6 +94,7 @@ export function InAppMeterCameraModal({
   });
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const releaseCameraTracks = useCallback(() => {
     if (streamRef.current) {
@@ -330,6 +332,7 @@ export function InAppMeterCameraModal({
   };
 
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
     setValidationError(null);
     const parsedOdo = Number(odometerInput);
     if (!odometerInput.trim() || !Number.isInteger(parsedOdo) || parsedOdo < 0) {
@@ -347,7 +350,11 @@ export function InAppMeterCameraModal({
       return;
     }
 
+    submittingRef.current = true;
     setIsSubmitting(true);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25_000);
+
     try {
       const watermarkedCanvas = burnWatermarkToCanvas(rawFrameCanvasRef.current, {
         phase,
@@ -372,15 +379,14 @@ export function InAppMeterCameraModal({
       const uploadRes = await fetch('/api/trips/evidence/upload', {
         method: 'POST',
         body: formData,
+        signal: controller.signal,
       });
-      const uploadJson = await uploadRes.json().catch(() => ({}));
       if (!uploadRes.ok) {
-        throw new Error(
-          uploadJson?.error?.message || uploadJson?.message || t.driverPages.camera.uploadFailedError
-        );
+        throw new Error(await readErrorMessage(uploadRes, t.driverPages.camera.uploadFailedError));
       }
+      const uploadJson = await safeJson<{ data?: { url?: string; storagePath?: string } }>(uploadRes);
 
-      const photoUrl: string = uploadJson?.data?.url || uploadJson?.data?.storagePath;
+      const photoUrl = uploadJson?.data?.url || uploadJson?.data?.storagePath;
       if (!photoUrl) {
         throw new Error(t.driverPages.camera.uploadFailedError);
       }
@@ -395,8 +401,15 @@ export function InAppMeterCameraModal({
       });
     } catch (err) {
       setValidationError(
-        err instanceof Error ? err.message : t.driverPages.camera.uploadFailedError
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Unggahan bukti meteran timeout. Coba ulangi di koneksi yang lebih stabil.'
+          : err instanceof Error
+            ? err.message
+            : t.driverPages.camera.uploadFailedError
       );
+    } finally {
+      clearTimeout(timeoutId);
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

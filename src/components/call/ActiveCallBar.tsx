@@ -29,7 +29,7 @@ export function ActiveCallBar({
   if (!visible) return null;
 
   return (
-    <div className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-slate-200 bg-slate-900 py-2 pl-4 pr-2 text-white shadow-lg">
+    <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:bottom-4 left-1/2 z-[45] flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-3 rounded-full border border-slate-200 bg-slate-900 py-2 pl-4 pr-2 text-white shadow-lg">
       <span className="relative inline-flex size-2 shrink-0 rounded-full bg-success-500" aria-hidden="true">
         <span className="absolute inset-0 rounded-full bg-success-500 status-ping" />
       </span>

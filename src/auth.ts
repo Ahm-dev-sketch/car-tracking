@@ -4,10 +4,20 @@ import { encode } from 'next-auth/jwt';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 
+// Pre-computed bcrypt hash used for constant-time comparison when a user does not exist or is inactive
+const DUMMY_PASSWORD_HASH = '$2b$10$CwTycUXWue0Thq9StjUM0uJ8hX9d7qJ4Y5vQ5H9m3m8T1kN3e8i2O';
+
+function maskEmailForLog(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!domain) return '***';
+  const visible = local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
   useSecureCookies: process.env.NODE_ENV === 'production',
-  session: { strategy: 'jwt' },
+  session: { strategy: 'jwt', maxAge: 60 * 60 * 12 },
   secret: process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET,
   providers: [
     Credentials({
@@ -35,13 +45,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
 
         if (!user || !user.isActive) {
-          console.warn(`[auth] Sign-in failed: user "${email}" not found or inactive`);
+          await bcrypt.compare(password, DUMMY_PASSWORD_HASH).catch(() => false);
+          console.warn(`[auth] Sign-in failed: account "${maskEmailForLog(email)}" not found or inactive`);
           return null;
         }
 
         const isValid = await bcrypt.compare(password, user.passwordHash);
         if (!isValid) {
-          console.warn(`[auth] Sign-in failed: incorrect password for user "${email}"`);
+          console.warn(`[auth] Sign-in failed: incorrect credentials for "${maskEmailForLog(email)}"`);
           return null;
         }
 
@@ -80,7 +91,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 userId: session.user.id,
                 sub: session.user.id,
                 role: session.user.role,
-                exp: Math.floor(Date.now() / 1000) + 3600 * 24,
+                purpose: 'realtime',
+                exp: Math.floor(Date.now() / 1000) + 3600 * 12,
               },
               secret: authSecret,
               salt: 'authjs.session-token',

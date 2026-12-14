@@ -95,14 +95,19 @@ export function ChatDrawer({
     waitStatus === 'ASKED' &&
     !isTerminalBooking;
 
-  // Close on Escape key press
+  // Close on Escape key press & lock background body scroll while open
   useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen, onClose]);
 
   // Auto scroll to bottom on new message or when opened
@@ -112,17 +117,24 @@ export function ChatDrawer({
     }
   }, [messages, isOpen]);
 
+  const sendingGuardRef = useRef(false);
   const handleSend = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!inputText.trim() || isSending) return;
+    if (!inputText.trim() || isSending || sendingGuardRef.current) return;
 
+    sendingGuardRef.current = true;
     const textToSend = inputText;
     setInputText('');
-    await sendMessage(textToSend, partnerId);
+    try {
+      await sendMessage(textToSend, partnerId);
+    } finally {
+      sendingGuardRef.current = false;
+    }
   };
 
   const handleQuickChip = (chip: string) => {
-    sendMessage(chip, partnerId);
+    if (isSending || sendingGuardRef.current) return;
+    void sendMessage(chip, partnerId);
   };
 
   if (!isOpen) return null;
@@ -379,7 +391,7 @@ export function ChatDrawer({
         )}
 
         {isTerminalBooking ? (
-          <div className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-center text-xs font-medium text-slate-500">
+          <div className="border-t border-slate-200 bg-slate-50 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] text-center text-xs font-medium text-slate-500">
             {t.comms.chatClosedBanner}
           </div>
         ) : (
@@ -401,7 +413,7 @@ export function ChatDrawer({
             </div>
 
             {/* Composer */}
-            <form onSubmit={handleSend} className="border-t border-slate-200 bg-white p-3">
+            <form onSubmit={handleSend} className="border-t border-slate-200 bg-white px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
               {error && (
                 <p className="mb-2 flex items-center gap-1.5 truncate text-[11px] font-medium text-danger-700">
                   <Icon name="alert" className="size-3.5 shrink-0" />

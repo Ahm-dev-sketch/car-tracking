@@ -10,6 +10,7 @@ import { logAuditEvent } from '@/server/audit';
 import { notifyAdmins } from '@/server/notifications/service';
 import { publishEvent } from '@/server/realtime/hub';
 import { uploadFileToStorage } from '@/server/storage/service';
+import { matchesDeclaredTypeAndMagic } from '@/lib/file-validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -98,6 +99,24 @@ async function handleNotaDinasPost(
       );
     }
 
+    if (
+      booking.status === BookingStatus.COMPLETED ||
+      booking.status === BookingStatus.CANCELLED ||
+      booking.status === BookingStatus.REJECTED
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Nota Dinas tidak dapat diunggah atau diubah saat pesanan berstatus ${booking.status}`,
+          error: {
+            code: 'INVALID_STATUS',
+            message: `Cannot upload Nota Dinas for booking in status ${booking.status}`,
+          },
+        },
+        { status: 409 }
+      );
+    }
+
     // 5. Parse multipart form data
     let formData: FormData;
     try {
@@ -127,56 +146,75 @@ async function handleNotaDinasPost(
       );
     }
 
-    // 6. Validate file size
-    if (file.size > MAX_FILE_SIZE) {
-      console.error(`[Upload Nota Dinas Error]: File size (${file.size}) exceeds limit`);
+    // 6. Validate file size (non-empty and <= 10MB)
+    if (file.size <= 0 || file.size > MAX_FILE_SIZE) {
+      console.error(`[Upload Nota Dinas Error]: Invalid file size (${file.size})`);
       return NextResponse.json(
         {
           success: false,
-          message: `Ukuran file (${(file.size / (1024 * 1024)).toFixed(2)} MB) melebihi batas maksimal 10MB`,
-          error: { code: 'FILE_TOO_LARGE', message: 'File size exceeds maximum limit of 10MB' },
-        },
-        { status: 400 }
-      );
-    }
-
-    // 7. Validate MIME type and extension
-    const originalName = file instanceof File ? file.name : 'nota-dinas.pdf';
-    const extFromName = path.extname(originalName).toLowerCase();
-    const isValidMime = ALLOWED_MIME_TYPES.has(file.type);
-    const isValidExt = ALLOWED_EXTENSIONS.has(extFromName);
-
-    if (!isValidMime && !isValidExt) {
-      console.error(
-        `[Upload Nota Dinas Error]: Invalid file type "${file.type}" or extension "${extFromName}"`
-      );
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Hanya dokumen PDF dan gambar format JPEG, PNG, atau WebP yang diperbolehkan',
+          message:
+            file.size <= 0
+              ? 'File dokumen Nota Dinas kosong atau rusak'
+              : `Ukuran file (${(file.size / (1024 * 1024)).toFixed(2)} MB) melebihi batas maksimal 10MB`,
           error: {
-            code: 'INVALID_FILE_TYPE',
-            message: 'Only PDF documents and JPEG, PNG, WebP images are allowed',
+            code: 'FILE_TOO_LARGE',
+            message:
+              file.size <= 0
+                ? 'Empty file upload is not allowed'
+                : 'File size exceeds maximum limit of 10MB',
           },
         },
         { status: 400 }
       );
     }
 
-    const safeExt = isValidExt
-      ? extFromName
-      : file.type === 'application/pdf'
-      ? '.pdf'
-      : file.type === 'image/png'
-      ? '.png'
-      : file.type === 'image/webp'
-      ? '.webp'
-      : '.jpg';
+    // 7. Validate MIME type, extension (strictly BOTH valid when present), and magic bytes
+    const originalName = file instanceof File ? file.name : 'nota-dinas.pdf';
+    const extFromName = path.extname(originalName).toLowerCase();
+    const isValidMime = !file.type || ALLOWED_MIME_TYPES.has(file.type.toLowerCase());
+    const isValidExt = !extFromName || ALLOWED_EXTENSIONS.has(extFromName);
+    const hasMimeOrExt = Boolean(file.type || extFromName);
+
+    const arrayBuffer = await file.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    const detectedKind =
+      hasMimeOrExt && isValidMime && isValidExt
+        ? matchesDeclaredTypeAndMagic(buffer, file.type || '', extFromName, [
+            'pdf',
+            'jpeg',
+            'png',
+            'webp',
+          ])
+        : null;
+
+    if (!detectedKind) {
+      console.error(
+        `[Upload Nota Dinas Error]: Invalid file signature/type "${file.type}" or extension "${extFromName}"`
+      );
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Hanya dokumen PDF dan gambar format JPEG, PNG, atau WebP yang valid diperbolehkan',
+          error: {
+            code: 'INVALID_FILE_TYPE',
+            message: 'Only valid PDF documents and JPEG, PNG, WebP images are allowed',
+          },
+        },
+        { status: 400 }
+      );
+    }
+
+    const safeExt =
+      detectedKind === 'pdf'
+        ? '.pdf'
+        : detectedKind === 'png'
+        ? '.png'
+        : detectedKind === 'webp'
+        ? '.webp'
+        : '.jpg';
 
     const effectiveMimeType =
-      isValidMime && file.type
-        ? file.type
-        : safeExt === '.pdf'
+      safeExt === '.pdf'
         ? 'application/pdf'
         : safeExt === '.png'
         ? 'image/png'
@@ -187,10 +225,6 @@ async function handleNotaDinasPost(
     const cleanBookingNum = (booking.bookingNumber || 'BK').replace(/[^a-zA-Z0-9_-]/g, '');
     const randomSuffix = crypto.randomBytes(6).toString('hex');
     const filename = `nota-${cleanBookingNum}-${Date.now()}-${randomSuffix}${safeExt}`;
-
-    // Read buffer safely
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
 
     // 8. Upload to Storage (Supabase Storage with local fallback)
     const uploadResult = await uploadFileToStorage({
@@ -221,39 +255,103 @@ async function handleNotaDinasPost(
 
     const storedRef = uploadResult.storagePath || uploadResult.publicUrl;
 
-    // 9. Update Database Record (and sync Nota Dinas across all units in the same booking group)
-    const updated = await prisma.booking.update({
-      where: { id },
-      data: {
-        notaDinasUrl: storedRef,
-        notaDinasFilename: originalName,
-        rejectedReason: null,
-      },
-      include: {
-        user: { select: { id: true, name: true, email: true, phone: true } },
-        driver: { include: { user: { select: { id: true, name: true, phone: true } } } },
-        vehicle: true,
-        operationalLocation: true,
-      },
-    });
-
-    let syncedSiblingCount = 0;
+    // 9. Update Database Record atomically (and sync Nota Dinas across active units in the same group)
     const bookingGroupId = (booking as { bookingGroupId?: string | null }).bookingGroupId;
-    if (bookingGroupId && typeof prisma.booking.updateMany === 'function') {
-      const syncResult = await prisma.booking.updateMany({
-        where: {
-          bookingGroupId,
-          id: { not: id },
-          status: { notIn: [BookingStatus.CANCELLED, BookingStatus.REJECTED] },
-        },
+    const applyNotaUpdate = async (
+      dbClient: Pick<typeof prisma, 'booking' | '$queryRawUnsafe'>
+    ) => {
+      if (typeof dbClient.$queryRawUnsafe === 'function') {
+        const lockedRows = await Promise.resolve(
+          dbClient.$queryRawUnsafe<Array<{ id: string; status: BookingStatus }>>(
+            'SELECT id, status FROM bookings WHERE id = $1 FOR UPDATE',
+            id
+          )
+        ).catch(() => null);
+        const lockedRow = Array.isArray(lockedRows) ? lockedRows[0] : undefined;
+        if (lockedRow) {
+          const currentStatus = lockedRow.status;
+          if (
+            currentStatus === BookingStatus.COMPLETED ||
+            currentStatus === BookingStatus.CANCELLED ||
+            currentStatus === BookingStatus.REJECTED
+          ) {
+            return { conflictStatus: currentStatus, missing: false };
+          }
+        }
+      }
+
+      const row = await dbClient.booking.update({
+        where: { id },
         data: {
           notaDinasUrl: storedRef,
           notaDinasFilename: originalName,
           rejectedReason: null,
         },
+        include: {
+          user: { select: { id: true, name: true, email: true, phone: true } },
+          driver: { include: { user: { select: { id: true, name: true, phone: true } } } },
+          vehicle: true,
+          operationalLocation: true,
+        },
       });
-      syncedSiblingCount = syncResult.count;
+
+      let siblingsUpdated = 0;
+      if (bookingGroupId && typeof dbClient.booking.updateMany === 'function') {
+        const syncResult = await dbClient.booking.updateMany({
+          where: {
+            bookingGroupId,
+            id: { not: id },
+            status: {
+              notIn: [
+                BookingStatus.CANCELLED,
+                BookingStatus.REJECTED,
+              ],
+            },
+          },
+          data: {
+            notaDinasUrl: storedRef,
+            notaDinasFilename: originalName,
+            rejectedReason: null,
+          },
+        });
+        siblingsUpdated = syncResult.count;
+      }
+
+      return { conflictStatus: null, missing: false, row, siblingsUpdated };
+    };
+
+    const txOutcome =
+      typeof prisma.$transaction === 'function'
+        ? await prisma.$transaction((tx) => applyNotaUpdate(tx))
+        : await applyNotaUpdate(prisma);
+
+    if (txOutcome.missing) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Booking tidak ditemukan',
+          error: { code: 'NOT_FOUND', message: 'Booking not found' },
+        },
+        { status: 404 }
+      );
     }
+
+    if (txOutcome.conflictStatus) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Nota Dinas tidak dapat diubah saat pesanan berstatus ${txOutcome.conflictStatus}`,
+          error: {
+            code: 'INVALID_STATUS',
+            message: `Cannot update Nota Dinas in status ${txOutcome.conflictStatus}`,
+          },
+        },
+        { status: 409 }
+      );
+    }
+
+    const updated = txOutcome.row!;
+    const syncedSiblingCount = txOutcome.siblingsUpdated ?? 0;
 
     // 10. Background operations (non-blocking)
     try {
@@ -304,15 +402,14 @@ async function handleNotaDinasPost(
       syncedSiblingCount,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Internal server error';
     console.error('[Upload Nota Dinas Error]:', error);
     return NextResponse.json(
       {
         success: false,
-        message: error instanceof Error ? error.message : 'Terjadi kesalahan internal server saat memproses Nota Dinas',
+        message: 'Terjadi kesalahan internal server saat memproses Nota Dinas',
         error: {
           code: 'INTERNAL_ERROR',
-          message,
+          message: 'Internal server error',
         },
       },
       { status: 500 }

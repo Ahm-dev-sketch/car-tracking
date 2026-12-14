@@ -178,9 +178,13 @@ export function useRealtimeChat({
     };
   }, [channelKey, bookingId, tripId, scope, currentUserId]);
 
-  // Handle incoming message deduplication
+  // Handle incoming message deduplication & booking/scope boundary verification
   const appendMessage = useCallback((msg: RawChatMessage) => {
     const normalized = normalizeChatMessage(msg);
+
+    if (bookingId && normalized.booking_id && normalized.booking_id !== bookingId) {
+      return;
+    }
 
     // Ignore broadcasts from the other conversation (admin vs driver socket).
     if (normalized.scope && normalized.scope !== scope) {
@@ -203,7 +207,7 @@ export function useRealtimeChat({
         void markAsRead();
       }
     }
-  }, [currentUserId, markAsRead, scope]);
+  }, [bookingId, currentUserId, markAsRead, scope]);
 
   // Real-time listener: Supabase WebSocket (Broadcast + Postgres Changes)
   useEffect(() => {
@@ -239,7 +243,7 @@ export function useRealtimeChat({
 
     // Wait-confirmation status broadcast per bookingId
     channel.on('broadcast', { event: 'wait-status-updated' }, ({ payload }) => {
-      if (payload?.bookingId) {
+      if (payload?.bookingId && (!bookingId || payload.bookingId === bookingId)) {
         onWaitStatusUpdatedRef.current?.(payload);
       }
     });

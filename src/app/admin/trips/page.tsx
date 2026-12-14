@@ -12,6 +12,7 @@ import { TripEvidencePanel, type TripMeterEvidenceData } from '@/components/admi
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateStatus } from '@/lib/i18n';
 import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
+import { readErrorMessage, safeJson } from '@/lib/fetch-json';
 
 interface AdminTrip extends TripMeterEvidenceData {
   id: string;
@@ -50,6 +51,11 @@ export default function AdminTripsPage() {
   const { locale, t, format } = useTranslation();
   const dateLocale = locale === 'id' ? 'id-ID' : 'en-US';
   const [trips, setTrips] = useState<AdminTrip[]>([]);
+  const [tripSummary, setTripSummary] = useState<{
+    active: number;
+    completed: number;
+    aborted: number;
+  } | null>(null);
   const [totalRecords, setTotalRecords] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
@@ -83,15 +89,19 @@ export default function AdminTripsPage() {
 
       const res = await fetch(`/api/trips?${params.toString()}`);
       if (res.ok) {
-        const json = await res.json();
-        const list: AdminTrip[] = json.data || [];
+        const json = await safeJson<{
+          data?: AdminTrip[];
+          summary?: { active: number; completed: number; aborted: number };
+          pagination?: { total?: number; totalPages?: number };
+        }>(res);
+        const list: AdminTrip[] = json?.data || [];
         setTrips(list);
-        setTotalRecords(json.pagination?.total ?? list.length);
-        setTotalPages(json.pagination?.totalPages ?? 1);
+        setTripSummary(json?.summary ?? null);
+        setTotalRecords(json?.pagination?.total ?? list.length);
+        setTotalPages(json?.pagination?.totalPages ?? 1);
         setPage(targetPage);
       } else {
-        const err = await res.json();
-        setError(err.error?.message || t.adminPages.trips.failedLoad);
+        setError(await readErrorMessage(res, t.adminPages.trips.failedLoad));
       }
     } catch {
       setError(t.adminPages.trips.networkLoadError);
@@ -201,8 +211,8 @@ export default function AdminTripsPage() {
     },
   ];
 
-  const activeCount = trips.filter((trip) => trip.status === 'ACTIVE').length;
-  const completedCount = trips.filter((trip) => trip.status === 'COMPLETED').length;
+  const activeCount = tripSummary?.active ?? trips.filter((trip) => trip.status === 'ACTIVE').length;
+  const completedCount = tripSummary?.completed ?? trips.filter((trip) => trip.status === 'COMPLETED').length;
   const totalDistanceKm = trips.reduce((sum, trip) => sum + (trip.distanceMeters ?? 0), 0) / 1000;
 
   return (

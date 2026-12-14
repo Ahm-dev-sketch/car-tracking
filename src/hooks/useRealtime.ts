@@ -229,7 +229,11 @@ export function useRealtime({
       const channel = supabase.channel(channelName);
       channel.on('broadcast', { event: 'location:update' }, ({ payload }) => {
         if (disposed || !payload) return;
-        applyLocationUpdate(payload as LocationUpdateData);
+        const incoming = payload as LocationUpdateData;
+        if (role !== 'ADMIN' && !ids.includes(incoming.vehicleId)) {
+          return;
+        }
+        applyLocationUpdate(incoming);
       });
       channel.subscribe((subStatus) => {
         if (disposed) return;

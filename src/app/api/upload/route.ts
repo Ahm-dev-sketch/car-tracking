@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { withErrorHandling, ApiError } from '@/lib/errors';
 import { getSessionUser, requireRole } from '@/lib/auth-guard';
 import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
+import { matchesDeclaredTypeAndMagic } from '@/lib/file-validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,26 +30,29 @@ export const POST = withRateLimit(
       throw new ApiError(400, 'FILE_REQUIRED', 'No file uploaded or invalid file field');
     }
 
-    if (file.size > MAX_FILE_SIZE) {
-      throw new ApiError(400, 'FILE_TOO_LARGE', 'File size exceeds maximum limit of 5MB');
-    }
-
-    if (!ALLOWED_MIME_TYPES.has(file.type)) {
-      throw new ApiError(
-        400,
-        'INVALID_FILE_TYPE',
-        'Only JPEG, PNG, and WebP images are allowed'
-      );
+    if (file.size <= 0 || file.size > MAX_FILE_SIZE) {
+      throw new ApiError(400, 'FILE_TOO_LARGE', 'File size is empty or exceeds maximum limit of 5MB');
     }
 
     const extFromName = path.extname(file.name).toLowerCase();
-    const safeExt = ALLOWED_EXTENSIONS.has(extFromName)
-      ? extFromName
-      : file.type === 'image/png'
-      ? '.png'
-      : file.type === 'image/webp'
-      ? '.webp'
-      : '.jpg';
+    const isValidMime = ALLOWED_MIME_TYPES.has(file.type.toLowerCase());
+    const isValidExt = !extFromName || ALLOWED_EXTENSIONS.has(extFromName);
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const detectedKind =
+      isValidMime && isValidExt
+        ? matchesDeclaredTypeAndMagic(buffer, file.type, extFromName, ['jpeg', 'png', 'webp'])
+        : null;
+
+    if (!detectedKind) {
+      throw new ApiError(
+        400,
+        'INVALID_FILE_TYPE',
+        'Only valid JPEG, PNG, and WebP images are allowed'
+      );
+    }
+
+    const safeExt =
+      detectedKind === 'png' ? '.png' : detectedKind === 'webp' ? '.webp' : '.jpg';
 
     const randomSuffix = crypto.randomBytes(8).toString('hex');
     const filename = `vehicle-${Date.now()}-${randomSuffix}${safeExt}`;
@@ -56,7 +60,6 @@ export const POST = withRateLimit(
     const targetDir = path.join(process.cwd(), 'public', 'uploads', 'vehicles');
     await mkdir(targetDir, { recursive: true });
 
-    const buffer = Buffer.from(await file.arrayBuffer());
     const filePath = path.join(targetDir, filename);
     await writeFile(filePath, buffer);
 

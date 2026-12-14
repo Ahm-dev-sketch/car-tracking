@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling } from '@/lib/errors';
+import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
 import { getSessionUser, requireRole } from '@/lib/auth-guard';
 import { getClientContext } from '@/lib/request-context';
 import { startTripSchema, tripQuerySchema } from '@/lib/validation';
@@ -77,28 +78,30 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   }
 });
 
-export const POST = withErrorHandling(async (req: NextRequest) => {
-  const user = await getSessionUser();
-  requireRole(user, 'DRIVER');
+export const POST = withRateLimit(
+  withErrorHandling(async (req: NextRequest) => {
+    const user = await getSessionUser();
+    requireRole(user, 'DRIVER');
 
-  const driver = await prisma.driver.findUnique({
-    where: { userId: user.id },
-  });
-  if (!driver) {
-    throw new ApiError(404, 'DRIVER_NOT_FOUND', 'Driver profile not found');
-  }
+    const driver = await prisma.driver.findUnique({
+      where: { userId: user.id },
+    });
+    if (!driver) {
+      throw new ApiError(404, 'DRIVER_NOT_FOUND', 'Driver profile not found');
+    }
 
-  const body = await req.json();
-  const validated = startTripSchema.parse(body);
+    const body = await req.json();
+    const validated = startTripSchema.parse(body);
 
-  const ctx = getClientContext(req, user.id);
-  try {
-    const trip = await startTrip(driver.id, validated, ctx);
-    return NextResponse.json({ data: trip }, { status: 201 });
-  } catch (err: unknown) {
-    if (err instanceof ApiError) throw err;
-    console.error('[Start Trip Error]:', err);
-    const message = err instanceof Error ? err.message : 'Failed to start trip';
-    throw new ApiError(500, 'START_TRIP_FAILED', message);
-  }
-});
+    const ctx = getClientContext(req, user.id);
+    try {
+      const trip = await startTrip(driver.id, validated, ctx);
+      return NextResponse.json({ data: trip }, { status: 201 });
+    } catch (err: unknown) {
+      if (err instanceof ApiError) throw err;
+      console.error('[Start Trip Error]:', err);
+      throw new ApiError(500, 'START_TRIP_FAILED', 'Failed to start trip');
+    }
+  }),
+  RATE_LIMIT_CONFIG.TRIP_MUTATION
+);

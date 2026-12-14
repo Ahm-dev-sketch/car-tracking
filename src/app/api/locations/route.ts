@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { withErrorHandling } from '@/lib/errors';
 import { getSessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { getOrSetCached } from '@/lib/server-cache';
@@ -27,14 +28,10 @@ const LOCATIONS_CACHE_SUBKEY = 'active';
 const LOCATIONS_CACHE_TTL_MS = 300_000; // 5 min
 const CACHE_CONTROL_HEADER = 'private, max-age=60, stale-while-revalidate=300';
 
-export async function GET() {
-  try {
-    try {
-      await getSessionUser();
-    } catch {
-      // Non-fatal: reading public operational locations does not block on transient auth hiccups
-    }
+export const GET = withErrorHandling(async (_req?: NextRequest) => {
+  await getSessionUser();
 
+  try {
     const locations = await getOrSetCached<LocationRow[]>(
       LOCATIONS_CACHE_NAMESPACE,
       LOCATIONS_CACHE_SUBKEY,
@@ -67,4 +64,4 @@ export async function GET() {
     // Never crash with HTTP 500: return fallback operational locations
     return NextResponse.json({ success: true, data: DEFAULT_FALLBACK_LOCATIONS }, { status: 200 });
   }
-}
+});

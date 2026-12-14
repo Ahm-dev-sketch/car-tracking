@@ -9,6 +9,7 @@ import {
 } from '@/lib/operational-locations';
 import { invalidateCachePrefix } from '@/lib/server-cache';
 import { logAuditEvent } from '@/server/audit';
+import { publishEvent } from '@/server/realtime/hub';
 
 export interface DriverMutationContext {
   actorUserId?: string | null;
@@ -899,6 +900,22 @@ export async function syncDriverHubScopeFromGps(input: SyncDriverHubFromGpsInput
           receivedAt: now,
         },
       });
+      await Promise.resolve(
+        publishEvent({
+          type: 'location:update',
+          data: {
+            vehicleId: driver.currentVehicleId,
+            lat: input.lat,
+            lng: input.lng,
+            accuracyM,
+            speedMps: null,
+            headingDeg: null,
+            recordedAt: now.toISOString(),
+            receivedAt: now.toISOString(),
+            movement,
+          },
+        })
+      ).catch(() => {});
     } catch (locErr) {
       console.warn('[syncDriverHubScopeFromGps] Non-blocking telemetry update skipped:', locErr);
     }

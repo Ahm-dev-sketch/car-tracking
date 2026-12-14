@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { FleetMap, VehicleMarkerData, RoutePoint } from '@/components/map';
+import { FleetMap, VehicleMarkerData, RoutePoint, type TrailPoint } from '@/components/map';
+import { appendRealtimeTrails, mergeRestTrails, type TrailStore } from '@/lib/tracking-trail';
 import { useRealtime } from '@/hooks/useRealtime';
 import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { fetchTrackingConfigCached } from '@/lib/client-api-cache';
@@ -33,6 +34,8 @@ function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: num
 }
 
 type TrackingRow = Pick<VehicleMarkerData, 'vehicleId' | 'plateNumber' | 'brand' | 'model' | 'status'> & {
+  activeTripId?: string | null;
+  trail?: TrailPoint[];
   driver?: { name: string; phone: string } | null;
   location: Pick<VehicleMarkerData, 'lat' | 'lng' | 'accuracyM' | 'speedMps' | 'headingDeg' | 'recordedAt' | 'movement'>;
 };
@@ -75,6 +78,7 @@ function UserTrackingContent() {
   const initialVehicleId = searchParams.get('vehicleId');
 
   const [liveVehicles, setLiveVehicles] = useState<VehicleMarkerData[]>([]);
+  const [trailStore, setTrailStore] = useState<TrailStore>({});
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(initialVehicleId);
   const [activeBookings, setActiveBookings] = useState<ActiveBookingInfo[]>([]);
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
@@ -123,6 +127,7 @@ function UserTrackingContent() {
         if (signal.aborted) return;
         if (!json.warning) {
           const rows: TrackingRow[] = json.data || [];
+          setTrailStore((prev) => mergeRestTrails(prev, rows));
           const mapped: VehicleMarkerData[] = rows
             .filter((r) => r.location && r.location.lat !== undefined && r.location.lng !== undefined)
             .map((r) => ({
@@ -131,6 +136,8 @@ function UserTrackingContent() {
               brand: r.brand,
               model: r.model,
               status: r.status,
+              activeTripId: r.activeTripId ?? null,
+              trail: r.trail ?? [],
               driverName: r.driver?.name || null,
               driverPhone: r.driver?.phone || null,
               lat: r.location.lat,
@@ -177,16 +184,21 @@ function UserTrackingContent() {
     immediate: true,
   });
 
-  // Connect to realtime WS
+  // Connect to realtime WS / Supabase Realtime
   const vehicleIds = useMemo(() => liveVehicles.map((v) => v.vehicleId), [liveVehicles]);
   const { vehicles: realtimeVehicles, connectionState } = useRealtime({
     vehicleIds,
   });
 
-  // Merge live REST data with realtime WebSocket push
+  useEffect(() => {
+    setTrailStore((prev) => appendRealtimeTrails(prev, realtimeVehicles, liveVehicles));
+  }, [realtimeVehicles, liveVehicles]);
+
+  // Merge live REST data with realtime push and active trip trails
   const mergedVehicles = useMemo(() => {
     return liveVehicles.map((lv) => {
       const rt = realtimeVehicles.get(lv.vehicleId);
+      const trail = trailStore[lv.vehicleId]?.points ?? lv.trail ?? [];
       if (rt && Date.parse(rt.recordedAt) > Date.parse(lv.recordedAt)) {
         return {
           ...lv,
@@ -197,6 +209,7 @@ function UserTrackingContent() {
           headingDeg: rt.headingDeg,
           recordedAt: rt.recordedAt,
           movement: rt.movement,
+          trail,
           driverName: rt.driverName === undefined ? lv.driverName : rt.driverName,
           driverPhone: rt.driverPhone === undefined ? lv.driverPhone : rt.driverPhone,
           plateNumber: rt.plateNumber ?? lv.plateNumber,
@@ -204,9 +217,12 @@ function UserTrackingContent() {
           tripDestination: rt.tripDestination ?? lv.tripDestination,
         };
       }
-      return lv;
+      return {
+        ...lv,
+        trail,
+      };
     });
-  }, [liveVehicles, realtimeVehicles]);
+  }, [liveVehicles, realtimeVehicles, trailStore]);
 
   // REST is authoritative: booking events carry no timestamp to order against it.
   const selectedBooking = useMemo(() =>

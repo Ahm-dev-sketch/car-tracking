@@ -74,7 +74,7 @@ export function DriverBackgroundTracker() {
     intervalSec: activeTrip ? 5 : 25,
     wakeLockEnabled: Boolean(activeTrip),
     minDistanceMeters: 15,
-    heartbeatIntervalSec: 50,
+    heartbeatIntervalSec: activeTrip ? 15 : 45,
     onFlush: handleFlush,
   });
 

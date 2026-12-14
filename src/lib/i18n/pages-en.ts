@@ -613,7 +613,7 @@ export const pagesEn: PagesDictionary = {
       fleetUnitsLabel: 'Fleet Units',
       hubLabel: 'Hub',
       allHubsOption: 'All Hubs (Network Wide)',
-      liveSocketBadge: 'LIVE SOCKET',
+      liveSocketBadge: 'LIVE REALTIME',
       pollingBadge: 'POLLING',
       fleetStripLabel: 'Fleet',
       filterAll: 'All ({count})',

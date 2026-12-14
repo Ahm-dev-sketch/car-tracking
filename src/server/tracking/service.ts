@@ -6,6 +6,7 @@ import { AuthenticatedUser } from '@/lib/auth-guard';
 import { publishEvent } from '@/server/realtime/hub';
 import { resolveHubWithinScope } from '@/lib/operational-locations';
 import { invalidateCachePrefix } from '@/lib/server-cache';
+import { MAX_TRAIL_POINTS, normalizeTrailPoints, type TrailPoint } from '@/lib/tracking-trail';
 
 export interface LocationPointInput {
   lat: number;
@@ -288,7 +289,7 @@ export async function ingestLocations(
         }
       }
 
-      void Promise.resolve(
+      await Promise.resolve(
         publishEvent({
           type: 'location:update',
           data: {
@@ -343,6 +344,44 @@ export async function ingestLocations(
     accepted: accepted.length,
     rejected,
   };
+}
+
+async function fetchActiveTripTrails(
+  tripIds: string[],
+  maxPoints: number = MAX_TRAIL_POINTS
+): Promise<Map<string, TrailPoint[]>> {
+  const result = new Map<string, TrailPoint[]>();
+  const uniqueIds = Array.from(new Set(tripIds.filter(Boolean)));
+  if (uniqueIds.length === 0 || typeof prisma.driverLocation?.findMany !== 'function') {
+    return result;
+  }
+
+  const rows = await Promise.all(
+    uniqueIds.map(async (tripId) => {
+      const points = await prisma.driverLocation.findMany({
+        where: { tripId },
+        orderBy: { recordedAt: 'desc' },
+        take: maxPoints,
+        select: { lat: true, lng: true, recordedAt: true },
+      });
+      return [
+        tripId,
+        normalizeTrailPoints(
+          points.map((p) => ({
+            lat: p.lat,
+            lng: p.lng,
+            recordedAt: p.recordedAt instanceof Date ? p.recordedAt.toISOString() : String(p.recordedAt),
+          })),
+          maxPoints
+        ),
+      ] as const;
+    })
+  );
+
+  for (const [tripId, trail] of rows) {
+    result.set(tripId, trail);
+  }
+  return result;
 }
 
 export async function getVehicleTracking(
@@ -411,6 +450,7 @@ export async function getVehicleTracking(
 
   const canSeePhone = isAdmin || isOwnerActive;
   const driver = activeTrip?.driver ?? vehicle.currentDriver;
+  const trailsByTrip = activeTrip ? await fetchActiveTripTrails([activeTrip.id]) : new Map<string, TrailPoint[]>();
 
   return {
     vehicle: {
@@ -421,6 +461,7 @@ export async function getVehicleTracking(
       status: vehicle.status,
     },
     location: vehicle.currentLocation,
+    trail: activeTrip ? (trailsByTrip.get(activeTrip.id) ?? []) : [],
     driver: driver?.user
       ? {
           id: driver.id,
@@ -515,9 +556,15 @@ export async function getLiveTracking(
     },
   });
 
+  const activeTripIds = vehicles
+    .map((v) => v.trips?.[0]?.id)
+    .filter((id): id is string => Boolean(id));
+  const trailsByTrip = await fetchActiveTripTrails(activeTripIds);
+
   return vehicles.map((v) => {
     const isOwner = Boolean(vehicleIds && vehicleIds.includes(v.id));
     const canSeePhone = isAdmin || isOwner;
+    const activeTripId = v.trips?.[0]?.id ?? null;
     const activeReloc = v.relocations?.[0] ?? null;
     const driver = v.trips[0]?.driver ?? activeReloc?.driver ?? v.currentDriver;
 
@@ -527,6 +574,8 @@ export async function getLiveTracking(
       brand: v.brand,
       model: v.model,
       status: v.status,
+      activeTripId,
+      trail: activeTripId ? (trailsByTrip.get(activeTripId) ?? []) : [],
       homeLocation: v.homeLocation,
       currentLocationInfo: v.currentOperationalLocation,
       location: v.currentLocation,

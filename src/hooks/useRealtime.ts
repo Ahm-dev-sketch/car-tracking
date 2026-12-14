@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
   LocationUpdateData,
   BookingUpdateData,
@@ -51,11 +52,30 @@ export function useRealtime({
   const [lastEvent, setLastEvent] = useState<ServerRealtimeEvent | null>(null);
   const [connectionState, setConnectionState] = useState<ConnectionState>('closed');
   const wsRef = useRef<WebSocket | null>(null);
+  const wsOpenRef = useRef(false);
+  const supabaseOpenRef = useRef(false);
   const onOfferRef = useRef(onOffer);
 
   useEffect(() => {
     onOfferRef.current = onOffer;
   }, [onOffer]);
+
+  const applyLocationUpdate = useCallback((data: LocationUpdateData) => {
+    if (
+      !data ||
+      typeof data.vehicleId !== 'string' ||
+      typeof data.lat !== 'number' ||
+      typeof data.lng !== 'number'
+    ) {
+      return;
+    }
+    setVehicles((prev) => {
+      const previous = prev.get(data.vehicleId);
+      if (previous && Date.parse(previous.recordedAt) >= Date.parse(data.recordedAt)) return prev;
+      return new Map(prev).set(data.vehicleId, data);
+    });
+    setLastEvent({ type: 'location:update', data });
+  }, []);
 
   const send = useCallback((msg: ClientRealtimeMessage) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -82,8 +102,10 @@ export function useRealtime({
 
       if (isRemoteHost && isTargetLocal) {
         // In production without an explicit WebSocket server configured, skip connecting
-        // to avoid browser console errors. The app uses HTTP polling & Supabase channels.
-        setConnectionState('closed');
+        // to avoid browser console errors. The app uses Supabase Realtime channels & HTTP polling.
+        if (!supabaseOpenRef.current) {
+          setConnectionState('closed');
+        }
         return;
       }
 
@@ -102,6 +124,7 @@ export function useRealtime({
             const message: ServerRealtimeMessage = JSON.parse(event.data);
             if (message.type === 'auth:success') {
               attempt = 0;
+              wsOpenRef.current = true;
               setConnectionState('open');
               if (message.role === 'ADMIN') {
                 ws.send(JSON.stringify({ type: 'subscribe', all: true }));
@@ -111,12 +134,7 @@ export function useRealtime({
               return;
             }
             if (message.type === 'location:update') {
-              setVehicles((prev) => {
-                const previous = prev.get(message.data.vehicleId);
-                if (previous && Date.parse(previous.recordedAt) >= Date.parse(message.data.recordedAt)) return prev;
-                return new Map(prev).set(message.data.vehicleId, message.data);
-              });
-              setLastEvent(message);
+              applyLocationUpdate(message.data);
             } else if (message.type === 'booking:update') {
               setBookings((prev) => new Map(prev).set(message.data.bookingId, message.data));
               setLastEvent(message);
@@ -136,7 +154,10 @@ export function useRealtime({
           if (disposed || socket !== ws) return;
           socket = null;
           wsRef.current = null;
-          setConnectionState('closed');
+          wsOpenRef.current = false;
+          if (!supabaseOpenRef.current) {
+            setConnectionState('closed');
+          }
           if (event?.code === 4001) return;
           if (attempt >= 3 && isTargetLocal) {
             return;
@@ -148,7 +169,9 @@ export function useRealtime({
           // The close handler schedules reconnection.
         };
       } catch {
-        setConnectionState('closed');
+        if (!supabaseOpenRef.current) {
+          setConnectionState('closed');
+        }
       }
     }
 
@@ -159,19 +182,89 @@ export function useRealtime({
       setNotifications([]);
       setOffers(new Map());
       setLastEvent(null);
-      setConnectionState('closed');
+      if (!supabaseOpenRef.current) {
+        setConnectionState('closed');
+      }
       connect();
     });
 
     return () => {
       disposed = true;
+      wsOpenRef.current = false;
       clearTimeout(timer);
       if (wsRef.current === socket) wsRef.current = null;
       socket?.close();
     };
     // Subscriptions are additive on the server: reconnect to remove old scope,
     // including when the vehicle list becomes empty or the account changes.
-  }, [effectiveToken, wsUrl, subscriptionKey, role, userId]);
+  }, [effectiveToken, wsUrl, subscriptionKey, role, userId, applyLocationUpdate]);
+
+  // Supabase Realtime location broadcast subscription (primary push transport on Vercel)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !userId) return;
+
+    const ids: string[] = JSON.parse(subscriptionKey);
+    const channelNames =
+      role === 'ADMIN' && ids.length === 0
+        ? ['tracking:fleet-live']
+        : ids.slice(0, 20).map((id) => `tracking:vehicle-${id}`);
+
+    if (channelNames.length === 0) {
+      supabaseOpenRef.current = false;
+      return;
+    }
+
+    let disposed = false;
+    const subscribedTopics = new Set<string>();
+    const activeChannels: ReturnType<typeof supabase.channel>[] = [];
+
+    for (const channelName of channelNames) {
+      const existing = supabase
+        .getChannels()
+        .find((c) => c.topic === `realtime:${channelName}` || c.topic === channelName);
+      if (existing) {
+        void supabase.removeChannel(existing);
+      }
+
+      const channel = supabase.channel(channelName);
+      channel.on('broadcast', { event: 'location:update' }, ({ payload }) => {
+        if (disposed || !payload) return;
+        applyLocationUpdate(payload as LocationUpdateData);
+      });
+      channel.subscribe((subStatus) => {
+        if (disposed) return;
+        if (subStatus === 'SUBSCRIBED') {
+          subscribedTopics.add(channelName);
+          supabaseOpenRef.current = true;
+          setConnectionState('open');
+        } else if (
+          subStatus === 'CHANNEL_ERROR' ||
+          subStatus === 'TIMED_OUT' ||
+          subStatus === 'CLOSED'
+        ) {
+          subscribedTopics.delete(channelName);
+          if (subscribedTopics.size === 0) {
+            supabaseOpenRef.current = false;
+            if (!wsOpenRef.current) {
+              setConnectionState('closed');
+            }
+          }
+        }
+      });
+      activeChannels.push(channel);
+    }
+
+    return () => {
+      disposed = true;
+      supabaseOpenRef.current = false;
+      if (!wsOpenRef.current) {
+        setConnectionState('closed');
+      }
+      for (const ch of activeChannels) {
+        void supabase.removeChannel(ch);
+      }
+    };
+  }, [subscriptionKey, role, userId, applyLocationUpdate]);
 
   return { vehicles, bookings, notifications, offers, lastEvent, connectionState, send };
 }

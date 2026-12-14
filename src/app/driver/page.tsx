@@ -99,7 +99,12 @@ interface LocationOption {
 }
 
 interface DashboardConfig {
-  config?: { tripIntervalSec?: number; idleIntervalSec?: number };
+  config?: {
+    tripIntervalSec?: number;
+    idleIntervalSec?: number;
+    tripHeartbeatSec?: number;
+    idleHeartbeatSec?: number;
+  };
   sessionState: { activeTrip: ActiveTrip | null; activeSession: DriverSession | null };
   realtimeToken?: string | null;
 }
@@ -196,6 +201,8 @@ export default function DriverDashboardPage() {
   const [offers, setOffers] = useState<DriverOffer[]>([]);
   const [tripIntervalSec, setTripIntervalSec] = useState(5);
   const [idleIntervalSec, setIdleIntervalSec] = useState(25);
+  const [tripHeartbeatSec, setTripHeartbeatSec] = useState(15);
+  const [idleHeartbeatSec, setIdleHeartbeatSec] = useState(45);
   const [isLoading, setIsLoading] = useState(true);
   const [actionError, setActionError] = useState<string | null>(null);
   const [realtimeToken, setRealtimeToken] = useState<string | undefined>(undefined);
@@ -389,7 +396,7 @@ export default function DriverDashboardPage() {
     intervalSec: activeTrip || inTransitRelocation ? tripIntervalSec : idleIntervalSec,
     wakeLockEnabled: Boolean(activeTrip || inTransitRelocation),
     minDistanceMeters: 15,
-    heartbeatIntervalSec: 50,
+    heartbeatIntervalSec: activeTrip || inTransitRelocation ? tripHeartbeatSec : idleHeartbeatSec,
     onFlush: handleLocationFlush,
   });
 
@@ -515,6 +522,8 @@ export default function DriverDashboardPage() {
         if (config.config?.idleIntervalSec) {
           setIdleIntervalSec(Math.max(20, config.config.idleIntervalSec));
         }
+        if (config.config?.tripHeartbeatSec) setTripHeartbeatSec(config.config.tripHeartbeatSec);
+        if (config.config?.idleHeartbeatSec) setIdleHeartbeatSec(config.config.idleHeartbeatSec);
         const trip = config.sessionState?.activeTrip || null;
         const sess = config.sessionState?.activeSession || null;
         setActiveTrip(trip);

@@ -35,7 +35,7 @@ export function useGeolocation({
   intervalSec = 5,
   wakeLockEnabled = true,
   minDistanceMeters = 15,
-  heartbeatIntervalSec = 50,
+  heartbeatIntervalSec = 15,
   onFlush,
 }: UseGeolocationOptions = {}) {
   const [isTracking, setIsTracking] = useState(false);
@@ -374,13 +374,13 @@ export function useGeolocation({
     };
   }, [isTracking, intervalSec, flushBuffer]);
 
-  // Staleness monitor: if last update is older than 2x interval while tracking
+  // Staleness monitor: align client staleness with server stale window (6x interval or 2x heartbeat)
   useEffect(() => {
     if (!isTracking) return;
 
     const checkStaleness = () => {
       const diffMs = Date.now() - (lastUpdated?.getTime() ?? trackingStartedAt.current);
-      const thresholdMs = intervalSec * 2 * 1000;
+      const thresholdMs = Math.max(intervalSec * 6, heartbeatSecRef.current * 2) * 1000;
       if (diffMs > thresholdMs) {
         setIsStale(true);
         setSignalStatus((prev) => (prev === 'green' ? 'amber' : prev));

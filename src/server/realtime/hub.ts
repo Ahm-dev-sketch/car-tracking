@@ -1,5 +1,7 @@
-import { ServerRealtimeEvent } from '@/types/realtime';
+import { LocationUpdateData, ServerRealtimeEvent } from '@/types/realtime';
 import { logger } from '@/lib/logger';
+import { isSupabaseConfigured } from '@/lib/supabase';
+import { broadcastRealtimeEvent } from './supabase-broadcast';
 
 export interface CloudflareEnv {
   REALTIME_INTERNAL_TOKEN?: string;
@@ -31,9 +33,46 @@ async function deliver<T>(send: (signal: AbortSignal) => Promise<T>): Promise<T>
   }
 }
 
+async function broadcastLocationToSupabase(event: ServerRealtimeEvent): Promise<void> {
+  if (event.type !== 'location:update' || !isSupabaseConfigured) {
+    return;
+  }
+
+  // Strip driverPhone from shared broadcast topics; authenticated REST responses supply authorized phone numbers.
+  const sanitizedPayload: LocationUpdateData = {
+    vehicleId: event.data.vehicleId,
+    lat: event.data.lat,
+    lng: event.data.lng,
+    accuracyM: event.data.accuracyM,
+    speedMps: event.data.speedMps ?? null,
+    headingDeg: event.data.headingDeg ?? null,
+    recordedAt: event.data.recordedAt,
+    receivedAt: event.data.receivedAt,
+    movement: event.data.movement,
+    driverName: event.data.driverName ?? null,
+    plateNumber: event.data.plateNumber ?? null,
+    tripOrigin: event.data.tripOrigin ?? null,
+    tripDestination: event.data.tripDestination ?? null,
+  };
+
+  try {
+    await Promise.allSettled([
+      broadcastRealtimeEvent(
+        `tracking:vehicle-${event.data.vehicleId}`,
+        'location:update',
+        sanitizedPayload
+      ),
+      broadcastRealtimeEvent('tracking:fleet-live', 'location:update', sanitizedPayload),
+    ]);
+  } catch {
+    // Best-effort fan-out; database snapshot & polling remain authoritative fallback.
+  }
+}
+
 // Realtime publish facade.
 // In dev / test: delivers to Node dev shim HTTP /publish endpoint.
 // In production (Cloudflare): invokes Durable Object LocationHub binding (Phase 8 deploy).
+// Always fans out location:update over Supabase Realtime Broadcast when configured.
 export async function publishEvent(
   event: ServerRealtimeEvent,
   env?: CloudflareEnv
@@ -43,9 +82,14 @@ export async function publishEvent(
     (process.env.NODE_ENV === 'production' ? 'cloudflare' : 'dev');
 
   if (mode === 'cloudflare') {
-    await publishToCloudflareDO(event, env);
+    await Promise.all([
+      publishToCloudflareDO(event, env),
+      broadcastLocationToSupabase(event),
+    ]);
     return;
   }
+
+  await broadcastLocationToSupabase(event);
 
   // No public default secret: failed realtime delivery must not weaken auth.
   const internalToken = process.env.REALTIME_INTERNAL_TOKEN;

@@ -11,6 +11,8 @@ export interface ClientLocationOption {
 export interface TrackingConfigSnapshot {
   tripIntervalSec: number;
   idleIntervalSec: number;
+  tripHeartbeatSec?: number;
+  idleHeartbeatSec?: number;
 }
 
 interface CacheEntry {
@@ -132,17 +134,19 @@ export async function fetchTrackingConfigCached(): Promise<TrackingConfigSnapsho
       async () => {
         const res = await fetch('/api/tracking/config');
         if (!res.ok) {
-          return { tripIntervalSec: 5, idleIntervalSec: 20 };
+          return { tripIntervalSec: 5, idleIntervalSec: 20, tripHeartbeatSec: 15, idleHeartbeatSec: 45 };
         }
         const json = await res.json();
         return {
           tripIntervalSec: Number(json?.config?.tripIntervalSec) || 5,
           idleIntervalSec: Number(json?.config?.idleIntervalSec) || 20,
+          tripHeartbeatSec: Number(json?.config?.tripHeartbeatSec) || 15,
+          idleHeartbeatSec: Number(json?.config?.idleHeartbeatSec) || 45,
         };
       },
       { ttlMs: CLIENT_TRACKING_CONFIG_TTL_MS }
     );
   } catch {
-    return { tripIntervalSec: 5, idleIntervalSec: 20 };
+    return { tripIntervalSec: 5, idleIntervalSec: 20, tripHeartbeatSec: 15, idleHeartbeatSec: 45 };
   }
 }

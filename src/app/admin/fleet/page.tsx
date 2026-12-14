@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { FleetMap, VehicleMarkerData, getVehicleConditionVisual } from '@/components/map';
+import { FleetMap, VehicleMarkerData, getVehicleConditionVisual, type TrailPoint } from '@/components/map';
+import { appendRealtimeTrails, mergeRestTrails, type TrailStore } from '@/lib/tracking-trail';
 import { useRealtime } from '@/hooks/useRealtime';
 import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { fetchOperationalLocationsCached, fetchTrackingConfigCached } from '@/lib/client-api-cache';
@@ -24,6 +25,8 @@ import {
 } from '@/lib/operational-locations';
 
 type TrackingRow = Pick<VehicleMarkerData, 'vehicleId' | 'plateNumber' | 'brand' | 'model' | 'status' | 'homeLocation' | 'activeRelocation'> & {
+  activeTripId?: string | null;
+  trail?: TrailPoint[];
   driver?: { name: string; phone: string } | null;
   location: Pick<VehicleMarkerData, 'lat' | 'lng' | 'accuracyM' | 'speedMps' | 'headingDeg' | 'recordedAt' | 'movement'>;
   currentLocationInfo?: VehicleMarkerData['currentOperationalLocation'];
@@ -43,6 +46,7 @@ function AdminFleetMapContent() {
   const searchParams = useSearchParams();
 
   const [vehicles, setVehicles] = useState<VehicleMarkerData[]>([]);
+  const [trailStore, setTrailStore] = useState<TrailStore>({});
   const [locations, setLocations] = useState<OperationalLocation[]>([]);
   const [locationFilter, setLocationFilter] = useState(
     searchParams.get('locationId') || searchParams.get('location_id') || ''
@@ -90,6 +94,7 @@ function AdminFleetMapContent() {
         if (signal.aborted) return;
         if (!json.warning) {
           const rows: TrackingRow[] = json.data || [];
+          setTrailStore((prev) => mergeRestTrails(prev, rows));
           const mapped: VehicleMarkerData[] = rows
             .filter((r) => r.location && r.location.lat !== undefined && r.location.lng !== undefined)
             .map((r) => ({
@@ -98,6 +103,8 @@ function AdminFleetMapContent() {
             brand: r.brand,
             model: r.model,
             status: r.status,
+            activeTripId: r.activeTripId ?? null,
+            trail: r.trail ?? [],
             driverName: r.driver?.name || null,
             driverPhone: r.driver?.phone || null,
             lat: r.location.lat,
@@ -222,10 +229,15 @@ function AdminFleetMapContent() {
   // Admin subscribes to all realtime telemetry via useRealtime
   const { vehicles: realtimeVehicles, connectionState } = useRealtime();
 
-  // Merge REST with WS live data
+  useEffect(() => {
+    setTrailStore((prev) => appendRealtimeTrails(prev, realtimeVehicles, vehicles));
+  }, [realtimeVehicles, vehicles]);
+
+  // Merge REST with WS/Supabase live data and accumulated trip trails
   const mergedVehicles = useMemo(() => {
     return vehicles.map((v) => {
       const rt = realtimeVehicles.get(v.vehicleId);
+      const trail = trailStore[v.vehicleId]?.points ?? v.trail ?? [];
       if (rt && Date.parse(rt.recordedAt) > Date.parse(v.recordedAt)) {
         return {
           ...v,
@@ -236,6 +248,7 @@ function AdminFleetMapContent() {
           headingDeg: rt.headingDeg,
           recordedAt: rt.recordedAt,
           movement: rt.movement,
+          trail,
           driverName: rt.driverName === undefined ? v.driverName : rt.driverName,
           driverPhone: rt.driverPhone === undefined ? v.driverPhone : rt.driverPhone,
           plateNumber: rt.plateNumber ?? v.plateNumber,
@@ -245,9 +258,12 @@ function AdminFleetMapContent() {
           currentOperationalLocation: v.currentOperationalLocation,
         };
       }
-      return v;
+      return {
+        ...v,
+        trail,
+      };
     });
-  }, [vehicles, realtimeVehicles]);
+  }, [vehicles, realtimeVehicles, trailStore]);
 
   const movingCount = mergedVehicles.filter((v) => v.movement === 'MOVING').length;
 

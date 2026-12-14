@@ -613,7 +613,7 @@ export const pagesId = {
       fleetUnitsLabel: 'Unit Armada',
       hubLabel: 'Hub',
       allHubsOption: 'Semua Hub (Seluruh Wilayah)',
-      liveSocketBadge: 'SOCKET LANGSUNG',
+      liveSocketBadge: 'REALTIME LANGSUNG',
       pollingBadge: 'POLLING',
       fleetStripLabel: 'Armada',
       filterAll: 'Semua ({count})',

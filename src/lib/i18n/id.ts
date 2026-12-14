@@ -248,6 +248,7 @@ export const id = {
     movementLabel: 'Pergerakan:',
     accuracyLabel: 'Akurasi:',
     speedLabel: 'Kecepatan:',
+    headingLabel: 'Arah:',
     updatedLabel: 'Diperbarui:',
     assignedDriverLabel: 'Pengemudi Bertugas:',
     standbyPool: 'Siaga di pool operasional',

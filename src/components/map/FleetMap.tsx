@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useMemo } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Circle, Tooltip, useMap } from 'react-leaflet';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { MapContainer, TileLayer, Marker, Popup, Circle, Tooltip, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { MovementBadge } from '@/components/ui/MovementBadge';
@@ -11,8 +11,16 @@ import { LocationBadge } from '@/components/ui/LocationBadge';
 import { getVehicleConditionVisual, ConditionVisual } from './condition';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { translateVehicleCondition } from '@/lib/i18n';
+import {
+  appendLiveTrailPoint,
+  easeOutCubic,
+  interpolateLatLng,
+  normalizeHeadingDeg,
+  shouldAnimateMarkerMove,
+  type TrailPoint,
+} from '@/lib/tracking-trail';
 
-export type { ConditionVisual };
+export type { ConditionVisual, TrailPoint };
 export { getVehicleConditionVisual };
 
 export interface RoutePoint {
@@ -37,6 +45,8 @@ export interface VehicleMarkerData {
   headingDeg?: number | null;
   recordedAt: string;
   movement: string;
+  activeTripId?: string | null;
+  trail?: TrailPoint[];
   tripOrigin?: string | null;
   tripDestination?: string | null;
   homeLocation?: { id: string; name: string; code: string } | null;
@@ -153,11 +163,13 @@ function createVehicleIcon(
   movement: string,
   isSelected: boolean,
   accuracyM?: number,
-  estimatedTooltipText?: string
+  estimatedTooltipText?: string,
+  headingDeg?: number | null
 ) {
   const visual = getVehicleConditionVisual(status, movement);
   const isMoving = movement?.toUpperCase() === 'MOVING';
   const isEstimated = typeof accuracyM === 'number' && accuracyM > 100;
+  const normalizedHeading = isMoving ? normalizeHeadingDeg(headingDeg) : null;
 
   // condition.ts owns the pulse colour (bg-orange-400 / bg-slate-400 / bg-amber-400).
   // Map it to a self-defined class so the pulse never depends on Tailwind emitting it.
@@ -171,6 +183,13 @@ function createVehicleIcon(
   const pulseHtml = (isMoving || isSelected)
     ? `<span class="pulse-dot ${pulseTone} absolute -inset-1.5 rounded-full opacity-60"></span>`
     : '';
+
+  const headingArrowHtml =
+    normalizedHeading !== null
+      ? `<span class="pointer-events-none absolute -inset-1 z-0 transition-transform duration-300 ease-out" style="transform: rotate(${Math.round(normalizedHeading)}deg);" aria-hidden="true">
+           <span class="absolute -top-1.5 left-1/2 -translate-x-1/2 block w-0 h-0 border-l-[5px] border-r-[5px] border-b-[8px] border-l-transparent border-r-transparent" style="border-bottom-color: ${visual.color}; filter: drop-shadow(0 1px 1px rgba(255,255,255,0.92));"></span>
+         </span>`
+      : '';
 
   // Flat 2.0 chrome only: 1px ring, soft shadow. The fill colour stays owned by condition.ts.
   // The halo sits on the (dark-inverted) tile layer, so it must stay light in both themes.
@@ -190,6 +209,7 @@ function createVehicleIcon(
     html: `
       <div class="relative flex items-center justify-center w-8 h-8 rounded-full cursor-pointer transition-transform ${ring} ${shadow}" style="background-color: ${visual.color}; color: #fff;">
         ${pulseHtml}
+        ${headingArrowHtml}
         <svg class="w-4 h-4 relative z-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
           ${visual.iconSvg}
         </svg>
@@ -200,6 +220,346 @@ function createVehicleIcon(
     iconAnchor: [16, 16],
     popupAnchor: [0, -18],
   });
+}
+
+const MARKER_ANIMATION_DURATION_MS = 900;
+
+interface AnimatedVehicleMarkerProps {
+  vehicle: VehicleMarkerData;
+  isSelected: boolean;
+  onSelectVehicle?: (vehicle: VehicleMarkerData) => void;
+}
+
+function AnimatedVehicleMarker({
+  vehicle: v,
+  isSelected,
+  onSelectVehicle,
+}: AnimatedVehicleMarkerProps) {
+  const { locale, t, format } = useTranslation();
+  const markerRef = useRef<L.Marker | null>(null);
+  const circleRef = useRef<L.Circle | null>(null);
+  const initialPosRef = useRef<[number, number]>([v.lat, v.lng]);
+  const animatedPosRef = useRef<[number, number]>([v.lat, v.lng]);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const from = animatedPosRef.current;
+    const to: [number, number] = [v.lat, v.lng];
+
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    const applyPos = (pos: [number, number]) => {
+      animatedPosRef.current = pos;
+      markerRef.current?.setLatLng(pos);
+      circleRef.current?.setLatLng(pos);
+    };
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (
+      reducedMotion ||
+      typeof requestAnimationFrame !== 'function' ||
+      !shouldAnimateMarkerMove(from, to)
+    ) {
+      applyPos(to);
+      return;
+    }
+
+    const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / MARKER_ANIMATION_DURATION_MS);
+      const eased = easeOutCubic(progress);
+      applyPos(interpolateLatLng(from, to, eased));
+      if (progress < 1) {
+        rafRef.current = requestAnimationFrame(step);
+      } else {
+        rafRef.current = null;
+      }
+    };
+
+    rafRef.current = requestAnimationFrame(step);
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [v.lat, v.lng]);
+
+  const visual = getVehicleConditionVisual(v.status, v.movement);
+  const conditionLabel = translateVehicleCondition(locale, visual.badgeText);
+  const roundedAccuracy = typeof v.accuracyM === 'number' ? Math.round(v.accuracyM) : 0;
+  const estimatedTooltip = format(t.gps.shortEstimated, { accuracy: roundedAccuracy });
+  const roundedHeading = normalizeHeadingDeg(v.headingDeg);
+  const headingBucket = roundedHeading !== null ? Math.round(roundedHeading) : null;
+
+  const icon = useMemo(
+    () =>
+      createVehicleIcon(
+        v.status,
+        v.movement,
+        isSelected,
+        v.accuracyM,
+        estimatedTooltip,
+        headingBucket
+      ),
+    [v.status, v.movement, isSelected, v.accuracyM, estimatedTooltip, headingBucket]
+  );
+
+  const rawPhone = v.driverPhone ? v.driverPhone.replace(/\D/g, '') : '';
+  const waUrl = rawPhone ? `https://wa.me/${rawPhone}` : null;
+
+  const trailPositions = useMemo<[number, number][]>(() => {
+    const showTrail =
+      isSelected ||
+      Boolean(v.activeTripId) ||
+      v.movement?.toUpperCase() === 'MOVING' ||
+      v.status?.toUpperCase() === 'IN_USE';
+    if (!showTrail || !Array.isArray(v.trail) || v.trail.length === 0) {
+      return [];
+    }
+    const merged = appendLiveTrailPoint(v.trail, {
+      lat: v.lat,
+      lng: v.lng,
+      recordedAt: v.recordedAt,
+    });
+    if (merged.length < 2) return [];
+    return merged.map((pt) => [pt.lat, pt.lng] as [number, number]);
+  }, [isSelected, v.activeTripId, v.movement, v.status, v.trail, v.lat, v.lng, v.recordedAt]);
+
+  return (
+    <React.Fragment>
+      {trailPositions.length >= 2 && (
+        <>
+          {isSelected && (
+            <Polyline
+              positions={trailPositions}
+              pathOptions={{
+                color: '#ffffff',
+                weight: 6,
+                opacity: 0.65,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+          )}
+          <Polyline
+            positions={trailPositions}
+            pathOptions={
+              isSelected
+                ? {
+                    color: '#991B1B',
+                    weight: 3.5,
+                    opacity: 0.9,
+                    lineCap: 'round',
+                    lineJoin: 'round',
+                  }
+                : {
+                    color: '#be123c',
+                    weight: 2.5,
+                    opacity: 0.45,
+                    dashArray: '6 6',
+                    lineCap: 'round',
+                    lineJoin: 'round',
+                  }
+            }
+          />
+        </>
+      )}
+
+      {/* GPS Accuracy Radius Circle */}
+      {typeof v.accuracyM === 'number' && v.accuracyM > 0 && (
+        <Circle
+          ref={circleRef}
+          center={initialPosRef.current}
+          radius={Math.max(v.accuracyM, 5)}
+          pathOptions={{
+            color: '#94a3b8',
+            fillColor: '#cbd5e1',
+            fillOpacity: isSelected ? 0.22 : 0.16,
+            weight: isSelected ? 1.5 : 1,
+            opacity: 0.7,
+          }}
+        >
+          <Tooltip direction="center" permanent={false} opacity={0.92}>
+            <span className="font-sans text-xs font-medium text-slate-700">
+              {v.accuracyM > 100
+                ? format(t.gps.tooltipEstimated, { accuracy: roundedAccuracy })
+                : v.accuracyM < 20
+                ? format(t.gps.tooltipSatellite, { accuracy: roundedAccuracy })
+                : format(t.gps.tooltipModerate, { accuracy: roundedAccuracy })}
+            </span>
+          </Tooltip>
+        </Circle>
+      )}
+
+      {/* Vehicle Marker */}
+      <Marker
+        ref={markerRef}
+        title={`${v.plateNumber} (${conditionLabel})`}
+        alt={format(t.map.vehicleAlt, { plate: v.plateNumber })}
+        position={initialPosRef.current}
+        icon={icon}
+        eventHandlers={{
+          click: () => onSelectVehicle?.(v),
+        }}
+      >
+        {v.accuracyM > 100 && (
+          <Tooltip direction="top" offset={[0, -20]} permanent opacity={0.95}>
+            <span className="inline-flex items-center gap-1 font-sans text-[10px] font-semibold tabular-nums text-warning-700">
+              <span className="inline-flex shrink-0 text-warning-600" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICON_ALERT_SVG }} />
+              {estimatedTooltip}
+            </span>
+          </Tooltip>
+        )}
+        <Popup className="custom-leaflet-popup">
+          <div className="min-w-[210px] font-sans text-slate-900">
+            <div className="mb-2 flex items-start justify-between gap-2 border-b border-slate-200 pb-2 pr-5">
+              <span className="font-mono text-sm font-semibold tracking-wide tabular-nums text-slate-900">{v.plateNumber}</span>
+              <StatusBadge status={v.status} />
+            </div>
+
+            {(v.homeLocation || v.currentOperationalLocation) && (
+              <div className="mb-2 flex flex-wrap items-center gap-1 border-b border-slate-100 pb-2">
+                {v.homeLocation && (
+                  <LocationBadge
+                    type="home"
+                    name={v.homeLocation.name}
+                    code={v.homeLocation.code}
+                  />
+                )}
+                {v.currentOperationalLocation && (
+                  <LocationBadge
+                    type="current"
+                    name={v.currentOperationalLocation.name}
+                    code={v.currentOperationalLocation.code}
+                  />
+                )}
+              </div>
+            )}
+
+            <div className="space-y-1.5 text-xs">
+              {v.brand && (
+                <div className="font-medium text-slate-500">
+                  {v.brand} {v.model}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="font-medium text-slate-500">{t.map.conditionLabel}</span>
+                <span
+                  className="rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide"
+                  style={{ backgroundColor: visual.color, borderColor: visual.color, color: '#fff' }}
+                >
+                  {conditionLabel}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">{t.map.movementLabel}</span>
+                <MovementBadge movement={v.movement} />
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">{t.map.accuracyLabel}</span>
+                <GPSBadge accuracyM={v.accuracyM} showDetails={true} />
+              </div>
+              {typeof v.accuracyM === 'number' && v.accuracyM > 100 && (
+                <div className="flex items-start gap-1.5 rounded-md border border-warning-200 bg-warning-50 px-1.5 py-1 text-[10px] font-medium text-warning-700">
+                  <span className="mt-px inline-flex shrink-0 text-warning-600" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICON_ALERT_SVG }} />
+                  <span>{format(t.gps.detailEstimated, { accuracy: roundedAccuracy })}</span>
+                </div>
+              )}
+              {typeof v.accuracyM === 'number' && v.accuracyM < 20 && (
+                <div className="flex items-start gap-1.5 rounded-md border border-success-200 bg-success-50 px-1.5 py-1 text-[10px] font-medium text-success-700">
+                  <span className="mt-px inline-flex shrink-0 text-success-600" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICON_CHECK_SVG }} />
+                  <span>{t.gps.detailHigh}</span>
+                </div>
+              )}
+
+              {typeof v.speedMps === 'number' && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">{t.map.speedLabel}</span>
+                  <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-700">
+                    {(v.speedMps * 3.6).toFixed(0)} {t.map.kmh}
+                  </span>
+                </div>
+              )}
+
+              {headingBucket !== null && v.movement?.toUpperCase() === 'MOVING' && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">{t.map.headingLabel}</span>
+                  <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-700">
+                    {headingBucket}°
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">{t.map.updatedLabel}</span>
+                <RelativeTime date={v.recordedAt} />
+              </div>
+
+              {v.driverName ? (
+                <div className="border-t border-slate-100 pt-2">
+                  <div className="text-[11px] text-slate-500">{t.map.assignedDriverLabel}</div>
+                  <div className="font-semibold text-slate-800">{v.driverName}</div>
+                  {v.driverPhone && v.driverPhone !== 'REDACTED' && (
+                    <div className="mt-1">
+                      {waUrl ? (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline"
+                        >
+                          <span>{t.common.whatsapp}: {v.driverPhone}</span>
+                        </a>
+                      ) : (
+                        <span className="text-slate-600">{v.driverPhone}</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="border-t border-slate-100 pt-2 text-[11px] italic text-slate-400">
+                  {v.status === 'MAINTENANCE'
+                    ? t.map.workshopMaintenance
+                    : v.status === 'INACTIVE'
+                    ? t.map.nonOperational
+                    : t.map.standbyPool}
+                </div>
+              )}
+
+              {v.activeRelocation && (
+                <div className="space-y-1 border-t border-slate-100 pt-1.5 text-[11px]">
+                  <div className="inline-flex items-center gap-1 rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-700 dark:text-rose-300">
+                    {t.map.relocationBadge} · <span className="font-mono tabular-nums">{v.activeRelocation.relocationCode}</span>
+                  </div>
+                  <div className="font-semibold text-slate-700">
+                    {v.activeRelocation.fromLocation.name} → {v.activeRelocation.toLocation.name}
+                  </div>
+                </div>
+              )}
+
+              {(v.tripOrigin || v.tripDestination) && !v.activeRelocation && (
+                <div className="space-y-0.5 border-t border-slate-100 pt-1.5 text-[11px] text-slate-600">
+                  {v.tripOrigin && <div>{t.map.fromPrefix} {v.tripOrigin}</div>}
+                  {v.tripDestination && <div>{t.map.toPrefix} {v.tripDestination}</div>}
+                </div>
+              )}
+            </div>
+          </div>
+        </Popup>
+      </Marker>
+    </React.Fragment>
+  );
 }
 
 function createPointIcon(type: 'pickup' | 'destination', label: string) {
@@ -240,8 +600,6 @@ export default function FleetMap({
   className = 'h-[500px] w-full',
   routePoints,
 }: FleetMapProps) {
-  const { locale, t, format } = useTranslation();
-
   useEffect(() => {
     injectMapChrome();
   }, []);
@@ -285,198 +643,13 @@ export default function FleetMap({
 
         {vehicles.map((v) => {
           if (isNaN(v.lat) || isNaN(v.lng)) return null;
-          const isSelected = v.vehicleId === selectedVehicleId;
-          const visual = getVehicleConditionVisual(v.status, v.movement);
-          const conditionLabel = translateVehicleCondition(locale, visual.badgeText);
-          const roundedAccuracy = typeof v.accuracyM === 'number' ? Math.round(v.accuracyM) : 0;
-          const estimatedTooltip = format(t.gps.shortEstimated, { accuracy: roundedAccuracy });
-          const icon = createVehicleIcon(
-            v.status,
-            v.movement,
-            isSelected,
-            v.accuracyM,
-            estimatedTooltip
-          );
-          const rawPhone = v.driverPhone ? v.driverPhone.replace(/\D/g, '') : '';
-          const waUrl = rawPhone ? `https://wa.me/${rawPhone}` : null;
-
           return (
-            <React.Fragment key={v.vehicleId}>
-              {/* GPS Accuracy Radius Circle */}
-              {typeof v.accuracyM === 'number' && v.accuracyM > 0 && (
-                <Circle
-                  center={[v.lat, v.lng]}
-                  radius={Math.max(v.accuracyM, 5)}
-                  pathOptions={{
-                    color: '#94a3b8',
-                    fillColor: '#cbd5e1',
-                    fillOpacity: isSelected ? 0.22 : 0.16,
-                    weight: isSelected ? 1.5 : 1,
-                    opacity: 0.7,
-                  }}
-                >
-                  <Tooltip direction="center" permanent={false} opacity={0.92}>
-                    <span className="font-sans text-xs font-medium text-slate-700">
-                      {v.accuracyM > 100
-                        ? format(t.gps.tooltipEstimated, { accuracy: roundedAccuracy })
-                        : v.accuracyM < 20
-                        ? format(t.gps.tooltipSatellite, { accuracy: roundedAccuracy })
-                        : format(t.gps.tooltipModerate, { accuracy: roundedAccuracy })}
-                    </span>
-                  </Tooltip>
-                </Circle>
-              )}
-
-              {/* Vehicle Marker */}
-              <Marker
-                title={`${v.plateNumber} (${conditionLabel})`}
-                alt={format(t.map.vehicleAlt, { plate: v.plateNumber })}
-                position={[v.lat, v.lng]}
-                icon={icon}
-                eventHandlers={{
-                  click: () => onSelectVehicle?.(v),
-                }}
-              >
-                {v.accuracyM > 100 && (
-                  <Tooltip direction="top" offset={[0, -20]} permanent opacity={0.95}>
-                    <span className="inline-flex items-center gap-1 font-sans text-[10px] font-semibold tabular-nums text-warning-700">
-                      <span className="inline-flex shrink-0 text-warning-600" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICON_ALERT_SVG }} />
-                      {estimatedTooltip}
-                    </span>
-                  </Tooltip>
-                )}
-                <Popup className="custom-leaflet-popup">
-                  <div className="min-w-[210px] font-sans text-slate-900">
-                    <div className="mb-2 flex items-start justify-between gap-2 border-b border-slate-200 pb-2 pr-5">
-                      <span className="font-mono text-sm font-semibold tracking-wide tabular-nums text-slate-900">{v.plateNumber}</span>
-                      <StatusBadge status={v.status} />
-                    </div>
-
-                    {(v.homeLocation || v.currentOperationalLocation) && (
-                      <div className="mb-2 flex flex-wrap items-center gap-1 border-b border-slate-100 pb-2">
-                        {v.homeLocation && (
-                          <LocationBadge
-                            type="home"
-                            name={v.homeLocation.name}
-                            code={v.homeLocation.code}
-                          />
-                        )}
-                        {v.currentOperationalLocation && (
-                          <LocationBadge
-                            type="current"
-                            name={v.currentOperationalLocation.name}
-                            code={v.currentOperationalLocation.code}
-                          />
-                        )}
-                      </div>
-                    )}
-
-                    <div className="space-y-1.5 text-xs">
-                      {v.brand && (
-                        <div className="font-medium text-slate-500">
-                          {v.brand} {v.model}
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <span className="font-medium text-slate-500">{t.map.conditionLabel}</span>
-                        <span
-                          className="rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide"
-                          style={{ backgroundColor: visual.color, borderColor: visual.color, color: '#fff' }}
-                        >
-                          {conditionLabel}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500">{t.map.movementLabel}</span>
-                        <MovementBadge movement={v.movement} />
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500">{t.map.accuracyLabel}</span>
-                        <GPSBadge accuracyM={v.accuracyM} showDetails={true} />
-                      </div>
-                      {typeof v.accuracyM === 'number' && v.accuracyM > 100 && (
-                        <div className="flex items-start gap-1.5 rounded-md border border-warning-200 bg-warning-50 px-1.5 py-1 text-[10px] font-medium text-warning-700">
-                          <span className="mt-px inline-flex shrink-0 text-warning-600" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICON_ALERT_SVG }} />
-                          <span>{format(t.gps.detailEstimated, { accuracy: roundedAccuracy })}</span>
-                        </div>
-                      )}
-                      {typeof v.accuracyM === 'number' && v.accuracyM < 20 && (
-                        <div className="flex items-start gap-1.5 rounded-md border border-success-200 bg-success-50 px-1.5 py-1 text-[10px] font-medium text-success-700">
-                          <span className="mt-px inline-flex shrink-0 text-success-600" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICON_CHECK_SVG }} />
-                          <span>{t.gps.detailHigh}</span>
-                        </div>
-                      )}
-
-                      {typeof v.speedMps === 'number' && (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-500">{t.map.speedLabel}</span>
-                          <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-700">
-                            {(v.speedMps * 3.6).toFixed(0)} {t.map.kmh}
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500">{t.map.updatedLabel}</span>
-                        <RelativeTime date={v.recordedAt} />
-                      </div>
-
-                      {v.driverName ? (
-                        <div className="border-t border-slate-100 pt-2">
-                          <div className="text-[11px] text-slate-500">{t.map.assignedDriverLabel}</div>
-                          <div className="font-semibold text-slate-800">{v.driverName}</div>
-                          {v.driverPhone && v.driverPhone !== 'REDACTED' && (
-                            <div className="mt-1">
-                              {waUrl ? (
-                                <a
-                                  href={waUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline"
-                                >
-                                  <span>{t.common.whatsapp}: {v.driverPhone}</span>
-                                </a>
-                              ) : (
-                                <span className="text-slate-600">{v.driverPhone}</span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="border-t border-slate-100 pt-2 text-[11px] italic text-slate-400">
-                          {v.status === 'MAINTENANCE'
-                            ? t.map.workshopMaintenance
-                            : v.status === 'INACTIVE'
-                            ? t.map.nonOperational
-                            : t.map.standbyPool}
-                        </div>
-                      )}
-
-                      {v.activeRelocation && (
-                        <div className="space-y-1 border-t border-slate-100 pt-1.5 text-[11px]">
-                          <div className="inline-flex items-center gap-1 rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-700 dark:text-rose-300">
-                            {t.map.relocationBadge} · <span className="font-mono tabular-nums">{v.activeRelocation.relocationCode}</span>
-                          </div>
-                          <div className="font-semibold text-slate-700">
-                            {v.activeRelocation.fromLocation.name} → {v.activeRelocation.toLocation.name}
-                          </div>
-                        </div>
-                      )}
-
-                      {(v.tripOrigin || v.tripDestination) && !v.activeRelocation && (
-                        <div className="space-y-0.5 border-t border-slate-100 pt-1.5 text-[11px] text-slate-600">
-                          {v.tripOrigin && <div>{t.map.fromPrefix} {v.tripOrigin}</div>}
-                          {v.tripDestination && <div>{t.map.toPrefix} {v.tripDestination}</div>}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </Popup>
-              </Marker>
-            </React.Fragment>
+            <AnimatedVehicleMarker
+              key={v.vehicleId}
+              vehicle={v}
+              isSelected={v.vehicleId === selectedVehicleId}
+              onSelectVehicle={onSelectVehicle}
+            />
           );
         })}
 

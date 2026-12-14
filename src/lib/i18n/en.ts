@@ -248,6 +248,7 @@ export const en: Dictionary = {
     movementLabel: 'Movement:',
     accuracyLabel: 'Accuracy:',
     speedLabel: 'Speed:',
+    headingLabel: 'Heading:',
     updatedLabel: 'Updated:',
     assignedDriverLabel: 'Assigned Driver:',
     standbyPool: 'Standby in operational pool',

@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { Spinner } from '@/components/ui/Spinner';
 
-export type { VehicleMarkerData, RoutePoint } from './FleetMap';
+export type { VehicleMarkerData, RoutePoint, TrailPoint } from './FleetMap';
 export { getVehicleConditionVisual } from './condition';
 export type { ConditionVisual } from './condition';
 

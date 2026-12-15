@@ -3,19 +3,32 @@
  *
  * Seeds:
  * 1. Core roles (ADMIN, USER, DRIVER) via upsert
- * 2. Official KCIC hub locations if the locations table is empty
- * 3. Starter operational vehicles across KCIC hubs if the vehicles table is empty
- * 4. Official KCIC ADMIN and USER accounts with strong bcrypt-hashed passwords
- *    (preserves existing passwords on re-runs unless SEED_FORCE_PASSWORD_RESET=1
- *     or explicit SEED_ADMIN_PASSWORD / SEED_USER_PASSWORD env vars are passed).
- *
- * Does NOT seed @demo.test accounts or enable ALLOW_DEMO_AUTH.
+ * 2. Canonical 4 KCIC hub locations if the locations table is empty
+ * 3. Canonical 81 operational vehicles across KCIC hubs if the vehicles table is empty
+ * 4. Official KCIC accounts:
+ *    - 1 Admin (`admin.ops@kcic.co.id`)
+ *    - 9 Department PICs (`pic.*@kcic.co.id`, 1 per official KCIC department)
+ *    - 51 OMC Drivers (`driver.<hub>.<no>@kcic.co.id`)
+ *    Preserves existing passwords on re-runs unless `SEED_FORCE_PASSWORD_RESET=1`
+ *    or explicit `SEED_ADMIN_PASSWORD` / `SEED_USER_PASSWORD` / `SEED_DRIVER_PASSWORD` env vars are passed.
+ * 5. Optionally cleans up/deactivates legacy `@demo.test`, `@integration.test`, and old operational accounts
+ *    when `SEED_PURGE_LEGACY_DEMO=1`.
  */
-import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient, RoleCode, VehicleStatus, VehicleType, Transmission } from '@prisma/client';
+import { PrismaClient, RoleCode, VehicleStatus, VehicleType, Transmission, DriverStatus } from '@prisma/client';
+import {
+  OPERATIONAL_ADMIN,
+  OPERATIONAL_DEPARTMENT_PICS,
+  LEGACY_DEMO_DOMAINS,
+  LEGACY_OPERATIONAL_EMAILS,
+  loadOperationalData,
+  resolveOperationalPassword,
+  isLegacyEmail,
+  cleanupLegacyAccounts,
+  buildSeedPoolConfig,
+} from './operational-accounts.mjs';
 
 if (!process.env.DATABASE_URL && !process.env.DIRECT_URL && !process.env.POSTGRES_PRISMA_URL) {
   try {
@@ -26,8 +39,8 @@ if (!process.env.DATABASE_URL && !process.env.DIRECT_URL && !process.env.POSTGRE
 }
 
 const connectionString =
-  process.env.DIRECT_URL ||
   process.env.DATABASE_URL ||
+  process.env.DIRECT_URL ||
   process.env.POSTGRES_PRISMA_URL ||
   process.env.POSTGRES_URL ||
   '';
@@ -37,32 +50,8 @@ if (!connectionString) {
   process.exit(1);
 }
 
-const isLocalHost = /localhost|127\.0\.0\.1/i.test(connectionString);
-const pool = new pg.Pool({
-  connectionString,
-  max: 3,
-  ssl: isLocalHost ? undefined : { rejectUnauthorized: false },
-});
+const pool = new pg.Pool(buildSeedPoolConfig(connectionString, 3));
 const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
-
-function generateStrongPassword(length = 20): string {
-  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const lower = 'abcdefghijkmnopqrstuvwxyz';
-  const digits = '23456789';
-  const symbols = '!@#%*-_=+';
-  const all = upper + lower + digits + symbols;
-
-  const pick = (charset: string) => charset[crypto.randomInt(0, charset.length)];
-  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
-  while (chars.length < length) {
-    chars.push(pick(all));
-  }
-  for (let i = chars.length - 1; i > 0; i--) {
-    const j = crypto.randomInt(0, i + 1);
-    [chars[i], chars[j]] = [chars[j], chars[i]];
-  }
-  return chars.join('');
-}
 
 async function seedRoles(): Promise<Record<RoleCode, string>> {
   const specs = [
@@ -84,30 +73,27 @@ async function seedRoles(): Promise<Record<RoleCode, string>> {
 }
 
 async function seedLocationsIfEmpty(): Promise<Map<string, string>> {
-  const defaultLocations = [
-    { name: 'Halim', code: '102', latitude: -6.2494, longitude: 106.8914 },
-    { name: 'Karawang', code: '202', latitude: -6.3802, longitude: 107.2488 },
-    { name: 'Karawang', code: '204', latitude: -6.369, longitude: 107.262 },
-    { name: 'Padalarang', code: '802', latitude: -6.837, longitude: 107.4845 },
-    { name: 'Tegalluar Station', code: '402', latitude: -6.9297, longitude: 107.6623 },
-    { name: 'Tegalluar Depo', code: '502', latitude: -6.921, longitude: 107.652 },
-  ];
-
+  const data = loadOperationalData();
   const existingCount = await prisma.location.count();
   if (existingCount === 0) {
-    for (const loc of defaultLocations) {
+    for (const loc of data.locations) {
       await prisma.location.create({ data: loc });
     }
-    console.log(`[seed-prod] Locations seeded: ${defaultLocations.length} KCIC hubs`);
+    console.log(`[seed-prod] Locations seeded: ${data.locations.length} KCIC hubs`);
   } else {
     console.log(`[seed-prod] Locations preserved: ${existingCount} existing records`);
   }
 
   const allLocations = await prisma.location.findMany({
     where: { isActive: true },
-    select: { id: true, code: true },
+    select: { id: true, code: true, name: true },
   });
-  return new Map(allLocations.map((l) => [l.code, l.id]));
+  const locMap = new Map<string, string>();
+  for (const l of allLocations) {
+    locMap.set(l.code, l.id);
+    locMap.set(l.name, l.id);
+  }
+  return locMap;
 }
 
 async function seedStarterVehiclesIfEmpty(locMap: Map<string, string>): Promise<void> {
@@ -117,20 +103,11 @@ async function seedStarterVehiclesIfEmpty(locMap: Map<string, string>): Promise<
     return;
   }
 
-  const starterVehicles = [
-    { locCode: '102', plateNumber: 'B 1021 KCF', brand: 'Toyota', model: 'Innova Zenix', vehicleType: VehicleType.MPV, seatingCapacity: 7, transmission: Transmission.AUTOMATIC },
-    { locCode: '102', plateNumber: 'B 1022 KCF', brand: 'Toyota', model: 'Fortuner 2.8 VRZ', vehicleType: VehicleType.SUV, seatingCapacity: 5, transmission: Transmission.AUTOMATIC },
-    { locCode: '202', plateNumber: 'T 2021 KCF', brand: 'Mitsubishi', model: 'Xpander Ultimate', vehicleType: VehicleType.MPV, seatingCapacity: 7, transmission: Transmission.AUTOMATIC },
-    { locCode: '204', plateNumber: 'T 2041 KCF', brand: 'Toyota', model: 'Rush GR Sport', vehicleType: VehicleType.SUV, seatingCapacity: 7, transmission: Transmission.AUTOMATIC },
-    { locCode: '802', plateNumber: 'D 8021 KCF', brand: 'Toyota', model: 'Innova Zenix Hybrid', vehicleType: VehicleType.MPV, seatingCapacity: 7, transmission: Transmission.AUTOMATIC },
-    { locCode: '402', plateNumber: 'D 4021 KCF', brand: 'Toyota', model: 'Innova Reborn Diesel', vehicleType: VehicleType.MPV, seatingCapacity: 7, transmission: Transmission.AUTOMATIC },
-    { locCode: '502', plateNumber: 'D 5021 KCF', brand: 'Toyota', model: 'Hilux 4x4 Double Cab', vehicleType: VehicleType.TRUCK, seatingCapacity: 5, transmission: Transmission.MANUAL },
-  ];
-
+  const data = loadOperationalData();
   let created = 0;
   const fallbackLocId = locMap.values().next().value as string | undefined;
-  for (const v of starterVehicles) {
-    const locId = locMap.get(v.locCode) ?? fallbackLocId;
+  for (const v of data.vehicles) {
+    const locId = locMap.get(v.hubCode) ?? fallbackLocId;
     if (!locId) continue;
 
     await prisma.vehicle.upsert({
@@ -140,9 +117,9 @@ async function seedStarterVehiclesIfEmpty(locMap: Map<string, string>): Promise<
         plateNumber: v.plateNumber,
         brand: v.brand,
         model: v.model,
-        vehicleType: v.vehicleType,
+        vehicleType: v.vehicleType as VehicleType,
         seatingCapacity: v.seatingCapacity,
-        transmission: v.transmission,
+        transmission: v.transmission ? (v.transmission as Transmission) : null,
         homeLocationId: locId,
         currentLocationId: locId,
         status: VehicleStatus.AVAILABLE,
@@ -150,7 +127,7 @@ async function seedStarterVehiclesIfEmpty(locMap: Map<string, string>): Promise<
     });
     created++;
   }
-  console.log(`[seed-prod] Starter vehicles seeded: ${created} operational units`);
+  console.log(`[seed-prod] Operational vehicles seeded: ${created} units`);
 }
 
 interface OperationalAccountSpec {
@@ -158,17 +135,20 @@ interface OperationalAccountSpec {
   email: string;
   name: string;
   phone: string;
-  explicitPassword?: string;
+  department: string | null;
 }
 
 async function upsertOperationalAccount(
   spec: OperationalAccountSpec,
   roleId: string,
-  forceReset: boolean
-): Promise<{ role: RoleCode; email: string; status: string; initialPassword?: string }> {
+  resolvedPassword: string,
+  passwordHash: string,
+  forceReset: boolean,
+  hasExplicitPassword: boolean
+): Promise<{ id: string; role: RoleCode; email: string; status: 'CREATED' | 'PASSWORD_UPDATED' | 'EXISTING_PRESERVED'; initialPassword?: string }> {
   const normalizedEmail = spec.email.trim().toLowerCase();
-  if (normalizedEmail.endsWith('@demo.test') || normalizedEmail.endsWith('@test.com')) {
-    throw new Error(`Refusing to seed demo domain account in production: ${normalizedEmail}`);
+  if (isLegacyEmail(normalizedEmail)) {
+    throw new Error(`Refusing to seed legacy/demo account in production: ${normalizedEmail}`);
   }
 
   const existing = await prisma.user.findUnique({
@@ -176,18 +156,14 @@ async function upsertOperationalAccount(
     select: { id: true },
   });
 
-  const shouldSetPassword = !existing || forceReset || Boolean(spec.explicitPassword);
-  const rawPassword = spec.explicitPassword?.trim() || generateStrongPassword(20);
+  const shouldSetPassword = !existing || forceReset || hasExplicitPassword;
 
-  if (shouldSetPassword && (rawPassword.length < 12 || rawPassword.toLowerCase().includes('demo'))) {
-    throw new Error(`Provided password for ${normalizedEmail} is too weak (min 12 chars, non-demo).`);
-  }
-
-  const passwordHash = await bcrypt.hash(rawPassword, 12);
-
-  await prisma.user.upsert({
+  const user = await prisma.user.upsert({
     where: { email: normalizedEmail },
     update: {
+      name: spec.name,
+      phone: spec.phone,
+      department: spec.department,
       roleId,
       isActive: true,
       ...(shouldSetPassword ? { passwordHash } : {}),
@@ -196,6 +172,7 @@ async function upsertOperationalAccount(
       email: normalizedEmail,
       name: spec.name,
       phone: spec.phone,
+      department: spec.department,
       roleId,
       passwordHash,
       isActive: true,
@@ -203,51 +180,144 @@ async function upsertOperationalAccount(
   });
 
   if (!existing) {
-    return { role: spec.roleCode, email: normalizedEmail, status: 'CREATED', initialPassword: rawPassword };
+    return { id: user.id, role: spec.roleCode, email: normalizedEmail, status: 'CREATED', initialPassword: resolvedPassword };
   }
   if (shouldSetPassword) {
-    return { role: spec.roleCode, email: normalizedEmail, status: 'PASSWORD_UPDATED', initialPassword: rawPassword };
+    return { id: user.id, role: spec.roleCode, email: normalizedEmail, status: 'PASSWORD_UPDATED', initialPassword: resolvedPassword };
   }
-  return { role: spec.roleCode, email: normalizedEmail, status: 'EXISTING_PRESERVED' };
+  return { id: user.id, role: spec.roleCode, email: normalizedEmail, status: 'EXISTING_PRESERVED' };
 }
 
 async function main() {
   const roleIds = await seedRoles();
   const locMap = await seedLocationsIfEmpty();
   await seedStarterVehiclesIfEmpty(locMap);
+  const data = loadOperationalData();
 
   const forceReset = process.env.SEED_FORCE_PASSWORD_RESET === '1';
+  const hasExplicitAdminPw = Boolean(process.env.SEED_ADMIN_PASSWORD?.trim());
+  const hasExplicitUserPw = Boolean(process.env.SEED_USER_PASSWORD?.trim());
+  const hasExplicitDriverPw = Boolean(process.env.SEED_DRIVER_PASSWORD?.trim());
 
-  const accounts: OperationalAccountSpec[] = [
+  const adminPassword = resolveOperationalPassword(process.env.SEED_ADMIN_PASSWORD, 'SEED_ADMIN_PASSWORD');
+  const userPassword = resolveOperationalPassword(process.env.SEED_USER_PASSWORD, 'SEED_USER_PASSWORD');
+  const driverPassword = resolveOperationalPassword(process.env.SEED_DRIVER_PASSWORD, 'SEED_DRIVER_PASSWORD');
+
+  const [adminHash, userHash, driverHash] = await Promise.all([
+    bcrypt.hash(adminPassword, 12),
+    bcrypt.hash(userPassword, 12),
+    bcrypt.hash(driverPassword, 12),
+  ]);
+
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim() || OPERATIONAL_ADMIN.email;
+  const adminResult = await upsertOperationalAccount(
     {
       roleCode: RoleCode.ADMIN,
-      email: process.env.SEED_ADMIN_EMAIL || 'admin.ops@kcic.co.id',
-      name: 'Admin Operasional KCIC',
-      phone: '081110000001',
-      explicitPassword: process.env.SEED_ADMIN_PASSWORD,
+      email: adminEmail,
+      name: OPERATIONAL_ADMIN.name,
+      phone: OPERATIONAL_ADMIN.phone,
+      department: null,
     },
-    {
-      roleCode: RoleCode.USER,
-      email: process.env.SEED_USER_EMAIL || 'operasional@kcic.co.id',
-      name: 'Staff Operasional KCIC',
-      phone: '081110000002',
-      explicitPassword: process.env.SEED_USER_PASSWORD,
-    },
-  ];
+    roleIds[RoleCode.ADMIN],
+    adminPassword,
+    adminHash,
+    forceReset,
+    hasExplicitAdminPw
+  );
 
-  const results = [];
-  for (const account of accounts) {
-    results.push(await upsertOperationalAccount(account, roleIds[account.roleCode], forceReset));
+  const picResults = [];
+  for (const pic of OPERATIONAL_DEPARTMENT_PICS) {
+    picResults.push(
+      await upsertOperationalAccount(
+        {
+          roleCode: RoleCode.USER,
+          email: pic.email,
+          name: pic.name,
+          phone: pic.phone,
+          department: pic.department,
+        },
+        roleIds[RoleCode.USER],
+        userPassword,
+        userHash,
+        forceReset,
+        hasExplicitUserPw
+      )
+    );
   }
 
-  console.log('\n[seed-prod] Operational account summary:');
-  for (const r of results) {
-    if (r.initialPassword) {
-      console.log(`  - [${r.role}] ${r.email} | status=${r.status} | password=${r.initialPassword}`);
-    } else {
-      console.log(`  - [${r.role}] ${r.email} | status=${r.status}`);
+  const driverResults = [];
+  const fallbackLocId = locMap.values().next().value as string | undefined;
+  for (const d of data.drivers) {
+    const locId = locMap.get(d.hubCode) ?? fallbackLocId;
+    if (!locId) continue;
+
+    const res = await upsertOperationalAccount(
+      {
+        roleCode: RoleCode.DRIVER,
+        email: d.email,
+        name: d.name,
+        phone: d.phone,
+        department: null,
+      },
+      roleIds[RoleCode.DRIVER],
+      driverPassword,
+      driverHash,
+      forceReset,
+      hasExplicitDriverPw
+    );
+
+    await prisma.driver.upsert({
+      where: { userId: res.id },
+      update: { homeLocationId: locId, licenseNumber: d.licenseNumber },
+      create: {
+        userId: res.id,
+        licenseNumber: d.licenseNumber,
+        homeLocationId: locId,
+        status: DriverStatus.AVAILABLE,
+      },
+    });
+    driverResults.push(res);
+  }
+
+  if (process.env.SEED_PURGE_LEGACY_DEMO === '1') {
+    const purged = await cleanupLegacyAccounts(prisma);
+    console.log(`\n[seed-prod] Legacy demo/old operational cleanup: ${purged.length} account(s) processed`);
+    for (const item of purged) {
+      console.log(`  - ${item.email} -> ${item.action}`);
+    }
+  } else {
+    const legacyCount = await prisma.user.count({
+      where: {
+        OR: [
+          ...LEGACY_DEMO_DOMAINS.map((domain) => ({ email: { endsWith: domain } })),
+          ...LEGACY_OPERATIONAL_EMAILS.map((email) => ({ email })),
+        ],
+      },
+    });
+    if (legacyCount > 0) {
+      console.log(`\n[seed-prod] Notice: ${legacyCount} legacy demo/old operational account(s) exist. Set SEED_PURGE_LEGACY_DEMO=1 to remove/deactivate them.`);
     }
   }
+
+  const countByStatus = (items: Array<{ status: string }>) => ({
+    created: items.filter((i) => i.status === 'CREATED').length,
+    updated: items.filter((i) => i.status === 'PASSWORD_UPDATED').length,
+    preserved: items.filter((i) => i.status === 'EXISTING_PRESERVED').length,
+  });
+
+  const picCounts = countByStatus(picResults);
+  const driverCounts = countByStatus(driverResults);
+
+  console.log('\n[seed-prod] Operational account summary:');
+  console.log(
+    `  - [ADMIN] ${adminResult.email} | status=${adminResult.status}${adminResult.initialPassword ? ` | password=${adminResult.initialPassword}` : ''}`
+  );
+  console.log(
+    `  - [USER / Dept PICs x${picResults.length}] created=${picCounts.created}, passwordUpdated=${picCounts.updated}, preserved=${picCounts.preserved}${picResults.some((r) => r.initialPassword) ? ` | password=${userPassword}` : ''}`
+  );
+  console.log(
+    `  - [DRIVER / OMC x${driverResults.length}] created=${driverCounts.created}, passwordUpdated=${driverCounts.updated}, preserved=${driverCounts.preserved}${driverResults.some((r) => r.initialPassword) ? ` | password=${driverPassword}` : ''}`
+  );
   console.log('[seed-prod] Done. Store generated credentials securely and rotate after first sign-in.');
 }
 

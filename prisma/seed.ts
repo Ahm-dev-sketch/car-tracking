@@ -1,47 +1,66 @@
 import { PrismaClient, RoleCode, VehicleStatus, VehicleType, Transmission, DriverStatus } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import fs from 'node:fs';
-import path from 'node:path';
 import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
+import {
+  OPERATIONAL_ADMIN,
+  OPERATIONAL_DEPARTMENT_PICS,
+  LEGACY_DEMO_DOMAINS,
+  LEGACY_OPERATIONAL_EMAILS,
+  loadOperationalData,
+  resolveOperationalPassword,
+  isLegacyEmail,
+  cleanupLegacyAccounts,
+  buildSeedPoolConfig,
+} from './operational-accounts.mjs';
 
-try { process.loadEnvFile?.('.env'); } catch { /* .env optional */ }
+if (!process.env.DATABASE_URL && !process.env.DIRECT_URL) {
+  try { process.loadEnvFile?.('.env'); } catch { /* .env optional */ }
+}
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || process.env.DIRECT_URL || '', max: 5 });
+const connectionString = process.env.DATABASE_URL || process.env.DIRECT_URL || '';
+const pool = new pg.Pool(buildSeedPoolConfig(connectionString, 5));
 const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
-interface LocationSeed {
-  name: string;
-  code: string;
-  latitude: number;
-  longitude: number;
-}
-interface VehicleSeed {
-  plateNumber: string;
-  brand: string;
-  model: string;
-  vehicleType: string;
-  seatingCapacity: number;
-  transmission: string | null;
-  hubCode: string;
-}
-interface DriverSeed {
-  name: string;
+interface OperationalAccountInput {
+  roleCode: RoleCode;
   email: string;
+  name: string;
   phone: string;
-  licenseNumber: string;
-  hubCode: string;
-}
-interface OperationalData {
-  locations: LocationSeed[];
-  vehicles: VehicleSeed[];
-  drivers: DriverSeed[];
+  department: string | null;
 }
 
-function loadOperationalData(): OperationalData {
-  const file = path.join(process.cwd(), 'prisma', 'operational-data.generated.json');
-  const raw = fs.readFileSync(file, 'utf8');
-  return JSON.parse(raw) as OperationalData;
+async function upsertOperationalUser(
+  account: OperationalAccountInput,
+  roleId: string,
+  passwordHash: string,
+  shouldUpdatePassword: boolean
+) {
+  const email = account.email.trim().toLowerCase();
+  if (isLegacyEmail(email)) {
+    throw new Error(`Refusing to seed legacy/demo email: ${email}`);
+  }
+
+  return prisma.user.upsert({
+    where: { email },
+    update: {
+      name: account.name,
+      phone: account.phone,
+      department: account.department,
+      roleId,
+      isActive: true,
+      ...(shouldUpdatePassword ? { passwordHash } : {}),
+    },
+    create: {
+      email,
+      name: account.name,
+      phone: account.phone,
+      department: account.department,
+      passwordHash,
+      roleId,
+      isActive: true,
+    },
+  });
 }
 
 async function main() {
@@ -110,36 +129,77 @@ async function main() {
 
   console.log(`Vehicles seeded successfully: ${data.vehicles.length} units`);
 
-  // ---------- Drivers (OMC operational drivers only) ----------
-  const driverRole = await prisma.role.findUniqueOrThrow({ where: { code: RoleCode.DRIVER } });
-  const driverPassword = process.env.SEED_DRIVER_PASSWORD || 'Demo1234';
-  const driverPasswordHash = await bcrypt.hash(driverPassword, 10);
+  // ---------- Operational Accounts (1 Admin + 9 Dept PICs + 51 OMC Drivers) ----------
+  const [adminRole, userRole, driverRole] = await Promise.all([
+    prisma.role.findUniqueOrThrow({ where: { code: RoleCode.ADMIN } }),
+    prisma.role.findUniqueOrThrow({ where: { code: RoleCode.USER } }),
+    prisma.role.findUniqueOrThrow({ where: { code: RoleCode.DRIVER } }),
+  ]);
+
+  const forceReset = process.env.SEED_FORCE_PASSWORD_RESET === '1';
+  const hasExplicitAdminPw = Boolean(process.env.SEED_ADMIN_PASSWORD?.trim());
+  const hasExplicitUserPw = Boolean(process.env.SEED_USER_PASSWORD?.trim());
+  const hasExplicitDriverPw = Boolean(process.env.SEED_DRIVER_PASSWORD?.trim());
+
+  const adminPassword = resolveOperationalPassword(process.env.SEED_ADMIN_PASSWORD, 'SEED_ADMIN_PASSWORD');
+  const userPassword = resolveOperationalPassword(process.env.SEED_USER_PASSWORD, 'SEED_USER_PASSWORD');
+  const driverPassword = resolveOperationalPassword(process.env.SEED_DRIVER_PASSWORD, 'SEED_DRIVER_PASSWORD');
+
+  const [adminHash, userHash, driverHash] = await Promise.all([
+    bcrypt.hash(adminPassword, 12),
+    bcrypt.hash(userPassword, 12),
+    bcrypt.hash(driverPassword, 10),
+  ]);
+
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim() || OPERATIONAL_ADMIN.email;
+  await upsertOperationalUser(
+    {
+      roleCode: RoleCode.ADMIN,
+      email: adminEmail,
+      name: OPERATIONAL_ADMIN.name,
+      phone: OPERATIONAL_ADMIN.phone,
+      department: null,
+    },
+    adminRole.id,
+    adminHash,
+    forceReset || hasExplicitAdminPw
+  );
+
+  for (const pic of OPERATIONAL_DEPARTMENT_PICS) {
+    await upsertOperationalUser(
+      {
+        roleCode: RoleCode.USER,
+        email: pic.email,
+        name: pic.name,
+        phone: pic.phone,
+        department: pic.department,
+      },
+      userRole.id,
+      userHash,
+      forceReset || hasExplicitUserPw
+    );
+  }
 
   for (const d of data.drivers) {
     const locId = locMap.get(d.hubCode);
     if (!locId) continue;
 
-    const user = await prisma.user.upsert({
-      where: { email: d.email },
-      update: {
-        name: d.name,
-        phone: d.phone,
-        isActive: true,
-        roleId: driverRole.id,
-      },
-      create: {
+    const user = await upsertOperationalUser(
+      {
+        roleCode: RoleCode.DRIVER,
         email: d.email,
         name: d.name,
         phone: d.phone,
-        passwordHash: driverPasswordHash,
-        roleId: driverRole.id,
-        isActive: true,
+        department: null,
       },
-    });
+      driverRole.id,
+      driverHash,
+      forceReset || hasExplicitDriverPw
+    );
 
     await prisma.driver.upsert({
       where: { userId: user.id },
-      update: { homeLocationId: locId },
+      update: { homeLocationId: locId, licenseNumber: d.licenseNumber },
       create: {
         userId: user.id,
         licenseNumber: d.licenseNumber,
@@ -149,7 +209,29 @@ async function main() {
     });
   }
 
-  console.log(`Drivers seeded successfully: ${data.drivers.length} OMC drivers`);
+  if (process.env.SEED_PURGE_LEGACY_DEMO === '1') {
+    const purged = await cleanupLegacyAccounts(prisma);
+    console.log(`Legacy accounts cleaned up: ${purged.length}`);
+  } else {
+    const legacyCount = await prisma.user.count({
+      where: {
+        OR: [
+          ...LEGACY_DEMO_DOMAINS.map((domain) => ({ email: { endsWith: domain } })),
+          ...LEGACY_OPERATIONAL_EMAILS.map((email) => ({ email })),
+        ],
+      },
+    });
+    if (legacyCount > 0) {
+      console.log(`Note: ${legacyCount} legacy demo/old operational account(s) still exist. Pass SEED_PURGE_LEGACY_DEMO=1 to remove/deactivate them.`);
+    }
+  }
+
+  console.log(
+    `Accounts seeded: 1 Admin (${adminEmail}), ${OPERATIONAL_DEPARTMENT_PICS.length} Dept PICs, ${data.drivers.length} OMC drivers`
+  );
+  console.log(
+    `Credential note -> Admin pw: ${hasExplicitAdminPw ? '[from SEED_ADMIN_PASSWORD]' : adminPassword} | PIC pw: ${hasExplicitUserPw ? '[from SEED_USER_PASSWORD]' : userPassword} | Driver pw: ${hasExplicitDriverPw ? '[from SEED_DRIVER_PASSWORD]' : driverPassword}`
+  );
 }
 
 main()

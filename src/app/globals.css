@@ -596,7 +596,7 @@ p { text-wrap: pretty; }
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
   animation: sheet-arrive 250ms ease both;
 }
-.tracking-layout { display: grid; gap: 1.25rem; }
+.tracking-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
 .tracking-map {
   height: clamp(20rem, 52dvh, 34rem);
   width: 100%;
@@ -653,6 +653,7 @@ p { text-wrap: pretty; }
   inset: 0;
   border-radius: 9999px;
   background: currentColor;
+  pointer-events: none;
   animation: status-ping 1.8s var(--motion) infinite;
 }
 

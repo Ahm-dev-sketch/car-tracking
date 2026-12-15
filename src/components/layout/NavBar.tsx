@@ -189,10 +189,10 @@ export function NavBar() {
     <>
       <header className="app-header">
         <div className="header-island">
-          <Link href={links[0].href} className="flex min-h-11 shrink-0 items-center gap-2.5" aria-label={t.nav.brandHomeAria}>
+          <Link href={links[0].href} className="flex min-h-11 min-w-0 shrink items-center gap-2 sm:gap-2.5" aria-label={t.nav.brandHomeAria}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icons/icon-192.png" alt="" width={36} height={36} className="size-9 shrink-0 rounded-lg shadow-xs" />
-            <span className="text-lg font-semibold tracking-tight text-slate-900">KCIC <span className="font-bold text-brand-500 dark:text-rose-400">Fleet</span></span>
+            <img src="/icons/icon-192.png" alt="" width={36} height={36} className="size-8 shrink-0 rounded-lg shadow-xs sm:size-9" />
+            <span className="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">KCIC <span className="font-bold text-brand-500 dark:text-rose-400">Fleet</span></span>
           </Link>
           <nav className="hidden items-center gap-0.5 lg:flex" aria-label={t.nav.mainNavAria}>
             {links.map((link, idx) => {
@@ -218,18 +218,18 @@ export function NavBar() {
               );
             })}
           </nav>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             <GreetingClock variant="navbar" />
             <LanguageSwitcher compact />
-            <button type="button" onClick={toggleTheme} className="inline-flex size-9 cursor-pointer items-center justify-center rounded-lg bg-slate-100 text-slate-700 transition-colors hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 dark:bg-[#1e293b] dark:text-[#e2e8f0] dark:hover:bg-[#334155] dark:hover:text-[#f8fafc]" aria-label={isDark ? t.nav.themeToLight : t.nav.themeToDark} aria-pressed={isDark}>
+            <button type="button" onClick={toggleTheme} className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg bg-slate-100 text-slate-700 transition-colors hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 dark:bg-[#1e293b] dark:text-[#e2e8f0] dark:hover:bg-[#334155] dark:hover:text-[#f8fafc] sm:size-9" aria-label={isDark ? t.nav.themeToLight : t.nav.themeToDark} aria-pressed={isDark}>
               <Icon name={isDark ? 'sun' : 'moon'} className="size-[18px]" />
             </button>
-            <button type="button" onClick={() => setNotificationsOpen(true)} className="relative inline-flex size-9 cursor-pointer items-center justify-center rounded-lg bg-slate-100 text-slate-700 transition-colors hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 dark:bg-[#1e293b] dark:text-[#e2e8f0] dark:hover:bg-[#334155] dark:hover:text-[#f8fafc]" aria-label={unreadCount ? format(t.nav.notificationsWithUnreadAria, { count: unreadCount }) : t.nav.notifications} aria-haspopup="dialog">
+            <button type="button" onClick={() => setNotificationsOpen(true)} className="relative inline-flex size-8 cursor-pointer items-center justify-center rounded-lg bg-slate-100 text-slate-700 transition-colors hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 dark:bg-[#1e293b] dark:text-[#e2e8f0] dark:hover:bg-[#334155] dark:hover:text-[#f8fafc] sm:size-9" aria-label={unreadCount ? format(t.nav.notificationsWithUnreadAria, { count: unreadCount }) : t.nav.notifications} aria-haspopup="dialog">
               <Icon name="bell" className="size-[18px]" />
               {unreadCount > 0 && <span className="absolute -right-0.5 -top-0.5 inline-flex size-3.5 items-center justify-center rounded-full bg-brand-500 text-[9px] font-semibold leading-none tabular-nums text-white ring-2 ring-white dark:ring-[#1e293b]">{unreadCount}</span>}
             </button>
             <span className="mx-0.5 h-6 w-px bg-slate-200 dark:bg-[#334155]" aria-hidden="true" />
-            <button type="button" onClick={() => setMenuOpen(true)} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white p-1 pl-1 pr-2 text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#e2e8f0] dark:hover:border-[#475569] dark:hover:bg-[#334155]" aria-label={t.nav.openWorkspaceAria} aria-haspopup="dialog" aria-expanded={menuOpen}>
+            <button type="button" onClick={() => setMenuOpen(true)} className="flex min-h-8 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white p-0.5 pr-1.5 text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#e2e8f0] dark:hover:border-[#475569] dark:hover:bg-[#334155] sm:min-h-9 sm:p-1 sm:pr-2" aria-label={t.nav.openWorkspaceAria} aria-haspopup="dialog" aria-expanded={menuOpen}>
               <span className="grid size-7 place-items-center rounded-md border border-slate-200 bg-slate-100 text-[11px] font-semibold tabular-nums text-slate-700 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#e2e8f0]">{initials}</span>
               <span className="hidden text-xs font-medium text-slate-600 xl:inline">{role === 'ADMIN' ? t.nav.roles.ADMIN : role === 'DRIVER' ? t.nav.roles.DRIVER : t.nav.roles.USER}</span>
             </button>

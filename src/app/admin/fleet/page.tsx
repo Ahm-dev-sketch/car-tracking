@@ -390,11 +390,11 @@ function AdminFleetMapContent() {
       </div>
 
       {/* Unified Fleet Filter Toolbar: Status Filters + Hub Selector + Connection Indicator (uniform h-9) */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs">
+      <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 text-xs sm:px-3 xl:flex-row xl:items-center xl:justify-between">
         <div
           role="group"
           aria-label={t.adminPages.fleet.fleetStripLabel}
-          className="flex flex-wrap items-center gap-1.5"
+          className="flex w-full items-center gap-1.5 overflow-x-auto pb-0.5 sm:w-auto sm:flex-wrap sm:overflow-visible sm:pb-0"
         >
           {(
             [
@@ -441,9 +441,10 @@ function AdminFleetMapContent() {
               <button
                 key={item.key}
                 type="button"
+                data-compact-btn="true"
                 aria-pressed={isActive}
                 onClick={() => setStatusFilter(item.key)}
-                className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
                   isActive
                     ? item.activeClass
                     : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-300 hover:bg-slate-100'
@@ -459,9 +460,9 @@ function AdminFleetMapContent() {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="fleet-hub-filter" className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 xl:w-auto xl:justify-end">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-initial">
+            <label htmlFor="fleet-hub-filter" className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
               {t.adminPages.fleet.hubLabel}
             </label>
             <select
@@ -471,7 +472,7 @@ function AdminFleetMapContent() {
                 setLocationFilter(e.target.value);
                 syncUrlParams({ locationId: e.target.value, location_id: '' });
               }}
-              className="h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 transition-colors hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
+              className="!min-h-9 h-9 w-full min-w-0 cursor-pointer rounded-lg border border-slate-300 bg-white !py-1 pl-2.5 pr-7 text-xs font-medium text-slate-800 transition-colors hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15 sm:w-auto"
             >
               <option value="">{t.adminPages.fleet.allHubsOption}</option>
               {locations.map((loc) => (
@@ -483,7 +484,7 @@ function AdminFleetMapContent() {
           </div>
 
           <span
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap ${
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap sm:px-3 ${
               connectionState === 'open'
                 ? 'border-success-200 bg-success-50 text-success-700'
                 : 'border-slate-200 bg-slate-50 text-slate-600'
@@ -491,7 +492,7 @@ function AdminFleetMapContent() {
           >
             <span
               aria-hidden="true"
-              className={`size-1.5 rounded-full ${
+              className={`relative inline-flex size-1.5 shrink-0 rounded-full ${
                 connectionState === 'open' ? 'bg-success-600 status-ping' : 'bg-slate-400'
               }`}
             />

@@ -7,6 +7,7 @@ import { appendRealtimeTrails, mergeRestTrails, type TrailStore } from '@/lib/tr
 import { useRealtime } from '@/hooks/useRealtime';
 import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import { fetchOperationalLocationsCached, fetchTrackingConfigCached } from '@/lib/client-api-cache';
+import { fetchFleetPoolVehicles, type FleetPoolVehicle } from '@/lib/fleet-pool';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LocationBadge } from '@/components/ui/LocationBadge';
 import { MovementBadge } from '@/components/ui/MovementBadge';
@@ -54,25 +55,13 @@ function AdminFleetMapContent() {
   const [statusFilter, setStatusFilter] = useState<FleetStatusFilter>('ALL');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [poolWarning, setPoolWarning] = useState<string | null>(null);
   const [livePollIntervalMs, setLivePollIntervalMs] = useState(20_000);
+  const manualRetryAbortRef = useRef<AbortController | null>(null);
   const vehiclesCacheRef = useRef<{
     filter: string;
     fetchedAt: number;
-    data: Array<{
-      id: string;
-      plateNumber: string;
-      brand: string;
-      model: string;
-      status: string;
-      homeLocation?: { id: string; name: string; code: string } | null;
-      currentOperationalLocation?: { id: string; name: string; code: string } | null;
-      currentDriver?: {
-        id: string;
-        licenseNumber: string;
-        user: { id: string; name: string; phone: string };
-      } | null;
-      updatedAt?: string;
-    }>;
+    data: FleetPoolVehicle[];
   } | null>(null);
 
   // Load locations & live tracking config (cached for session)
@@ -88,6 +77,7 @@ function AdminFleetMapContent() {
     });
     return () => {
       active = false;
+      manualRetryAbortRef.current?.abort();
     };
   }, []);
 
@@ -145,96 +135,119 @@ function AdminFleetMapContent() {
           }));
 
         // Load registered fleet units (refreshed max every 60s per hub filter) to show idle/parked units on map
-        try {
-          const cachedVehicles = vehiclesCacheRef.current;
-          const cacheValid =
-            cachedVehicles &&
-            cachedVehicles.filter === locationFilter &&
-            Date.now() - cachedVehicles.fetchedAt < 60_000;
+        const cachedVehicles = vehiclesCacheRef.current;
+        const cacheValid =
+          cachedVehicles &&
+          cachedVehicles.filter === locationFilter &&
+          Date.now() - cachedVehicles.fetchedAt < 60_000;
 
-          let hubVehicles = cacheValid ? cachedVehicles.data : [];
-          if (!cacheValid) {
-            const vUrl = locationFilter
-              ? `/api/vehicles?locationId=${encodeURIComponent(locationFilter)}&limit=250`
-              : '/api/vehicles?limit=250';
+        let hubVehicles: FleetPoolVehicle[] = cacheValid ? cachedVehicles.data : [];
+        if (!cacheValid) {
+          try {
+            hubVehicles = await fetchFleetPoolVehicles({ locationFilter, signal });
+            if (signal.aborted) return;
+            vehiclesCacheRef.current = {
+              filter: locationFilter,
+              fetchedAt: Date.now(),
+              data: hubVehicles,
+            };
+            setPoolWarning(null);
+          } catch (poolErr: unknown) {
+            const isAbort =
+              signal.aborted ||
+              (poolErr instanceof Error && poolErr.name === 'AbortError');
+            if (isAbort) return;
 
-            const vRes = await fetch(vUrl, { signal, cache: 'no-store' });
-            if (vRes.ok) {
-              const vJson = await vRes.json();
-              hubVehicles = vJson.data || [];
-              vehiclesCacheRef.current = {
-                filter: locationFilter,
-                fetchedAt: Date.now(),
-                data: hubVehicles,
-              };
+            const reason =
+              poolErr instanceof Error && poolErr.message
+                ? poolErr.message
+                : 'Request failed';
+            console.warn('[AdminFleet] Vehicle pool fallback fetch failed:', poolErr);
+            setPoolWarning(reason);
+
+            if (cachedVehicles && cachedVehicles.filter === locationFilter) {
+              hubVehicles = cachedVehicles.data;
             }
           }
-          if (hubVehicles.length > 0) {
+        }
 
-            // Group offsets per hub so parked pool units cluster around their respective operational hub
-            const hubCounters: Record<string, number> = {};
+        if (hubVehicles.length > 0) {
+          // Group offsets per hub so parked pool units cluster around their respective operational hub
+          const hubCounters: Record<string, number> = {};
+          const mappedIndexByVehicleId = new Map<string, number>();
+          mapped.forEach((m, idx) => mappedIndexByVehicleId.set(m.vehicleId, idx));
 
-            for (const hv of hubVehicles) {
-              const existingIdx = mapped.findIndex((m) => m.vehicleId === hv.id);
-              if (existingIdx >= 0) {
-                // Enrich existing live telemetry unit with DB status and hub relations if missing
-                if (!mapped[existingIdx].status) mapped[existingIdx].status = hv.status;
-                if (!mapped[existingIdx].homeLocation && hv.homeLocation) {
-                  mapped[existingIdx].homeLocation = hv.homeLocation;
-                }
-                if (!mapped[existingIdx].currentOperationalLocation && hv.currentOperationalLocation) {
-                  mapped[existingIdx].currentOperationalLocation = hv.currentOperationalLocation;
-                }
-                continue;
+          for (const hv of hubVehicles) {
+            const existingIdx = mappedIndexByVehicleId.get(hv.id);
+            if (existingIdx !== undefined) {
+              // Enrich existing live telemetry unit with DB status and hub relations if missing
+              if (!mapped[existingIdx].status) mapped[existingIdx].status = hv.status;
+              if (!mapped[existingIdx].homeLocation && hv.homeLocation) {
+                mapped[existingIdx].homeLocation = hv.homeLocation;
               }
-
-              // Vehicle without live telemetry: position at its operational hub or home location
-              const targetLoc = hv.currentOperationalLocation || hv.homeLocation;
-              const hubKey = targetLoc?.code || targetLoc?.name || 'Halim';
-              const hubCoords = getHubCoordinates(hubKey) || DEFAULT_OPS_CENTER;
-
-              hubCounters[hubKey] = (hubCounters[hubKey] || 0) + 1;
-              const parkedOffset = hubCounters[hubKey];
-
-              // Spiral distribution around hub so vehicles don't overlap on identical pixel
-              const angle = parkedOffset * 1.15;
-              const radius = 0.00035 + (parkedOffset * 0.00012);
-
-              mapped.push({
-                vehicleId: hv.id,
-                plateNumber: hv.plateNumber,
-                brand: hv.brand,
-                model: hv.model,
-                status: hv.status,
-                driverName: hv.currentDriver?.user?.name || null,
-                driverPhone: hv.currentDriver?.user?.phone || null,
-                lat: hubCoords[0] + (Math.sin(angle) * radius),
-                lng: hubCoords[1] + (Math.cos(angle) * radius),
-                accuracyM: 15,
-                speedMps: 0,
-                headingDeg: 0,
-                recordedAt: hv.updatedAt || new Date().toISOString(),
-                movement: hv.status === 'MAINTENANCE' ? 'MAINTENANCE' : hv.status === 'INACTIVE' ? 'OFFLINE' : 'STOPPED',
-                homeLocation: hv.homeLocation || null,
-                currentOperationalLocation: hv.currentOperationalLocation || null,
-              });
+              if (!mapped[existingIdx].currentOperationalLocation && hv.currentOperationalLocation) {
+                mapped[existingIdx].currentOperationalLocation = hv.currentOperationalLocation;
+              }
+              continue;
             }
+
+            // Vehicle without live telemetry: position at its operational hub or home location
+            const targetLoc = hv.currentOperationalLocation || hv.homeLocation;
+            const hubKey = targetLoc?.code || targetLoc?.name || 'Halim';
+            const hubCoords = getHubCoordinates(hubKey) || DEFAULT_OPS_CENTER;
+
+            hubCounters[hubKey] = (hubCounters[hubKey] || 0) + 1;
+            const parkedOffset = hubCounters[hubKey];
+
+            // Spiral distribution around hub so vehicles don't overlap on identical pixel
+            const angle = parkedOffset * 1.15;
+            const radius = 0.00035 + (parkedOffset * 0.00012);
+
+            mapped.push({
+              vehicleId: hv.id,
+              plateNumber: hv.plateNumber,
+              brand: hv.brand,
+              model: hv.model,
+              status: hv.status,
+              driverName: hv.currentDriver?.user?.name || null,
+              driverPhone: hv.currentDriver?.user?.phone || null,
+              lat: hubCoords[0] + (Math.sin(angle) * radius),
+              lng: hubCoords[1] + (Math.cos(angle) * radius),
+              accuracyM: 15,
+              speedMps: 0,
+              headingDeg: 0,
+              recordedAt: hv.updatedAt || new Date().toISOString(),
+              movement: hv.status === 'MAINTENANCE' ? 'MAINTENANCE' : hv.status === 'INACTIVE' ? 'OFFLINE' : 'STOPPED',
+              homeLocation: hv.homeLocation || null,
+              currentOperationalLocation: hv.currentOperationalLocation || null,
+            });
+            mappedIndexByVehicleId.set(hv.id, mapped.length - 1);
           }
-        } catch {
-          // Non-fatal if vehicle pool enrichment fails
         }
 
         setVehicles(mapped);
         setSelectedVehicleId((current) =>
           mapped.some((v) => v.vehicleId === current) ? current : mapped[0]?.vehicleId ?? null
         );
+        } else {
+          console.warn('[AdminFleet] Live tracking returned warning:', json.warning);
+          setPoolWarning(String(json.warning));
         }
       } else if (res.status === 401 || res.status === 403) {
         setVehicles([]);
         setSelectedVehicleId(null);
+      } else {
+        console.warn('[AdminFleet] Live tracking request failed:', res.status);
+        setPoolWarning(`Live tracking HTTP ${res.status}`);
       }
-    } catch {
-      // ignore
+    } catch (err: unknown) {
+      const isAbort =
+        signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError');
+      if (!isAbort) {
+        console.warn('[AdminFleet] Failed to refresh fleet telemetry:', err);
+        setPoolWarning(err instanceof Error && err.message ? err.message : 'Network error');
+      }
     } finally {
       if (!signal.aborted) setIsLoading(false);
     }
@@ -250,14 +263,27 @@ function AdminFleetMapContent() {
   });
 
   useEffect(() => {
-    setTrailStore((prev) => appendRealtimeTrails(prev, realtimeVehicles, vehicles));
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setTrailStore((prev) => appendRealtimeTrails(prev, realtimeVehicles, vehicles));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [realtimeVehicles, vehicles]);
+
+  const effectiveTrailStore = useMemo(
+    () => appendRealtimeTrails(trailStore, realtimeVehicles, vehicles),
+    [trailStore, realtimeVehicles, vehicles]
+  );
 
   // Merge REST with WS/Supabase live data and accumulated trip trails
   const mergedVehicles = useMemo(() => {
     return vehicles.map((v) => {
       const rt = realtimeVehicles.get(v.vehicleId);
-      const trail = trailStore[v.vehicleId]?.points ?? v.trail ?? [];
+      const trail = effectiveTrailStore[v.vehicleId]?.points ?? v.trail ?? [];
       if (rt && Date.parse(rt.recordedAt) > Date.parse(v.recordedAt)) {
         return {
           ...v,
@@ -283,7 +309,7 @@ function AdminFleetMapContent() {
         trail,
       };
     });
-  }, [vehicles, realtimeVehicles, trailStore]);
+  }, [vehicles, realtimeVehicles, effectiveTrailStore]);
 
   const movingCount = mergedVehicles.filter((v) => v.movement === 'MOVING').length;
 
@@ -473,6 +499,37 @@ function AdminFleetMapContent() {
           </span>
         </div>
       </div>
+
+      {poolWarning && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 text-xs text-warning-900"
+        >
+          <div className="flex min-w-0 items-start gap-2.5">
+            <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-warning-700" />
+            <div className="min-w-0">
+              <p className="font-semibold text-warning-950">{t.adminPages.fleet.poolLoadWarningTitle}</p>
+              <p className="mt-0.5 text-warning-800">
+                {format(t.adminPages.fleet.poolLoadWarningDesc, { reason: poolWarning })}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              vehiclesCacheRef.current = null;
+              manualRetryAbortRef.current?.abort();
+              const controller = new AbortController();
+              manualRetryAbortRef.current = controller;
+              void fetchLiveFleet(controller.signal);
+            }}
+            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-warning-300 bg-white px-3 font-medium text-warning-900 transition-colors hover:bg-warning-100"
+          >
+            <Icon name="rotateCcw" className="size-3.5" />
+            <span>{t.adminPages.fleet.retryLoadPool}</span>
+          </button>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex flex-col items-center rounded-xl border border-slate-200 bg-white py-24 text-center text-sm text-slate-500" role="status">

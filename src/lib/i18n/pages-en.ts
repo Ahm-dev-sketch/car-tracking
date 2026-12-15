@@ -639,6 +639,9 @@ export const pagesEn: PagesDictionary = {
       relocationRouteLabel: 'Unit Transfer:',
       selectMarkerHint: 'Select a marker on the map to inspect unit details.',
       loadingSuspense: 'Loading fleet command...',
+      poolLoadWarningTitle: 'Unable to load complete registered fleet pool',
+      poolLoadWarningDesc: 'Showing active GPS telemetry only until the vehicle registry request succeeds ({reason}).',
+      retryLoadPool: 'Retry',
     },
     bookings: {
       failedLoad: 'Failed to load bookings',

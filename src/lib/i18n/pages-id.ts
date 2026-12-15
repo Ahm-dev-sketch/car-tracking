@@ -639,6 +639,9 @@ export const pagesId = {
       relocationRouteLabel: 'Relokasi Unit:',
       selectMarkerHint: 'Pilih penanda kendaraan di peta untuk melihat detail unit.',
       loadingSuspense: 'Memuat pusat komando armada...',
+      poolLoadWarningTitle: 'Gagal memuat daftar lengkap unit armada terdaftar',
+      poolLoadWarningDesc: 'Menampilkan telemetri GPS aktif saja hingga pengambilan data unit berhasil ({reason}).',
+      retryLoadPool: 'Coba Lagi',
     },
     bookings: {
       failedLoad: 'Gagal memuat data pesanan',

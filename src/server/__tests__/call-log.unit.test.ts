@@ -135,6 +135,7 @@ it('logs MISSED call and creates system chat message successfully', async () => 
     'Sistem',
     'SYSTEM',
     'driver-1',
+    'DRIVER_USER',
     'Panggilan suara tak terjawab (30 detik)'
   );
 });
@@ -236,6 +237,7 @@ it('ignores client-authored message and derives receiver server-side', async () 
     'Sistem',
     'SYSTEM',
     'driver-1',
+    'DRIVER_USER',
     'Panggilan suara tak terjawab (30 detik)'
   );
   expect(JSON.stringify(mocks.queryRawUnsafe.mock.calls)).not.toContain('malicious');
@@ -299,9 +301,57 @@ it('broadcasts system call message via channel.httpSend() and removes channel', 
 
   const res = await POST(req, undefined);
   expect(res.status).toBe(201);
-  expect(mocks.channel).toHaveBeenCalledWith('chat:booking-b-101');
+  expect(mocks.channel).toHaveBeenCalledWith('chat:booking-b-101:DRIVER_USER');
   expect(mocks.httpSend).toHaveBeenCalledWith('new-message', savedRow);
   expect(mocks.legacySend).not.toHaveBeenCalled();
   expect(mocks.removeChannel).toHaveBeenCalledWith(channelStub);
+});
+
+it('tags ADMIN call logs with ADMIN_USER scope and rejects closed bookings', async () => {
+  mocks.supabaseConfigured = true;
+  mocks.user.mockResolvedValueOnce({ id: 'admin-1', name: 'Admin', role: 'ADMIN' });
+  mocks.bookingFindUnique.mockResolvedValueOnce({
+    id: 'b-202',
+    userId: 'user-1',
+    status: 'PENDING',
+    driver: null,
+  });
+  mocks.executeRawUnsafe.mockResolvedValue(1);
+  const insert = vi.fn().mockReturnValue({
+    select: () => ({
+      single: vi.fn().mockResolvedValue({
+        data: { id: 'msg-admin-call', scope: 'ADMIN_USER', message: 'Panggilan Ditolak' },
+        error: null,
+      }),
+    }),
+  });
+  mocks.supabaseFrom.mockReturnValue({ insert });
+  const channelStub = { send: mocks.legacySend, httpSend: mocks.httpSend };
+  mocks.channel.mockReturnValue(channelStub);
+
+  const adminReq = new NextRequest('https://example.test/api/call/log', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-202', status: 'REJECTED' }),
+  });
+  const adminRes = await POST(adminReq, undefined);
+  expect(adminRes.status).toBe(201);
+  expect(insert).toHaveBeenCalledWith(expect.objectContaining({ scope: 'ADMIN_USER' }));
+  expect(mocks.channel).toHaveBeenCalledWith('chat:booking-b-202:ADMIN_USER');
+
+  mocks.user.mockResolvedValueOnce({ id: 'admin-1', name: 'Admin', role: 'ADMIN' });
+  mocks.bookingFindUnique.mockResolvedValueOnce({
+    id: 'b-closed',
+    userId: 'user-1',
+    status: 'COMPLETED',
+    driver: { userId: 'driver-1' },
+  });
+  const closedReq = new NextRequest('https://example.test/api/call/log', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingId: 'b-closed', status: 'MISSED' }),
+  });
+  const closedRes = await POST(closedReq, undefined);
+  expect(closedRes.status).toBe(403);
 });
 

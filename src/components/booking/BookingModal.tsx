@@ -84,6 +84,13 @@ export interface BookingModalProps {
   initialDestinationUrl?: string | null;
 }
 
+function generateBookingIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `bk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function BookingModal({
   isOpen,
   onClose,
@@ -551,6 +558,7 @@ export function BookingModal({
     return () => clearTimeout(timer);
   }, [activeExtraUnitKey, extraVehicleQuery, operationalLocationId]);
 
+  const MAX_BOOKING_UNITS = 20;
   const totalRequestedUnits = 1 + extraVehicleUnits.length;
 
   const selectedVehicleIds = new Set<string>(
@@ -561,8 +569,14 @@ export function BookingModal({
   );
 
   const handleAddVehicleSlot = () => {
+    if (1 + extraVehicleUnits.length >= MAX_BOOKING_UNITS) {
+      return;
+    }
     const nextKey = `extra-unit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setExtraVehicleUnits((prev) => [...prev, { key: nextKey, preferredVehicle: null }]);
+    setExtraVehicleUnits((prev) => {
+      if (1 + prev.length >= MAX_BOOKING_UNITS) return prev;
+      return [...prev, { key: nextKey, preferredVehicle: null }];
+    });
   };
 
   const handleRemoveVehicleSlot = (key: string) => {
@@ -636,13 +650,13 @@ export function BookingModal({
 
     if (!pickupLocation.trim()) {
       setFormError(t.bookingModal.validationPickupRequired);
-      setIsSubmitting(false);
+      stopSubmitting();
       return;
     }
 
     if (!destination.trim()) {
       setFormError(t.bookingModal.validationDestRequired);
-      setIsSubmitting(false);
+      stopSubmitting();
       return;
     }
 
@@ -653,18 +667,18 @@ export function BookingModal({
     if (isDropOff) {
       if (!dropOffDate) {
         setFormError(t.bookingModal.validationDropOffDate);
-        setIsSubmitting(false);
+        stopSubmitting();
         return;
       }
       if (!dropOffTime) {
         setFormError(t.bookingModal.validationDropOffTime);
-        setIsSubmitting(false);
+        stopSubmitting();
         return;
       }
       depDate = new Date(`${dropOffDate}T${dropOffTime}:00`);
       if (isNaN(depDate.getTime())) {
         setFormError(t.bookingModal.validationInvalidDateTime);
-        setIsSubmitting(false);
+        stopSubmitting();
         return;
       }
       // Waktu kembali otomatis 3 jam setelah jam jemput
@@ -672,7 +686,7 @@ export function BookingModal({
     } else {
       if (!departureAt || !expectedReturnAt) {
         setFormError(t.bookingModal.validationStandbyTimes);
-        setIsSubmitting(false);
+        stopSubmitting();
         return;
       }
       depDate = new Date(departureAt);
@@ -680,19 +694,19 @@ export function BookingModal({
 
       if (isNaN(depDate.getTime()) || isNaN(retDate.getTime())) {
         setFormError(t.bookingModal.validationInvalidStandbyFormat);
-        setIsSubmitting(false);
+        stopSubmitting();
         return;
       }
 
       if (retDate <= depDate) {
         setFormError(t.bookingModal.validationReturnAfterDep);
-        setIsSubmitting(false);
+        stopSubmitting();
         return;
       }
 
       if (!purpose.trim()) {
         setFormError(t.bookingModal.validationPurposeStandby);
-        setIsSubmitting(false);
+        stopSubmitting();
         return;
       }
     }
@@ -781,10 +795,7 @@ export function BookingModal({
     }
 
     if (!idempotencyKeyRef.current) {
-      idempotencyKeyRef.current =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `bk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      idempotencyKeyRef.current = generateBookingIdempotencyKey();
     }
 
     const controller = new AbortController();
@@ -1695,7 +1706,8 @@ export function BookingModal({
               <button
                 type="button"
                 onClick={handleAddVehicleSlot}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-brand-200 bg-white px-3 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-50"
+                disabled={totalRequestedUnits >= MAX_BOOKING_UNITS}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-brand-200 bg-white px-3 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Icon name="plus" className="size-3.5" />
                 <span>{t.bookingModal.addVehicleBtn}</span>
@@ -1910,7 +1922,8 @@ export function BookingModal({
                 <button
                   type="button"
                   onClick={handleAddVehicleSlot}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-brand-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-700 transition-colors hover:bg-brand-50"
+                  disabled={totalRequestedUnits >= MAX_BOOKING_UNITS}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-brand-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-700 transition-colors hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Icon name="plus" className="size-3" />
                   <span>{t.bookingModal.addVehicleBtn}</span>

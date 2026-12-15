@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withErrorHandling, ApiError } from '@/lib/errors';
+import { withErrorHandling } from '@/lib/errors';
 import { getSessionUser } from '@/lib/auth-guard';
 import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
 import { getClientContext } from '@/lib/request-context';
@@ -26,22 +26,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     endDate: searchParams.get('end_date') ?? searchParams.get('endDate') ?? undefined,
   });
 
-  let user = null;
-  try {
-    user = await getSessionUser();
-  } catch (authErr: unknown) {
-    if (authErr instanceof ApiError && authErr.status < 500) throw authErr;
-    console.error('[Bookings API] auth lookup:', authErr);
-    return NextResponse.json({
-      data: [],
-      pagination: {
-        page: query.page ?? 1,
-        limit: query.limit ?? 10,
-        total: 0,
-        totalPages: 1,
-      },
-    });
-  }
+  const user = await getSessionUser();
 
   // Lazy sweep on read: throttled cooldown + quick check before running full dispatch sweep
   try {
@@ -55,22 +40,8 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   }
 
   const isDriverWorkflow = searchParams.get('workflow') === 'driver';
-  try {
-    const result = await listBookings(user, { ...query, driverWorkflow: isDriverWorkflow });
-    return NextResponse.json(result);
-  } catch (err: unknown) {
-    if (err instanceof ApiError && err.status < 500) throw err;
-    console.error('[Bookings API] listBookings:', err);
-    return NextResponse.json({
-      data: [],
-      pagination: {
-        page: query.page ?? 1,
-        limit: query.limit ?? 10,
-        total: 0,
-        totalPages: 1,
-      },
-    });
-  }
+  const result = await listBookings(user, { ...query, driverWorkflow: isDriverWorkflow });
+  return NextResponse.json(result);
 });
 
 export const POST = withRateLimit(

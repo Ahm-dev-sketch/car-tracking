@@ -22,10 +22,14 @@ export const POST = withErrorHandling(
 
     const booking = await prisma.booking.findUnique({
       where: { id },
-      select: { id: true, status: true },
+      select: { id: true, status: true, userId: true },
     });
     if (!booking) {
       throw new ApiError(404, 'NOT_FOUND', 'Booking not found');
+    }
+
+    if (booking.userId !== undefined && user.role !== 'ADMIN' && booking.userId !== user.id) {
+      throw new ApiError(403, 'FORBIDDEN', 'You do not have permission to cancel this booking');
     }
 
     const nonCancellable: BookingStatus[] = [

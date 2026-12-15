@@ -10,6 +10,7 @@ import path from 'path';
 import { z } from 'zod';
 import { BookingStatus, Prisma, ServiceType } from '@prisma/client';
 import * as storageService from '@/server/storage/service';
+import { sanitizeExcelCell } from '@/lib/excel-sanitize';
 
 const excelQuerySchema = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -403,7 +404,7 @@ export const GET = withRateLimit(
     }
 
     const fullNotaUrl = b.notaDinasUrl
-      ? (b.notaDinasUrl.startsWith('http') ? b.notaDinasUrl : `${baseUrl}${b.notaDinasUrl}`)
+      ? `${baseUrl}/api/bookings/${encodeURIComponent(b.id)}/nota-dinas/download`
       : null;
 
     const photoData = photoMap.get(b.id) || null;
@@ -423,30 +424,38 @@ export const GET = withRateLimit(
 
     const rowData = [
       index + 1, // 1. NO
-      b.bookingNumber, // 2. No Booking
+      sanitizeExcelCell(b.bookingNumber), // 2. No Booking
       b.serviceType === ServiceType.STANDBY ? 'Standby' : 'Drop Off', // 3. Tipe Layanan
-      formatStatus(b.status), // 4. Status
+      sanitizeExcelCell(formatStatus(b.status)), // 4. Status
       formatDate(b.createdAt), // 5. Waktu Pemesanan
       formatDate(b.departureAt), // 6. Waktu Berangkat
       formatDate(b.expectedReturnAt), // 7. Waktu Selesai
-      b.passengerName
-        ? `${b.passengerName}${b.user.department ? ` (${b.user.department} via ${b.user.name})` : ''}`
-        : `${b.user.name}${b.user.department ? ` (${b.user.department})` : ''}`, // 8. Nama Pemesan / Penumpang
-      b.passengerPhone || b.user.phone || '-', // 9. Kontak
-      b.pickupLocation, // 10. Jemput
-      b.destination, // 11. Tujuan
-      [b.purpose, b.notes].filter(Boolean).join(' | '), // 12. Keperluan
-      b.driver?.user?.name ? `${b.driver.user.name} (${b.driver.user.phone || '-'})` : 'Belum Ditugaskan', // 13. Driver
-      b.vehicle ? `${b.vehicle.plateNumber} (${b.vehicle.brand} ${b.vehicle.model})` : 'Belum Ditentukan', // 14. Kendaraan
-      b.operationalLocation ? `${b.operationalLocation.name} (${b.operationalLocation.code})` : '-', // 15. Hub
+      sanitizeExcelCell(
+        b.passengerName
+          ? `${b.passengerName}${b.user.department ? ` (${b.user.department} via ${b.user.name})` : ''}`
+          : `${b.user.name}${b.user.department ? ` (${b.user.department})` : ''}`
+      ), // 8. Nama Pemesan / Penumpang
+      sanitizeExcelCell(b.passengerPhone || b.user.phone || '-'), // 9. Kontak
+      sanitizeExcelCell(b.pickupLocation), // 10. Jemput
+      sanitizeExcelCell(b.destination), // 11. Tujuan
+      sanitizeExcelCell([b.purpose, b.notes].filter(Boolean).join(' | ')), // 12. Keperluan
+      sanitizeExcelCell(
+        b.driver?.user?.name ? `${b.driver.user.name} (${b.driver.user.phone || '-'})` : 'Belum Ditugaskan'
+      ), // 13. Driver
+      sanitizeExcelCell(
+        b.vehicle ? `${b.vehicle.plateNumber} (${b.vehicle.brand} ${b.vehicle.model})` : 'Belum Ditentukan'
+      ), // 14. Kendaraan
+      sanitizeExcelCell(
+        b.operationalLocation ? `${b.operationalLocation.name} (${b.operationalLocation.code})` : '-'
+      ), // 15. Hub
       distanceKm !== '-' ? Number(distanceKm) : '-', // 16. Jarak
-      notaStatus, // 17. Status Nota
+      sanitizeExcelCell(notaStatus), // 17. Status Nota
       hasPhoto
         ? (fullNotaUrl ? { text: ' ', hyperlink: fullNotaUrl } : '')
-        : isPdf
-        ? { text: `[Dokumen PDF] ${b.notaDinasFilename || 'Buka PDF'}`, hyperlink: fullNotaUrl }
+        : isPdf && fullNotaUrl
+        ? { text: sanitizeExcelCell(`[Dokumen PDF] ${b.notaDinasFilename || 'Buka PDF'}`), hyperlink: fullNotaUrl }
         : fullNotaUrl
-        ? { text: b.notaDinasFilename || 'Buka Dokumen', hyperlink: fullNotaUrl }
+        ? { text: sanitizeExcelCell(b.notaDinasFilename || 'Buka Dokumen'), hyperlink: fullNotaUrl }
         : '-', // 18. Foto / Dokumen
     ];
 

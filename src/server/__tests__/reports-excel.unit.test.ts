@@ -217,7 +217,7 @@ describe('GET /api/admin/reports/excel', () => {
     const pdfCell = worksheet?.getCell('R9');
     expect(pdfCell?.value).toMatchObject({
       text: expect.stringContaining('dokumen-nota.pdf'),
-      hyperlink: expect.stringContaining('/uploads/nota-dinas/dokumen-nota.pdf'),
+      hyperlink: expect.stringContaining('/api/bookings/booking-2/nota-dinas/download'),
     });
   });
 
@@ -307,5 +307,62 @@ describe('GET /api/admin/reports/excel', () => {
     } finally {
       global.fetch = originalFetch;
     }
+  });
+
+  it('sanitizes formula-like text cells against Excel formula injection and links Supabase PDF via download endpoint', async () => {
+    mocks.auth.mockResolvedValue({ user: { id: 'admin-1' } });
+    mocks.user.mockResolvedValue({
+      id: 'admin-1',
+      name: 'Admin KCIC',
+      email: 'admin@kcic.co.id',
+      isActive: true,
+      role: { code: 'ADMIN' },
+    });
+
+    mocks.bookingFindMany.mockResolvedValue([
+      {
+        id: 'booking-formula',
+        bookingNumber: 'KCIC-2026-SEC1',
+        serviceType: ServiceType.DROP_OFF,
+        status: BookingStatus.PENDING_COMPLETION,
+        createdAt: new Date('2026-03-10T07:00:00Z'),
+        departureAt: new Date('2026-03-10T08:00:00Z'),
+        expectedReturnAt: new Date('2026-03-10T11:00:00Z'),
+        pickupLocation: '=CMD("calc")',
+        destination: '+SUM(1,2)',
+        purpose: '@SUM(A1:A2)',
+        notes: '-1+1',
+        notaDinasUrl: 'KCIC-2026-SEC1/nota-surat.pdf',
+        notaDinasFilename: '=evil.pdf',
+        rejectedReason: null,
+        user: {
+          id: 'user-1',
+          name: '=HACKER',
+          email: 'pic@kcic.co.id',
+          phone: '08123456789',
+          department: 'IT',
+        },
+        driver: null,
+        vehicle: null,
+        operationalLocation: null,
+        trips: [],
+      },
+    ]);
+
+    const req = new NextRequest('http://localhost:3000/api/admin/reports/excel');
+    const res = await GET(req, { params: Promise.resolve({}) });
+    expect(res.status).toBe(200);
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(await res.arrayBuffer());
+    const worksheet = workbook.getWorksheet('Laporan Perjalanan');
+
+    expect(worksheet?.getCell('J8').value).toBe("'=CMD(\"calc\")");
+    expect(worksheet?.getCell('K8').value).toBe("'+SUM(1,2)");
+    expect(worksheet?.getCell('L8').value).toBe("'@SUM(A1:A2) | -1+1");
+    expect(worksheet?.getCell('H8').value).toBe("'=HACKER (IT)");
+    expect(worksheet?.getCell('R8').value).toMatchObject({
+      hyperlink: expect.stringContaining('/api/bookings/booking-formula/nota-dinas/download'),
+    });
   });
 });

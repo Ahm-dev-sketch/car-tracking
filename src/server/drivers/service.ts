@@ -703,6 +703,26 @@ export async function updateOwnDriverStatus(
           }
 
           if (existing.currentVehicleId) {
+            if (
+              typeof tx.driverSession?.findFirst === 'function' &&
+              typeof tx.driverSession?.create === 'function'
+            ) {
+              const activeSession = await tx.driverSession.findFirst({
+                where: { driverId: existing.id, status: DriverSessionStatus.ACTIVE },
+                select: { id: true },
+              });
+              if (!activeSession) {
+                await tx.driverSession.create({
+                  data: {
+                    driverId: existing.id,
+                    vehicleId: existing.currentVehicleId,
+                    status: DriverSessionStatus.ACTIVE,
+                    startLat: input.lat,
+                    startLng: input.lng,
+                  },
+                });
+              }
+            }
             const accuracyM = input.accuracyM ?? 20;
             try {
               await tx.vehicleLocation.upsert({

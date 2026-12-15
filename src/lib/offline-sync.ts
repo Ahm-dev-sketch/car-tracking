@@ -28,9 +28,15 @@ const PING_POINT_CAP = 200;
 // --- SSR-safe storage helpers ------------------------------------------------
 
 function getStorage(): Storage | null {
+  if (typeof window === 'undefined') {
+    if (typeof process !== 'undefined' && process.env?.VITEST !== 'true') {
+      return null;
+    }
+  }
   try {
-    if (typeof localStorage === 'undefined') return null;
-    return globalThis.localStorage;
+    const target = typeof window !== 'undefined' ? window.localStorage : globalThis.localStorage;
+    if (typeof target === 'undefined') return null;
+    return target;
   } catch {
     return null;
   }
@@ -84,6 +90,25 @@ export function getSnapshot<T>(key: string): T | null {
 
 export function removeSnapshot(key: string): void {
   storageRemove(`${SNAPSHOT_PREFIX}${key}`);
+}
+
+export function clearAllSnapshots(): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && k.startsWith(SNAPSHOT_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) storage.removeItem(k);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function clearTripIdMap(): void {
+  storageRemove(TRIP_ID_MAP_KEY);
 }
 
 // --- Queue -------------------------------------------------------------------

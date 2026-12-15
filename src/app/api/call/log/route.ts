@@ -5,6 +5,7 @@ import { getSessionUser } from '@/lib/auth-guard';
 import { prisma } from '@/lib/prisma';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { broadcastRealtimeEvent } from '@/server/realtime/supabase-broadcast';
+import { DRIVER_CHAT_STATUSES, isAdminChatOpen } from '@/lib/booking-status';
 import { z } from 'zod';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +14,7 @@ const callLogSchema = z.object({
   bookingId: z.string().trim().optional().nullable(),
   tripId: z.string().trim().optional().nullable(),
   receiverId: z.string().trim().optional().nullable(),
+  scope: z.enum(['ADMIN_USER', 'DRIVER_USER']).optional(),
   status: z.enum(['COMPLETED', 'MISSED', 'REJECTED']),
   durationSeconds: z.number().int().min(0).default(0),
   message: z.string().trim().optional().nullable(),
@@ -59,7 +61,7 @@ export const POST = withRateLimit(
   }
   const booking = await prisma.booking.findUnique({
     where: { id: validated.bookingId },
-    select: { userId: true, driver: { select: { userId: true } } },
+    select: { id: true, userId: true, status: true, driver: { select: { userId: true } } },
   });
   if (!booking) {
     throw new ApiError(403, 'FORBIDDEN', 'Anda tidak diizinkan mengakses percakapan ini.');
@@ -72,6 +74,28 @@ export const POST = withRateLimit(
     throw new ApiError(403, 'FORBIDDEN', 'Anda tidak diizinkan mengakses percakapan ini.');
   }
 
+  const scope: 'ADMIN_USER' | 'DRIVER_USER' =
+    user.role === 'ADMIN'
+      ? 'ADMIN_USER'
+      : user.role === 'DRIVER'
+        ? 'DRIVER_USER'
+        : validated.scope ??
+          (validated.receiverId && validated.receiverId === booking.driver?.userId
+            ? 'DRIVER_USER'
+            : booking.driver?.userId
+              ? 'DRIVER_USER'
+              : 'ADMIN_USER');
+
+  if (booking.status) {
+    const chatOpen =
+      scope === 'DRIVER_USER'
+        ? DRIVER_CHAT_STATUSES.includes(booking.status)
+        : isAdminChatOpen(booking.status);
+    if (!chatOpen) {
+      throw new ApiError(403, 'FORBIDDEN', 'Percakapan untuk pesanan ini sudah ditutup.');
+    }
+  }
+
   // Derive receiver server-side; never trust a client-controlled receiverId.
   const validReceivers = [booking.userId, booking.driver?.userId ?? null].filter(
     (x): x is string => Boolean(x)
@@ -81,7 +105,9 @@ export const POST = withRateLimit(
     resolvedReceiverId =
       validated.receiverId && validReceivers.includes(validated.receiverId)
         ? validated.receiverId
-        : null;
+        : booking.userId;
+  } else if (scope === 'ADMIN_USER') {
+    resolvedReceiverId = null;
   } else if (booking.userId === user.id) {
     resolvedReceiverId = booking.driver?.userId ?? null;
   } else {
@@ -134,6 +160,7 @@ export const POST = withRateLimit(
           sender_name: 'Sistem',
           sender_role: 'SYSTEM',
           receiver_id: resolvedReceiverId,
+          scope,
           message: chatText,
           is_read: false,
         })
@@ -152,17 +179,18 @@ export const POST = withRateLimit(
     try {
       const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
         `INSERT INTO fleet_chat_messages (
-            booking_id, trip_id, sender_id, sender_name, sender_role, receiver_id, message, is_read
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, false)
+            booking_id, trip_id, sender_id, sender_name, sender_role, receiver_id, scope, message, is_read
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false)
          RETURNING id, booking_id AS "booking_id", trip_id AS "trip_id", sender_id AS "sender_id", 
                    sender_name AS "sender_name", sender_role AS "sender_role", receiver_id AS "receiver_id", 
-                   message, is_read AS "is_read", created_at AS "created_at"`,
+                   scope, message, is_read AS "is_read", created_at AS "created_at"`,
         validated.bookingId ?? null,
         validated.tripId ?? null,
         callerId,
         'Sistem',
         'SYSTEM',
         resolvedReceiverId,
+        scope,
         chatText
       );
       savedMessage = rows[0];
@@ -175,6 +203,7 @@ export const POST = withRateLimit(
         sender_name: 'Sistem',
         sender_role: 'SYSTEM',
         receiver_id: resolvedReceiverId,
+        scope,
         message: chatText,
         is_read: false,
         created_at: createdAt,
@@ -184,9 +213,9 @@ export const POST = withRateLimit(
 
   // 4. Real-time broadcast notification so in-app chat displays immediately
   const channelKey = validated.bookingId
-    ? `booking-${validated.bookingId}`
+    ? `booking-${validated.bookingId}:${scope}`
     : validated.tripId
-      ? `trip-${validated.tripId}`
+      ? `trip-${validated.tripId}:${scope}`
       : null;
 
   if (channelKey) {

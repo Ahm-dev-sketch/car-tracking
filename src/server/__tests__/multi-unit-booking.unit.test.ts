@@ -283,7 +283,13 @@ describe('Multi-unit booking packages & single shared Nota Dinas', () => {
       where: {
         bookingGroupId: 'grp-uuid-1',
         id: { not: 'bk-grp-1' },
-        status: { notIn: [BookingStatus.CANCELLED, BookingStatus.REJECTED] },
+        status: {
+          notIn: [
+            BookingStatus.COMPLETED,
+            BookingStatus.CANCELLED,
+            BookingStatus.REJECTED,
+          ],
+        },
       },
       data: {
         notaDinasUrl: 'nota-dinas/BK202600111/nota.pdf',
@@ -337,6 +343,7 @@ describe('Multi-unit booking packages & single shared Nota Dinas', () => {
 
     expect(res.status).toBe(200);
     expect(json.approvedGroupCount).toBe(2);
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
     expect(db.booking.update).toHaveBeenCalledTimes(2);
   });
 

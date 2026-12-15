@@ -303,6 +303,7 @@ async function handleNotaDinasPost(
             id: { not: id },
             status: {
               notIn: [
+                BookingStatus.COMPLETED,
                 BookingStatus.CANCELLED,
                 BookingStatus.REJECTED,
               ],

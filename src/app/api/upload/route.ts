@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { mkdir, writeFile } from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import { withErrorHandling, ApiError } from '@/lib/errors';
 import { getSessionUser, requireRole } from '@/lib/auth-guard';
 import { withRateLimit, RATE_LIMIT_CONFIG } from '@/lib/rate-limit';
 import { matchesDeclaredTypeAndMagic } from '@/lib/file-validation';
+import { uploadFileToStorage } from '@/server/storage/service';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,25 +53,46 @@ export const POST = withRateLimit(
 
     const safeExt =
       detectedKind === 'png' ? '.png' : detectedKind === 'webp' ? '.webp' : '.jpg';
+    const effectiveMimeType =
+      detectedKind === 'png'
+        ? 'image/png'
+        : detectedKind === 'webp'
+          ? 'image/webp'
+          : 'image/jpeg';
 
     const randomSuffix = crypto.randomBytes(8).toString('hex');
     const filename = `vehicle-${Date.now()}-${randomSuffix}${safeExt}`;
 
-    const targetDir = path.join(process.cwd(), 'public', 'uploads', 'vehicles');
-    await mkdir(targetDir, { recursive: true });
+    const uploadResult = await uploadFileToStorage({
+      bucket: 'vehicles',
+      filename,
+      buffer,
+      contentType: effectiveMimeType,
+      originalName: file.name || filename,
+    });
 
-    const filePath = path.join(targetDir, filename);
-    await writeFile(filePath, buffer);
+    if (!uploadResult.success) {
+      throw new ApiError(
+        503,
+        'STORAGE_UPLOAD_FAILED',
+        uploadResult.error || 'Failed to store uploaded vehicle image'
+      );
+    }
 
-    const publicUrl = `/uploads/vehicles/${filename}`;
+    const url =
+      uploadResult.storageProvider === 'local'
+        ? uploadResult.publicUrl || `/uploads/vehicles/${uploadResult.filename}`
+        : `/api/upload/vehicles/${encodeURIComponent(uploadResult.storagePath)}`;
 
     return NextResponse.json(
       {
         data: {
-          url: publicUrl,
-          filename,
+          url,
+          filename: uploadResult.filename,
+          storagePath: uploadResult.storagePath,
+          storageProvider: uploadResult.storageProvider,
           size: file.size,
-          type: file.type,
+          type: effectiveMimeType,
         },
       },
       { status: 201 }

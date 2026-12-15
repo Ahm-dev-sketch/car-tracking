@@ -194,8 +194,9 @@ export async function uploadFileToStorage(
         }
       }
 
+      const visibilityLabel = PRIVATE_BUCKETS.has(bucket) ? 'Private' : 'Private';
       const errorMessage = isNoSuchBucket
-        ? `Bucket Supabase Storage "${bucket}" belum tersedia. Silakan buat bucket "${bucket}" (Public) di Supabase Dashboard (Storage > New Bucket), atau atur SUPABASE_SERVICE_ROLE_KEY di Environment Variables Vercel.`
+        ? `Bucket Supabase Storage "${bucket}" belum tersedia. Silakan buat bucket "${bucket}" (${visibilityLabel}) di Supabase Dashboard (Storage > New Bucket), atau atur SUPABASE_SERVICE_ROLE_KEY di Environment Variables Vercel.`
         : `Gagal mengunggah file ke Supabase Storage (Bucket: "${bucket}"): ${uploadRes.error.message}. Pastikan izin Storage (RLS Policy) mengizinkan upload atau tambahkan SUPABASE_SERVICE_ROLE_KEY di Environment Variables.`;
 
       return {

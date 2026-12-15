@@ -1135,6 +1135,166 @@ export async function transitionBooking(
   return updated;
 }
 
+/**
+ * Atomically approves completion (PENDING_COMPLETION -> COMPLETED) for an anchor
+ * booking and, when `approveGroup` is true, all ready siblings in the same
+ * `bookingGroupId` inside one database transaction.
+ */
+export async function completeBookingGroup(
+  bookingId: string,
+  approveGroup: boolean,
+  actor: AuthenticatedUser,
+  ctx?: BookingMutationContext
+) {
+  if (actor.role !== 'ADMIN') {
+    throw new ApiError(403, 'FORBIDDEN', 'Only administrators can approve booking completion');
+  }
+
+  const completedList = await prisma.$transaction(
+    async (tx) => {
+      if (typeof tx.$queryRawUnsafe === 'function') {
+        await tx.$queryRawUnsafe('SELECT id FROM bookings WHERE id = $1 FOR UPDATE', bookingId);
+      }
+
+      const anchor = await tx.booking.findUnique({
+        where: { id: bookingId },
+        include: bookingMutationInclude,
+      });
+
+      if (!anchor) {
+        throw new ApiError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+      }
+
+      if (anchor.status !== BookingStatus.PENDING_COMPLETION) {
+        throw new ApiError(
+          409,
+          'INVALID_TRANSITION',
+          `Cannot transition booking from ${anchor.status} to ${BookingStatus.COMPLETED}`
+        );
+      }
+
+      if (!anchor.notaDinasUrl || !anchor.notaDinasUrl.trim()) {
+        throw new ApiError(
+          400,
+          'NOTA_DINAS_REQUIRED',
+          'Dokumen Nota Dinas belum diunggah. Dokumen Nota Dinas wajib diunggah oleh pemesan sebelum pesanan dapat disetujui / diselesaikan.'
+        );
+      }
+
+      if (anchor.rejectedReason && anchor.rejectedReason.trim()) {
+        throw new ApiError(
+          409,
+          'NOTA_DINAS_REJECTED',
+          'Nota Dinas sedang berstatus ditolak dan menunggu unggahan ulang dokumen yang valid.'
+        );
+      }
+
+      const anchorGroupId = (anchor as { bookingGroupId?: string | null }).bookingGroupId;
+      let siblingIds: string[] = [];
+      if (approveGroup && anchorGroupId && typeof tx.booking.findMany === 'function') {
+        const siblings = await tx.booking.findMany({
+          where: {
+            bookingGroupId: anchorGroupId,
+            id: { not: bookingId },
+            status: BookingStatus.PENDING_COMPLETION,
+            notaDinasUrl: { not: null },
+            rejectedReason: null,
+          },
+          select: { id: true },
+          orderBy: { id: 'asc' },
+        });
+        siblingIds = siblings.map((s) => s.id);
+      }
+
+      const targetIds = [bookingId, ...siblingIds];
+      if (siblingIds.length > 0 && typeof tx.$queryRawUnsafe === 'function') {
+        for (const sid of siblingIds) {
+          await tx.$queryRawUnsafe('SELECT id FROM bookings WHERE id = $1 FOR UPDATE', sid);
+        }
+      }
+
+      const updatedUnits = [];
+      for (const targetId of targetIds) {
+        if (targetId !== bookingId) {
+          const siblingRow = await tx.booking.findUnique({
+            where: { id: targetId },
+            select: { status: true, notaDinasUrl: true, rejectedReason: true },
+          });
+          if (
+            !siblingRow ||
+            siblingRow.status !== BookingStatus.PENDING_COMPLETION ||
+            !siblingRow.notaDinasUrl?.trim() ||
+            siblingRow.rejectedReason?.trim()
+          ) {
+            throw new ApiError(
+              409,
+              'INVALID_TRANSITION',
+              `Unit paket ${targetId} tidak siap disetujui`
+            );
+          }
+        }
+        const completed = await tx.booking.update({
+          where: { id: targetId },
+          data: { status: BookingStatus.COMPLETED, rejectedReason: null },
+          include: bookingMutationInclude,
+        });
+        updatedUnits.push(completed);
+      }
+
+      return updatedUnits;
+    },
+    { maxWait: 15000, timeout: 25000 }
+  );
+
+  for (const completed of completedList) {
+    try {
+      await logAuditEvent({
+        actorUserId: ctx?.actorUserId ?? actor.id,
+        action: 'booking.completed',
+        entityType: 'Booking',
+        entityId: completed.id,
+        oldValue: { status: BookingStatus.PENDING_COMPLETION },
+        newValue: { status: BookingStatus.COMPLETED, driverId: completed.driverId },
+        ip: ctx?.ip,
+        userAgent: ctx?.userAgent,
+      });
+    } catch {
+      // non-fatal audit logging
+    }
+    try {
+      await publishEvent({
+        type: 'booking:update',
+        data: { bookingId: completed.id, status: completed.status, userId: completed.userId },
+      });
+    } catch {
+      // non-fatal realtime publish
+    }
+  }
+
+  const anchorCompleted = completedList[0];
+  try {
+    const isGroup = completedList.length > 1;
+    const anchorGroupCode =
+      (anchorCompleted as { groupCode?: string | null }).groupCode ||
+      anchorCompleted.bookingNumber;
+    await notify(anchorCompleted.userId, {
+      type: 'BOOKING_COMPLETED',
+      title: 'Booking Selesai & Disetujui',
+      body: isGroup
+        ? `Nota dinas dan penyelesaian paket ${anchorGroupCode} (${completedList.length} unit) telah disetujui admin.`
+        : `Nota dinas dan penyelesaian booking ${anchorCompleted.bookingNumber} telah disetujui admin.`,
+      data: { bookingId: anchorCompleted.id },
+    });
+  } catch {
+    // non-fatal notification
+  }
+
+  return {
+    data: anchorCompleted,
+    approvedGroupCount: completedList.length,
+  };
+}
+
 const DRIVER_PHONE_VISIBLE_STATUSES = new Set<BookingStatus>([
   BookingStatus.APPROVED,
   BookingStatus.DRIVER_ASSIGNED,

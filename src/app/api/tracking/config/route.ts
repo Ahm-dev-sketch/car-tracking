@@ -110,6 +110,6 @@ export const GET = withErrorHandling(async () => {
         activeSession,
       },
     },
-    { headers: { 'Cache-Control': 'private, max-age=30, stale-while-revalidate=120' } },
+    { headers: { 'Cache-Control': 'private, no-store' } },
   );
 });

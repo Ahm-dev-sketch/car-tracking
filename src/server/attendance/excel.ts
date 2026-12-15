@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { AttendanceStatus } from '@prisma/client';
+import { sanitizeExcelCell } from '@/lib/excel-sanitize';
 
 const COLOR_HEADER_BG = 'BE123C';
 const COLOR_DARK_CRIMSON = '4C0519';
@@ -153,8 +154,8 @@ export async function buildAttendanceWorkbook(input: {
 
     const values: ExcelJS.CellValue[] = [
       row.no,
-      row.driverName,
-      row.contact,
+      sanitizeExcelCell(row.driverName),
+      sanitizeExcelCell(row.contact),
       row.present,
       row.leave,
       row.sick,
@@ -232,10 +233,10 @@ export async function buildAttendanceWorkbook(input: {
     const values: ExcelJS.CellValue[] = [
       log.date,
       log.dayName,
-      log.driverName,
-      log.statusLabel,
-      log.notes || '-',
-      log.recordedByName,
+      sanitizeExcelCell(log.driverName),
+      sanitizeExcelCell(log.statusLabel),
+      sanitizeExcelCell(log.notes || '-'),
+      sanitizeExcelCell(log.recordedByName),
       log.tripCount,
     ];
 

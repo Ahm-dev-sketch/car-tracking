@@ -310,6 +310,11 @@ describe('Unlimited concurrent bookings, Admin-User chat & Wait Confirmation', (
       picUser.id,
       expect.objectContaining({ type: 'BOOKING_WAIT_CONFIRMATION' })
     );
+    expect(mockSupabaseChannel).toHaveBeenCalledWith(`chat:booking-${baseBooking.id}:ADMIN_USER`);
+    expect(mockHttpSend).toHaveBeenCalledWith(
+      'wait-status-updated',
+      expect.objectContaining({ bookingId: baseBooking.id, waitStatus: WaitStatus.ASKED })
+    );
     expect(mockHttpSend).toHaveBeenCalledWith(
       'booking-wait-status',
       expect.objectContaining({ bookingId: baseBooking.id, waitStatus: WaitStatus.ASKED })

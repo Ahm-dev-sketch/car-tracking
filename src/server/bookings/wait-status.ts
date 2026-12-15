@@ -238,8 +238,9 @@ export async function updateBookingWaitStatus(
     });
   }
 
-  await broadcastRealtimeEvent(`chat:booking-${bookingId}`, 'new-message', result.chatMessage);
-  await broadcastRealtimeEvent(`chat:booking-${bookingId}`, 'wait-status-updated', {
+  const chatChannel = `chat:booking-${bookingId}:ADMIN_USER`;
+  await broadcastRealtimeEvent(chatChannel, 'new-message', result.chatMessage);
+  await broadcastRealtimeEvent(chatChannel, 'wait-status-updated', {
     bookingId,
     waitStatus: result.updatedBooking.waitStatus,
     status: result.updatedBooking.status,

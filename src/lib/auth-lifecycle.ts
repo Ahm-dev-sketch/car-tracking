@@ -3,6 +3,7 @@ import {
   OUTBOX_STORAGE_KEY,
   TRIP_ID_MAP_KEY,
 } from '@/lib/offline-sync';
+import { clearClientApiCache } from '@/lib/client-api-cache';
 
 const UNAUTHORIZED_DEBOUNCE_MS = 2000;
 const LAST_USER_ID_KEY = 'kcic_last_user_id';
@@ -61,6 +62,7 @@ function forEachStorage(fn: (storage: Storage) => void): void {
  *                (automatic session expiry — the user may still need to replay them).
  */
 export function clearAuthState(scope: ClearScope = 'all'): void {
+  clearClientApiCache();
   forEachStorage((storage) => {
     removeMatchingKeys(storage, isSnapshotKey);
     if (scope === 'all') {

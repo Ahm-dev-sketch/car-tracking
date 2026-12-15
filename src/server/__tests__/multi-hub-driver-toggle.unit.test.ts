@@ -36,6 +36,8 @@ const mocks = vi.hoisted(() => ({
       create: vi.fn(),
     },
     driverSession: {
+      findFirst: vi.fn(),
+      create: vi.fn(),
       updateMany: vi.fn(),
     },
     $queryRawUnsafe: vi.fn(),
@@ -104,6 +106,8 @@ describe('Multi-hub driver Online/Offline toggle & nearest-hub detection', () =>
     mocks.db.driver.findUnique
       .mockResolvedValueOnce({ id: baseDriver.id })
       .mockResolvedValueOnce(baseDriver);
+    mocks.db.driverSession.findFirst.mockResolvedValueOnce(null);
+    mocks.db.driverSession.create.mockResolvedValueOnce({ id: 'sess-502', status: 'ACTIVE' });
 
     mocks.db.driver.update.mockResolvedValue({
       id: baseDriver.id,
@@ -158,6 +162,15 @@ describe('Multi-hub driver Online/Offline toggle & nearest-hub detection', () =>
       })
     );
     expect(mocks.db.driverLocation.create).toHaveBeenCalledOnce();
+    expect(mocks.db.driverSession.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          driverId: 'drv-bandung',
+          vehicleId: 'veh-502',
+          status: 'ACTIVE',
+        }),
+      })
+    );
     expect(mocks.invalidateCachePrefix).toHaveBeenCalledWith('drivers');
   });
 

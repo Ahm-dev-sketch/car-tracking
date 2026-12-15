@@ -1586,6 +1586,7 @@ export interface ManualAssignDriverOption {
   licenseNumber: string;
   status: DriverStatus;
   isOnline: boolean;
+  hasActiveSession?: boolean;
   attendanceStatus: AttendanceStatus | null;
   attendanceNotes: string | null;
   attendanceDate: string;
@@ -1748,7 +1749,8 @@ export async function getManualAssignmentOptions(
         phone: d.user.phone,
         licenseNumber: d.licenseNumber,
         status: d.status,
-        isOnline: d.sessions.length > 0,
+        isOnline: d.status === DriverStatus.AVAILABLE || d.sessions.length > 0,
+        hasActiveSession: d.sessions.length > 0,
         attendanceStatus: att?.status ?? null,
         attendanceNotes: att?.notes ?? null,
         attendanceDate: bookingDateKey,
@@ -2124,6 +2126,7 @@ export async function getAdminStats() {
     const [
       vehicles,
       activeSessions,
+      availableDrivers,
       onTripDrivers,
       offlineDrivers,
       bookingGroups,
@@ -2145,6 +2148,16 @@ export async function getAdminStats() {
           vehicle: { select: { homeLocationId: true, currentLocationId: true } },
         },
       }),
+      typeof prisma.driver?.findMany === 'function'
+        ? prisma.driver.findMany({
+            where: { status: DriverStatus.AVAILABLE, user: { isActive: true } },
+            select: {
+              id: true,
+              homeLocationId: true,
+              currentVehicle: { select: { homeLocationId: true, currentLocationId: true } },
+            },
+          })
+        : Promise.resolve([]),
       prisma.driver.count({ where: { status: DriverStatus.ON_TRIP } }),
       prisma.driver.count({ where: { status: DriverStatus.OFFLINE } }),
       prisma.booking.groupBy({
@@ -2167,8 +2180,10 @@ export async function getAdminStats() {
     };
 
     const onlineDriversCount = activeSessions.length;
+    const availableDriversCount = availableDrivers.length;
     const driverStats = {
       online: onlineDriversCount,
+      available: availableDriversCount,
       busy: onTripDrivers,
       offline: offlineDrivers,
     };
@@ -2224,10 +2239,23 @@ export async function getAdminStats() {
       const remainingCapacity = Math.max(0, locAvailable);
       const utilizationRate = maxCapacity > 0 ? Math.round((inUseCount / maxCapacity) * 100) : 0;
 
-      const locDrivers = activeSessions.filter((s) => {
+      const locDriverIds = new Set<string>();
+      for (const s of activeSessions) {
         const v = s.vehicle;
-        return v && (v.homeLocationId === loc.id || v.currentLocationId === loc.id);
-      }).length;
+        if (v && (v.homeLocationId === loc.id || v.currentLocationId === loc.id)) {
+          locDriverIds.add(s.driverId);
+        }
+      }
+      for (const d of availableDrivers) {
+        if (
+          d.homeLocationId === loc.id ||
+          d.currentVehicle?.homeLocationId === loc.id ||
+          d.currentVehicle?.currentLocationId === loc.id
+        ) {
+          locDriverIds.add(d.id);
+        }
+      }
+      const locDrivers = locDriverIds.size;
 
       const locBookings = sumBookings(
         (b) => b.operationalLocationId === loc.id && !terminalStatuses.has(b.status)

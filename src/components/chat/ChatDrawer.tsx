@@ -372,18 +372,18 @@ export function ChatDrawer({
                 type="button"
                 disabled={isSubmittingWaitAction}
                 onClick={() => onWaitAction?.('WILL_WAIT')}
-                className="inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#991B1B] px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
+                className="inline-flex min-h-9 min-w-[8.5rem] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#991B1B] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
               >
-                {isSubmittingWaitAction ? <Spinner size="sm" className="text-white" /> : <Icon name="check" className="size-3.5" />}
+                {isSubmittingWaitAction ? <Spinner size="sm" className="text-white shrink-0" /> : <Icon name="check" className="size-3.5 shrink-0" />}
                 <span>{t.comms.willWaitBtn}</span>
               </button>
               <button
                 type="button"
                 disabled={isSubmittingWaitAction}
                 onClick={() => onWaitAction?.('DECLINE')}
-                className="inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-danger-300 bg-white px-3 text-xs font-semibold text-danger-700 transition-colors hover:bg-danger-50 disabled:opacity-50"
+                className="inline-flex min-h-9 min-w-[8.5rem] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-danger-300 bg-white px-3 py-1.5 text-xs font-semibold text-danger-700 transition-colors hover:bg-danger-50 disabled:opacity-50"
               >
-                <Icon name="close" className="size-3.5" />
+                <Icon name="close" className="size-3.5 shrink-0" />
                 <span>{t.comms.declineWaitBtn}</span>
               </button>
             </div>

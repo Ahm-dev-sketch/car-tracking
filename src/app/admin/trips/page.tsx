@@ -165,7 +165,7 @@ export default function AdminTripsPage() {
         trip.booking ? (
           <div className="text-xs">
             <span className="font-mono font-medium tabular-nums text-slate-900">{trip.booking.bookingNumber}</span>
-            <span className="block max-w-[150px] truncate text-slate-500">{trip.booking.purpose}</span>
+            <span className="block truncate text-slate-500 md:max-w-[150px]">{trip.booking.purpose}</span>
           </div>
         ) : (
           <span className="text-xs italic text-slate-500">{t.adminPages.trips.adHocDispatch}</span>
@@ -233,7 +233,7 @@ export default function AdminTripsPage() {
       </div>
 
       {/* Summary strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.trips.statTotal}</p>
           <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{totalRecords}</p>
@@ -258,12 +258,12 @@ export default function AdminTripsPage() {
 
       {/* Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.trips.statusLabel}</span>
+        <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+          <span className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.trips.statusLabel}</span>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="min-h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
+            className="min-h-9 h-9 w-full min-w-0 max-w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 !py-1 text-xs text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15 sm:w-auto"
           >
             <option value="">{t.adminPages.trips.allStatusesOption}</option>
             <option value="ACTIVE">{translateStatus(locale, 'ACTIVE')}</option>

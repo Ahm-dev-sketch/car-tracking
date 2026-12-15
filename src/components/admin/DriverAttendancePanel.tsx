@@ -235,7 +235,7 @@ export function DriverAttendancePanel() {
   return (
     <div className="space-y-5">
       {/* 4 Summary KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
             {a.kpiPresent}
@@ -273,9 +273,9 @@ export function DriverAttendancePanel() {
       {/* Filters & Quick Actions */}
       <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-center">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-              <span className="text-[10px] uppercase tracking-wider text-slate-500">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+            <label className="flex w-full min-w-0 items-center gap-2 text-xs font-semibold text-slate-700 sm:w-auto">
+              <span className="shrink-0 text-[10px] uppercase tracking-wider text-slate-500">
                 {a.dateLabel}
               </span>
               <input
@@ -285,7 +285,7 @@ export function DriverAttendancePanel() {
                   setNotesDraft({});
                   setSelectedDate(e.target.value);
                 }}
-                className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-900"
+                className="min-h-9 h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 !py-1 font-mono text-xs text-slate-900 sm:w-auto"
               />
             </label>
 
@@ -304,8 +304,9 @@ export function DriverAttendancePanel() {
                 <button
                   key={item.id}
                   type="button"
+                  data-compact-btn="true"
                   onClick={() => setPreset(item.id)}
-                  className={`min-h-8 cursor-pointer rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                  className={`h-9 cursor-pointer rounded-lg px-2.5 text-xs font-semibold transition-colors ${
                     preset === item.id
                       ? 'bg-slate-900 text-white'
                       : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -317,14 +318,14 @@ export function DriverAttendancePanel() {
             </div>
 
             {preset === 'custom' && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <input
                   type="date"
                   aria-label={a.startDateLabel}
                   value={customStart}
                   max={customEnd}
                   onChange={(e) => setCustomStart(e.target.value)}
-                  className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-900"
+                  className="min-h-9 h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 !py-1 font-mono text-xs text-slate-900 sm:flex-initial"
                 />
                 <span className="text-xs text-slate-400">→</span>
                 <input
@@ -333,7 +334,7 @@ export function DriverAttendancePanel() {
                   value={customEnd}
                   min={customStart}
                   onChange={(e) => setCustomEnd(e.target.value)}
-                  className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-900"
+                  className="min-h-9 h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 !py-1 font-mono text-xs text-slate-900 sm:flex-initial"
                 />
               </div>
             )}
@@ -344,7 +345,7 @@ export function DriverAttendancePanel() {
               type="button"
               disabled={isBulkSaving || isLoading || !data?.dailyRows.length}
               onClick={handleMarkAllPresent}
-              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-[#991B1B] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-[#991B1B] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
             >
               {isBulkSaving ? <Spinner size="sm" className="text-white" /> : <Icon name="checkCheck" className="size-4" />}
               <span>{isBulkSaving ? a.markingAllBtn : a.markAllPresentBtn}</span>
@@ -352,7 +353,7 @@ export function DriverAttendancePanel() {
 
             <a
               href={excelDownloadUrl}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
             >
               <Icon name="download" className="size-4 text-[#991B1B]" />
               <span>{a.exportExcelBtn}</span>
@@ -370,14 +371,14 @@ export function DriverAttendancePanel() {
               placeholder={a.searchDriverPlaceholder}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="min-h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-xs font-medium text-slate-900"
+              className="min-h-9 h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-white pl-9 pr-3 !py-1 text-xs font-medium text-slate-900"
             />
           </div>
 
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="min-h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800"
+            className="min-h-9 h-9 w-full min-w-0 cursor-pointer rounded-lg border border-slate-300 bg-white px-3 !py-1 text-xs font-medium text-slate-800 sm:w-auto"
           >
             <option value="">{a.allStatusOption}</option>
             {ATTENDANCE_STATUSES.map((st) => (
@@ -393,14 +394,15 @@ export function DriverAttendancePanel() {
 
       {notice && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-success-200 bg-success-50 px-4 py-3 text-xs font-medium text-success-700">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <Icon name="check" className="size-4 shrink-0 text-success-600" />
-            <span>{notice}</span>
+            <span className="min-w-0 break-words">{notice}</span>
           </div>
           <button
             type="button"
+            data-compact-btn="true"
             onClick={() => setNotice(null)}
-            className="cursor-pointer rounded px-2 py-1 text-xs font-semibold text-success-700 hover:bg-success-100"
+            className="shrink-0 cursor-pointer rounded px-2 py-1 text-xs font-semibold text-success-700 hover:bg-success-100"
           >
             {t.common.close}
           </button>
@@ -505,16 +507,16 @@ export function DriverAttendancePanel() {
                 return (
                   <div key={row.driverId} className="space-y-3 p-4">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-semibold text-slate-900">{row.driverName}</p>
-                        <p className="font-mono text-[11px] text-slate-500">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900">{row.driverName}</p>
+                        <p className="truncate font-mono text-[11px] text-slate-500">
                           {row.licenseNumber} · {row.phone}
                         </p>
                       </div>
                       {row.status ? (
                         <StatusBadge status={row.status} />
                       ) : (
-                        <span className="rounded border border-dashed border-slate-300 px-2 py-0.5 text-[10px] font-medium text-slate-400">
+                        <span className="shrink-0 rounded border border-dashed border-slate-300 px-2 py-0.5 text-[10px] font-medium text-slate-400">
                           {a.unmarkedTag}
                         </span>
                       )}
@@ -537,7 +539,7 @@ export function DriverAttendancePanel() {
                       ))}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <input
                         type="text"
                         value={draft}
@@ -545,13 +547,13 @@ export function DriverAttendancePanel() {
                           setNotesDraft((prev) => ({ ...prev, [row.driverId]: e.target.value }))
                         }
                         placeholder={a.notesPlaceholder}
-                        className="min-h-9 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800"
+                        className="min-h-9 h-9 min-w-[10rem] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 !py-1 text-xs text-slate-800"
                       />
                       <button
                         type="button"
                         disabled={isSaving}
                         onClick={() => void handleSaveRow(row, row.status ?? 'PRESENT', draft)}
-                        className="min-h-9 shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        className="h-9 shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                       >
                         {a.saveNotesBtn}
                       </button>

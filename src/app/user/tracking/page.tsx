@@ -193,14 +193,27 @@ function UserTrackingContent() {
   });
 
   useEffect(() => {
-    setTrailStore((prev) => appendRealtimeTrails(prev, realtimeVehicles, liveVehicles));
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setTrailStore((prev) => appendRealtimeTrails(prev, realtimeVehicles, liveVehicles));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [realtimeVehicles, liveVehicles]);
+
+  const effectiveTrailStore = useMemo(
+    () => appendRealtimeTrails(trailStore, realtimeVehicles, liveVehicles),
+    [trailStore, realtimeVehicles, liveVehicles]
+  );
 
   // Merge live REST data with realtime push and active trip trails
   const mergedVehicles = useMemo(() => {
     return liveVehicles.map((lv) => {
       const rt = realtimeVehicles.get(lv.vehicleId);
-      const trail = trailStore[lv.vehicleId]?.points ?? lv.trail ?? [];
+      const trail = effectiveTrailStore[lv.vehicleId]?.points ?? lv.trail ?? [];
       if (rt && Date.parse(rt.recordedAt) > Date.parse(lv.recordedAt)) {
         return {
           ...lv,
@@ -224,7 +237,7 @@ function UserTrackingContent() {
         trail,
       };
     });
-  }, [liveVehicles, realtimeVehicles, trailStore]);
+  }, [liveVehicles, realtimeVehicles, effectiveTrailStore]);
 
   // REST is authoritative: booking events carry no timestamp to order against it.
   const selectedBooking = useMemo(() =>
@@ -529,7 +542,7 @@ function UserTrackingContent() {
                       </p>
                     )}
 
-                    <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-xs">
+                    <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 text-xs min-[360px]:grid-cols-2">
                       <div>
                         <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                           {t.userPages.tracking.movementLabel}
@@ -566,7 +579,7 @@ function UserTrackingContent() {
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
                       <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                         {t.userPages.tracking.lastUpdateLabel}
                       </span>

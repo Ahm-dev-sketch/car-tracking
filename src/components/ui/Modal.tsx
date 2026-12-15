@@ -225,7 +225,7 @@ export function Modal({
       className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none flex-col items-center justify-end overflow-hidden border-0 bg-transparent p-0 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] text-slate-900 outline-none open:flex backdrop:bg-slate-900/40 backdrop:backdrop-blur-[2px] sm:justify-center sm:p-6 sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))]"
     >
       <div
-        className={`relative flex max-h-[90vh] min-h-0 w-[calc(100%_-_2rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg transition-[transform,opacity] duration-200 ease-out starting:translate-y-4 starting:opacity-0 motion-reduce:transition-none sm:max-h-[90dvh] sm:w-full ${maxWidthClasses[maxWidth]}`}
+        className={`relative flex max-h-[90dvh] min-h-0 w-[calc(100%_-_1.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg transition-[transform,opacity] duration-200 ease-out starting:translate-y-4 starting:opacity-0 motion-reduce:transition-none sm:w-full ${maxWidthClasses[maxWidth]}`}
       >
         {/* KCIC identity accent line */}
         <div className="h-0.5 w-full shrink-0 bg-brand-500" aria-hidden="true" />
@@ -235,7 +235,7 @@ export function Modal({
         />
 
         {/* Zone 1 — header */}
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:gap-4 sm:px-6">
           <div className="min-w-0">
             <h2
               id={titleId}
@@ -265,14 +265,14 @@ export function Modal({
         {/* Zone 2 — scrollable body */}
         <div
           data-lenis-prevent
-          className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-6 py-5"
+          className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 sm:py-5"
         >
           {children}
         </div>
 
         {/* Zone 3 — footer */}
         {footer && (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-slate-100 bg-slate-50/60 px-6 py-4">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 bg-slate-50/60 px-4 py-3.5 sm:gap-3 sm:px-6 sm:py-4">
             {footer}
           </div>
         )}

@@ -326,7 +326,7 @@ export default function AdminUsersPage() {
       header: t.adminPages.users.colDepartment,
       cell: (u) =>
         u.department ? (
-          <div className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-800">
+          <div className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-800">
             <Icon name="building" className="size-3.5 shrink-0 text-[#991B1B]" />
             <span>{u.department}</span>
             {u.role.code === 'USER' && (
@@ -438,7 +438,7 @@ export default function AdminUsersPage() {
       </div>
 
       {/* Summary strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.users.statTotal}</p>
           <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{totalRecords}</p>

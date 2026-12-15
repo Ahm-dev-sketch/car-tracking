@@ -120,7 +120,7 @@ export function TripCommunicationWidget({
 
       {/* Floating Presentation */}
       {variant === 'floating' && (
-        <div className="fixed bottom-6 right-6 z-40 flex flex-col gap-2.5">
+        <div className="fixed bottom-[calc(5.875rem+env(safe-area-inset-bottom,0px))] right-4 z-40 flex flex-col gap-2.5 lg:bottom-6 lg:right-6">
           {partnerId && (
             <button
               type="button"

@@ -196,7 +196,7 @@ function DriverVehicleContent() {
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3 lg:gap-4">
           {/* Main Vehicle Profile */}
           <MotionBentoCard index={0} className="overflow-hidden rounded-xl border border-slate-200 bg-white md:col-span-2">
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
               <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                 {t.driverPages.vehicle.assignmentHeading}
               </span>
@@ -244,7 +244,7 @@ function DriverVehicleContent() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 min-[360px]:grid-cols-2 sm:grid-cols-3">
                   <div>
                     <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                       {t.driverPages.vehicle.vehicleTypeLabel}
@@ -370,8 +370,8 @@ function DriverVehicleContent() {
         </div>
 
         {/* Filter bar */}
-        <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-          <div className="relative min-w-0 flex-1">
+        <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="relative min-w-0 flex-1 sm:min-w-[12rem]">
             <Icon
               name="search"
               className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400"
@@ -381,14 +381,14 @@ function DriverVehicleContent() {
               placeholder={t.driverPages.vehicle.searchPlaceholder}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15"
+              className="h-10 w-full min-w-0 rounded-lg border border-slate-200 bg-white pl-9 pr-3 !py-1.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15"
             />
           </div>
 
           <select
             value={locationFilter}
             onChange={(e) => setLocationFilter(e.target.value)}
-            className="h-10 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15"
+            className="h-10 w-full min-w-0 max-w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 !py-1.5 text-xs font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 sm:w-auto"
           >
             <option value="">{t.driverPages.vehicle.allLocationsOption}</option>
             {locations.map((loc) => (
@@ -401,7 +401,7 @@ function DriverVehicleContent() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-10 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15"
+            className="h-10 w-full min-w-0 max-w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 !py-1.5 text-xs font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 sm:w-auto"
           >
             <option value="">{t.driverPages.vehicle.allStatusesOption}</option>
             <option value="AVAILABLE">{translateStatus(locale, 'AVAILABLE')}</option>
@@ -431,7 +431,7 @@ function DriverVehicleContent() {
                   key={v.id}
                   className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3 text-xs"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono font-semibold text-slate-800 tabular-nums">
                       {v.plateNumber}
                     </span>

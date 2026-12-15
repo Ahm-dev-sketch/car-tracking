@@ -57,7 +57,7 @@ export function Drawer({
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-white pb-[env(safe-area-inset-bottom)] sm:pb-0">
           <div className="h-0.5 w-full shrink-0 bg-brand-500" aria-hidden="true" />
           <div className="mx-auto mb-1 mt-2 h-1 w-10 shrink-0 rounded-full bg-slate-300 sm:hidden" aria-hidden="true" />
-          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
+          <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:gap-4 sm:px-6">
             <div className="min-w-0">
               <h2 id={titleId} className="text-lg font-semibold tracking-tight text-slate-900">{title}</h2>
               {description && <p id={descriptionId} className="mt-1 text-xs leading-relaxed text-slate-500">{description}</p>}
@@ -71,9 +71,9 @@ export function Drawer({
               <Icon name="close" className="size-4" />
             </button>
           </div>
-          <div data-lenis-prevent className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5 sm:p-6">{children}</div>
+          <div data-lenis-prevent className="min-h-0 flex-1 space-y-5 overflow-x-hidden overflow-y-auto overscroll-contain p-4 sm:p-6">{children}</div>
           {footer && (
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 bg-slate-50/60 px-5 py-4 sm:px-6">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 bg-slate-50/60 px-4 py-4 sm:px-6">
               {footer}
             </div>
           )}

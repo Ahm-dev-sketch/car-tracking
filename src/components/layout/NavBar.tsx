@@ -47,7 +47,8 @@ export function NavBar() {
     label: (t.nav.links as Record<string, string>)[link.href] ?? link.label,
     shortLabel: (t.nav.shortLinks as Record<string, string>)[link.href] ?? link.shortLabel,
   }));
-  const dockLinks = role === 'ADMIN' ? links.slice(0, 3) : links;
+  const hasMoreButton = role === 'ADMIN' || role === 'DRIVER' || links.length > 4;
+  const dockLinks = hasMoreButton ? links.slice(0, 3) : links;
   const [menuOpen, setMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -55,8 +56,7 @@ export function NavBar() {
   const unreadCount = notifications.filter((item) => !item.readAt).length;
   const name = session?.user?.name || session?.user?.email || t.nav.yourAccount;
   const initials = name.split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
-  const moreActive = role === 'ADMIN' && links.slice(3).some((link) => isNavigationActive(pathname, link.href));
-  const hasMoreButton = role === 'ADMIN' || role === 'DRIVER';
+  const moreActive = hasMoreButton && links.slice(3).some((link) => isNavigationActive(pathname, link.href));
 
   // The pre-hydration head script owns the initial class, so treat the root
   // classList as an external store; the server snapshot stays 'light'.
@@ -309,8 +309,8 @@ export function NavBar() {
                 }`}
               >
                 {active && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-500" aria-hidden="true" />}
-                <Icon name={link.icon} className={`size-4 ${active ? 'text-brand-500 dark:text-rose-400' : 'text-slate-400'}`} />
-                <span className="flex-1">{link.label}</span>
+                <Icon name={link.icon} className={`size-4 shrink-0 ${active ? 'text-brand-500 dark:text-rose-400' : 'text-slate-400'}`} />
+                <span className="min-w-0 flex-1 truncate">{link.label}</span>
                 {showBadge && (
                   <span
                     aria-label={badgeAriaLabel}
@@ -349,7 +349,7 @@ export function NavBar() {
           <ul className="space-y-2">{notifications.map((item) => (
             <li key={item.id}>
               <button type="button" onClick={() => !item.readAt && void markNotificationRead(item.id)} className={`w-full cursor-pointer rounded-xl border p-3.5 text-left transition-colors hover:border-slate-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${!item.readAt ? 'border-brand-200 bg-brand-50/40' : 'border-slate-200 bg-white'}`}>
-                <span className="flex items-start justify-between gap-3"><span className="text-sm font-semibold text-slate-900">{item.title}</span>{!item.readAt && <span className="relative mt-1.5 inline-flex size-2 shrink-0"><span className="inline-flex size-2 rounded-full bg-brand-500 status-ping" /><span className="sr-only">{t.nav.srUnread}</span></span>}</span>
+                <span className="flex items-start justify-between gap-3"><span className="text-sm font-semibold text-slate-900">{item.title}</span>{!item.readAt && <span className="relative mt-1.5 inline-flex size-2 shrink-0"><span className="relative inline-flex size-2 rounded-full bg-brand-500 status-ping" /><span className="sr-only">{t.nav.srUnread}</span></span>}</span>
                 <span className="mt-1 block text-xs leading-relaxed text-slate-600">{item.body}</span><RelativeTime date={item.createdAt} className="mt-2 block text-[11px] font-medium text-slate-500" />
               </button>
             </li>

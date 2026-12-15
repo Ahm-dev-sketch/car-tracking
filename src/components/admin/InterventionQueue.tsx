@@ -240,7 +240,7 @@ export function InterventionQueue({ onAssigned }: { onAssigned?: () => void }) {
                 type="button"
                 onClick={() => setSelectedBookingId(b.id)}
                 aria-pressed={active}
-                className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
+                className={`max-w-full truncate cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
                   active
                     ? 'border-brand-200 bg-brand-50 text-brand-700'
                     : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
@@ -256,8 +256,8 @@ export function InterventionQueue({ onAssigned }: { onAssigned?: () => void }) {
       {selectedBooking && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           {/* Booking Summary Card */}
-          <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-xs">
-            <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-xs">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <span className="font-mono text-sm font-semibold tabular-nums text-slate-900">
                 #{selectedBooking.bookingNumber}
               </span>
@@ -319,7 +319,7 @@ export function InterventionQueue({ onAssigned }: { onAssigned?: () => void }) {
           </div>
 
           {/* Candidate Drivers & Mini Map */}
-          <div className="space-y-3 lg:col-span-2">
+          <div className="min-w-0 space-y-3 lg:col-span-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 {t.admin.interventionQueue.eligibleDrivers} <span className="font-mono tabular-nums">({candidates.length})</span>
@@ -381,7 +381,7 @@ export function InterventionQueue({ onAssigned }: { onAssigned?: () => void }) {
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                         {waUrl && (
                           <a
                             href={waUrl}

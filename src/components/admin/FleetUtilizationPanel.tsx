@@ -378,40 +378,40 @@ export function FleetUtilizationPanel({ locations }: { locations: LocationItem[]
           ))}
 
           {preset === 'custom' && (
-            <div className="flex flex-wrap items-center gap-2 pl-1">
-              <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
-                <span>{u.startDateLabel}</span>
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:pl-1">
+              <label className="flex w-full min-w-0 items-center gap-1.5 text-[11px] font-medium text-slate-600 sm:w-auto">
+                <span className="shrink-0">{u.startDateLabel}</span>
                 <input
                   type="date"
                   value={customStart}
                   max={customEnd}
                   onChange={(e) => setCustomStart(e.target.value)}
-                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-800"
+                  className="h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 !py-1 font-mono text-xs text-slate-800 sm:w-auto"
                 />
               </label>
-              <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
-                <span>{u.endDateLabel}</span>
+              <label className="flex w-full min-w-0 items-center gap-1.5 text-[11px] font-medium text-slate-600 sm:w-auto">
+                <span className="shrink-0">{u.endDateLabel}</span>
                 <input
                   type="date"
                   value={customEnd}
                   min={customStart}
                   max={todayWib}
                   onChange={(e) => setCustomEnd(e.target.value)}
-                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-800"
+                  className="h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 !py-1 font-mono text-xs text-slate-800 sm:w-auto"
                 />
               </label>
             </div>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:gap-2.5">
+          <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
             {u.hubFilterLabel}
           </span>
           <select
             value={locationId}
             onChange={(e) => setLocationId(e.target.value)}
-            className="h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 focus:border-brand-600 focus:outline-none"
+            className="h-9 w-full min-w-0 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 !py-1 text-xs font-medium text-slate-800 focus:border-brand-600 focus:outline-none sm:w-auto"
           >
             <option value="">{u.allHubsOption}</option>
             {locations.map((loc) => (

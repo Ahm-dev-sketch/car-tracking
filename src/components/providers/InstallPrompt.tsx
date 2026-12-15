@@ -212,25 +212,27 @@ export function InstallPrompt() {
       aria-label={t.install.ariaLabel}
     >
       <div className="h-0.5 w-full bg-[#991B1B]" aria-hidden="true" />
-      <div className="flex items-center gap-2.5 px-3 py-2.5 sm:px-3.5">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/icons/icon-192.png"
-          alt="KCIC Fleet"
-          width={32}
-          height={32}
-          className="size-8 shrink-0 rounded-lg shadow-xs"
-        />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-xs font-semibold tracking-tight text-slate-900 sm:text-sm">
-            {t.install.title}
-          </h2>
-          <p className="truncate text-[11px] font-medium text-slate-500">
-            {t.install.description}
-          </p>
+      <div className="flex flex-wrap items-center gap-2.5 px-3 py-2.5 sm:flex-nowrap sm:px-3.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/icons/icon-192.png"
+            alt="KCIC Fleet"
+            width={32}
+            height={32}
+            className="size-8 shrink-0 rounded-lg shadow-xs"
+          />
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-xs font-semibold tracking-tight text-slate-900 sm:text-sm">
+              {t.install.title}
+            </h2>
+            <p className="truncate text-[11px] font-medium text-slate-500">
+              {t.install.description}
+            </p>
+          </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={handleInstallClick}

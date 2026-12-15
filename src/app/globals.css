@@ -11,8 +11,8 @@
   --motion: cubic-bezier(0.22, 1, 0.36, 1);
   --layer-nav: 30;
   --layer-toast: 40;
-  /* dock floor (0.875rem) + bar height (4rem) + breathing room below the hairline bar */
-  --mobile-nav-space: calc(6rem + env(safe-area-inset-bottom, 0px));
+  /* dock floor (0.875rem + 0.5rem safe-area buffer) + bar height (4rem) + breathing room */
+  --mobile-nav-space: calc(6.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 @theme inline {
@@ -278,6 +278,7 @@ input, select, textarea { accent-color: var(--accent); }
 input:not([type="checkbox"]):not([type="radio"]), select, textarea {
   min-height: 3rem;
   min-width: 0;
+  max-width: 100%;
   border-radius: 0.75rem;
   background-color: #ffffff;
   border: 1px solid #e2e8f0;
@@ -310,7 +311,7 @@ p { text-wrap: pretty; }
 .app-main > div { animation: page-arrive 300ms ease both; }
 .surface { animation: surface-arrive 300ms ease both; }
 .app-main h1 {
-  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-size: clamp(1.625rem, 4vw, 2.75rem);
   line-height: 1.15;
   letter-spacing: -0.04em;
   font-weight: 800;
@@ -354,12 +355,14 @@ p { text-wrap: pretty; }
   line-height: 1.4;
   text-transform: uppercase;
 }
-.page-intro { display: flex; flex-direction: column; gap: 1.5rem; margin-bottom: 1.75rem; }
+.page-intro { display: flex; flex-direction: column; min-width: 0; gap: 1.25rem; margin-bottom: 1.5rem; }
 .page-heading {
-  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-size: clamp(1.625rem, 4vw, 2.75rem);
   font-weight: 700;
   letter-spacing: -0.035em;
   line-height: 1.12;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: #0f172a;
 }
 .section-title { font-size: 1.125rem; font-weight: 600; letter-spacing: -0.02em; color: #0f172a; }
@@ -586,7 +589,7 @@ p { text-wrap: pretty; }
 .install-toast {
   position: fixed;
   inset-inline: 0.75rem;
-  bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(5.875rem + env(safe-area-inset-bottom, 0px));
   z-index: var(--layer-toast);
   max-width: 28rem;
   margin-inline: auto;
@@ -658,13 +661,18 @@ p { text-wrap: pretty; }
 }
 
 @media (max-width: 767px) {
-  input, select, textarea { font-size: 16px !important; }
-  .app-main :where(button:not([data-compact-btn]):not(.size-7):not(.size-8):not(.h-7):not(.h-8)) { min-height: 2.75rem; }
+  input, select, textarea { font-size: 16px !important; max-width: 100%; }
+  .app-main :where(input, select):is(.h-9, .min-h-9, [class*="min-h-9"]) {
+    min-height: 2.5rem;
+    height: auto;
+    padding-block: 0.375rem;
+  }
+  .app-main :where(button:not([data-compact-btn]):not(.size-7):not(.size-8):not(.size-9):not(.h-7):not(.h-8):not(.h-9):not(.min-h-9)) { min-height: 2.75rem; }
   .app-main :where([class~="text-[10px]"]) { font-size: 0.6875rem; }
   .app-main :where([class~="text-[11px]"]) { font-size: 0.75rem; }
   .app-main :where(form.flex) { min-width: 0; }
   .app-main :where(form.flex input) { width: 100%; }
-  .app-main :where(.flex.items-center.justify-between) { gap: 0.75rem; }
+  .app-main :where(.flex.items-center.justify-between) { gap: 0.5rem; }
 }
 @media (min-width: 640px) {
   .app-main { padding-inline: 1.5rem; padding-top: 2.25rem; }

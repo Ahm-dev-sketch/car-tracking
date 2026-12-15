@@ -37,6 +37,13 @@ import {
 } from '@/lib/offline-sync';
 import { fetchOperationalLocationsCached } from '@/lib/client-api-cache';
 
+function createAssignIdempotencyKey(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 interface AdminBooking {
   id: string;
   bookingNumber: string;
@@ -730,10 +737,7 @@ interface UnitAssignDraft {
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 25_000);
-    const idempotencyKey =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `assign-${bookingId}-${Date.now()}`;
+    const idempotencyKey = createAssignIdempotencyKey(`assign-${bookingId}`);
 
     try {
       const payload: { driverId: string; vehicleId?: string } = { driverId };
@@ -792,10 +796,7 @@ interface UnitAssignDraft {
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 25_000);
-    const idempotencyKey =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `batch-assign-${interventionBooking.id}-${Date.now()}`;
+    const idempotencyKey = createAssignIdempotencyKey(`batch-assign-${interventionBooking.id}`);
 
     try {
       const res = await fetch(`/api/admin/bookings/${interventionBooking.id}/manual-assign`, {
@@ -1361,7 +1362,7 @@ interface UnitAssignDraft {
 
         return (
           <div
-            className="relative inline-flex items-center justify-end gap-1.5 whitespace-nowrap"
+            className="relative flex flex-wrap items-center justify-start gap-1.5 md:inline-flex md:flex-nowrap md:justify-end md:whitespace-nowrap"
             onClick={(e) => e.stopPropagation()}
           >
             {primaryAction}
@@ -1601,7 +1602,7 @@ interface UnitAssignDraft {
       </div>
 
       {/* Summary strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.bookings.statTotal}</p>
           <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{totalRecords}</p>
@@ -1653,11 +1654,11 @@ interface UnitAssignDraft {
       )}
 
       {/* Unified Compact Filter Bar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 xl:flex-row xl:items-center xl:justify-between">
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 sm:px-3.5 xl:flex-row xl:items-center xl:justify-between">
         <div
           role="tablist"
           aria-label={t.adminPages.bookings.statusFilterLabel}
-          className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1"
+          className="flex w-full items-center gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1 sm:inline-flex sm:w-auto sm:flex-wrap"
         >
           {(
             [
@@ -1679,7 +1680,7 @@ interface UnitAssignDraft {
                   setStatusTab(tab.key);
                   setStatusFilter(tab.nextStatus);
                 }}
-                className={`h-7 cursor-pointer rounded-md px-2.5 text-xs whitespace-nowrap transition-colors ${
+                className={`h-7 shrink-0 cursor-pointer rounded-md px-2.5 text-xs whitespace-nowrap transition-colors ${
                   isActive
                     ? 'bg-[#991B1B] font-semibold text-white shadow-xs'
                     : 'font-medium text-slate-600 hover:bg-white/70 hover:text-slate-900'
@@ -1691,16 +1692,16 @@ interface UnitAssignDraft {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2.5 xl:w-auto">
           {/* Operational Hub filter */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto">
+            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
               {t.adminPages.bookings.hubFilterLabel}
             </span>
             <select
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
-              className="h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
+              className="h-9 w-full min-w-0 max-w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 !py-1 text-xs font-medium text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15 sm:w-auto"
             >
               <option value="">{t.adminPages.bookings.allHubsOption}</option>
               {locations.map((loc) => (
@@ -1712,8 +1713,8 @@ interface UnitAssignDraft {
           </div>
 
           {/* Status dropdown */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto">
+            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
               {t.adminPages.bookings.statusFilterLabel}
             </span>
             <select
@@ -1723,7 +1724,7 @@ interface UnitAssignDraft {
                 setStatusFilter(nextStatus);
                 setStatusTab(resolveTabFromStatus(nextStatus, null));
               }}
-              className="h-9 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15"
+              className="h-9 w-full min-w-0 max-w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 !py-1 text-xs font-medium text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15 sm:w-auto"
             >
               <option value="">{t.adminPages.bookings.allStatusesOption}</option>
               <option value="PENDING">{translateStatus(locale, 'PENDING')}</option>
@@ -2107,8 +2108,8 @@ interface UnitAssignDraft {
             </div>
 
             {/* Schedule */}
-            <div className="grid grid-cols-2 gap-3 border-b border-slate-200 pb-3 text-xs">
-              <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+            <div className="grid grid-cols-1 gap-3 border-b border-slate-200 pb-3 text-xs sm:grid-cols-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 sm:col-span-2">
                 <div>
                   <span className="block text-[10px] font-medium uppercase tracking-wider text-slate-500">{t.adminPages.bookings.bookedAtLabel}</span>
                   <span className="font-medium tabular-nums text-slate-900">
@@ -2517,7 +2518,7 @@ interface UnitAssignDraft {
 
                               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                                     <label
                                       htmlFor={`assign-driver-select-${draft.bookingId}`}
                                       className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600"
@@ -2531,7 +2532,7 @@ interface UnitAssignDraft {
                                       onChange={(e) =>
                                         updateDraft({ driverLocationFilter: e.target.value })
                                       }
-                                      className="cursor-pointer rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 disabled:opacity-50"
+                                      className="!min-h-8 h-8 w-full min-w-0 max-w-full cursor-pointer rounded border border-slate-200 bg-white px-2 !py-0.5 text-[10px] font-medium text-slate-700 disabled:opacity-50 sm:w-auto"
                                     >
                                       <option value="">
                                         {format(t.adminPages.bookings.allLocationsCount, {
@@ -2639,7 +2640,7 @@ interface UnitAssignDraft {
                                 </div>
 
                                 <div>
-                                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                                     <label
                                       htmlFor={`assign-vehicle-select-${draft.bookingId}`}
                                       className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600"
@@ -2653,7 +2654,7 @@ interface UnitAssignDraft {
                                       onChange={(e) =>
                                         updateDraft({ vehicleLocationFilter: e.target.value })
                                       }
-                                      className="cursor-pointer rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 disabled:opacity-50"
+                                      className="!min-h-8 h-8 w-full min-w-0 max-w-full cursor-pointer rounded border border-slate-200 bg-white px-2 !py-0.5 text-[10px] font-medium text-slate-700 disabled:opacity-50 sm:w-auto"
                                     >
                                       <option value="">
                                         {format(t.adminPages.bookings.allLocationsCount, {

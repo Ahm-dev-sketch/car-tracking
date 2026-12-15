@@ -110,8 +110,8 @@ function LoginForm() {
   return (
     <div className="w-full">
       {/* Brand lockup + Language Switcher */}
-      <div className="mb-10 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      <div className="mb-10 flex items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/icons/icon-192.png"
@@ -121,13 +121,13 @@ function LoginForm() {
             className="size-10 shrink-0 rounded-xl shadow-xs"
           />
           <span className="flex min-w-0 flex-col">
-            <span className="text-base font-bold tracking-tight text-slate-900">KCIC Fleet</span>
-            <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-500">
+            <span className="truncate text-base font-bold tracking-tight text-slate-900">KCIC Fleet</span>
+            <span className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-slate-500">
               {t.auth.brandTagline}
             </span>
           </span>
         </div>
-        <LanguageSwitcher compact />
+        <LanguageSwitcher compact className="shrink-0" />
       </div>
 
       {/* Two-tone headline */}

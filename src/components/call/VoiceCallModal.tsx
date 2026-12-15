@@ -183,8 +183,8 @@ export function VoiceCallModal({
   const controlLabel = 'text-[11px] font-medium text-slate-500';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
-      <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white text-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+      <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto overflow-x-hidden rounded-2xl border border-slate-200 bg-white text-center">
         {/* Crimson state rule: the only brand colour on this surface */}
         <div
           aria-hidden="true"
@@ -193,7 +193,7 @@ export function VoiceCallModal({
           }`}
         />
 
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           {/* Caller monogram */}
           <div className="relative mx-auto mb-4 flex size-24 items-center justify-center">
             {(callStatus === 'calling' || callStatus === 'ringing') && (
@@ -279,7 +279,7 @@ export function VoiceCallModal({
           )}
 
           {/* Action Controls */}
-          <div className="flex items-center justify-center gap-6 border-t border-slate-100 pt-5">
+          <div className="flex flex-wrap items-center justify-center gap-4 border-t border-slate-100 pt-5 sm:gap-6">
             {/* Ringing: Show Accept & Reject */}
             {callStatus === 'ringing' ? (
               <>

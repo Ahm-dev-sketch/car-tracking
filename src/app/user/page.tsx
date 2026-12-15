@@ -161,7 +161,7 @@ export default function UserOverviewPage() {
             {t.userPages.home.subheading}
           </p>
         </div>
-        <div className="flex flex-col gap-2 min-[380px]:flex-row sm:shrink-0">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:shrink-0">
           <Link href="/user/vehicles" className={primaryAction}>
             <OverviewIcon name="plus" className="h-[18px] w-[18px]" />
             {t.userPages.home.bookVehicleBtn}
@@ -279,7 +279,7 @@ export default function UserOverviewPage() {
                   </span>
                 </div>
 
-                <div className="mt-auto flex flex-col gap-2 pt-6 min-[380px]:flex-row">
+                <div className="mt-auto flex flex-col gap-2 pt-6 sm:flex-row">
                   <Link href="/user/bookings" prefetch={false} className={`${secondaryAction} flex-1`}>
                     {t.userPages.home.viewBookingBtn}
                     <OverviewIcon name="arrow" className="h-4 w-4" />

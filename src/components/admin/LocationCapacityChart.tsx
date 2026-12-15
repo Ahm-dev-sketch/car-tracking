@@ -367,7 +367,7 @@ export function LocationCapacityChart({
               </div>
 
               {/* Metric breakdown */}
-              <dl className="mt-4 grid grid-cols-2 gap-1.5 text-xs">
+              <dl className="mt-4 grid grid-cols-1 gap-1.5 text-xs min-[360px]:grid-cols-2">
                 <div className="rounded-md border border-brand-200 bg-white p-2.5">
                   <dt className="text-[10px] font-semibold uppercase tracking-wider text-brand-600">
                     {t.admin.locationChart.metricMax}
@@ -406,15 +406,16 @@ export function LocationCapacityChart({
               </dl>
 
               {/* Action buttons */}
-              <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-3 text-xs">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3 text-xs">
                 <button
                   type="button"
+                  data-compact-btn="true"
                   onClick={() => onSelectLocation(isSelected ? '' : loc.locationId)}
                   className="cursor-pointer font-medium text-slate-600 underline-offset-4 hover:text-brand-600 hover:underline"
                 >
                   {isSelected ? t.admin.locationChart.clearFilter : t.admin.locationChart.focusHub}
                 </button>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   <Link
                     href={`/admin/vehicles?locationId=${loc.locationId}`}
                     prefetch={false}

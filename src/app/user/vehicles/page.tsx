@@ -249,7 +249,7 @@ function UserVehiclesContent() {
             aria-label={t.userPages.vehicles.locationAria}
             value={locationFilter}
             onChange={(e) => setLocationFilter(e.target.value)}
-            className="h-10 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15"
+            className="h-10 w-full min-w-0 max-w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 !py-1.5 text-xs font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 xl:w-auto"
           >
             <option value="">{t.userPages.vehicles.allLocations}</option>
             {locations.map((loc) => (
@@ -264,7 +264,7 @@ function UserVehiclesContent() {
             aria-label={t.userPages.vehicles.capacityAria}
             value={seatsFilter}
             onChange={(e) => setSeatsFilter(e.target.value)}
-            className="h-10 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15"
+            className="h-10 w-full min-w-0 max-w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 !py-1.5 text-xs font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 xl:w-auto"
           >
             <option value="">{t.userPages.vehicles.allCapacities}</option>
             <option value="4">{format(t.userPages.vehicles.seatsMinOption, { n: 4 })}</option>
@@ -278,7 +278,7 @@ function UserVehiclesContent() {
             aria-label={t.userPages.vehicles.availabilityAria}
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-10 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15"
+            className="h-10 w-full min-w-0 max-w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 !py-1.5 text-xs font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 xl:w-auto"
           >
             <option value="">{t.userPages.vehicles.allStatuses}</option>
             <option value="AVAILABLE">{t.statuses.AVAILABLE}</option>
@@ -378,7 +378,7 @@ function UserVehiclesContent() {
                     )}
                   </div>
 
-                  <div className="mt-auto grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-xs">
+                  <div className="mt-auto grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs min-[360px]:grid-cols-2">
                     <div>
                       <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
                         {t.userPages.vehicles.capacityLabel}
@@ -406,18 +406,18 @@ function UserVehiclesContent() {
                 </div>
 
                 {/* Action buttons */}
-                <div className="flex items-center gap-2 border-t border-slate-100 bg-white px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-white px-4 py-3">
                   <button
                     type="button"
                     onClick={() => setSelectedVehicle(v)}
-                    className="button-secondary flex-1"
+                    className="button-secondary min-w-0 flex-1"
                   >
                     {t.userPages.vehicles.detailBtn}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleOpenBooking(v)}
-                    className="button-primary flex-1"
+                    className="button-primary min-w-0 flex-1"
                   >
                     {t.userPages.vehicles.bookBtn}
                   </button>
@@ -501,7 +501,7 @@ function UserVehiclesContent() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 border-b border-slate-100 pb-3">
+            <div className="grid grid-cols-1 gap-4 border-b border-slate-100 pb-3 sm:grid-cols-2">
               <div>
                 <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">{t.userPages.vehicles.typeLabel}</span>
                 <span className="font-medium text-slate-800">{translateVehicleType(locale, selectedVehicle.vehicleType)}</span>

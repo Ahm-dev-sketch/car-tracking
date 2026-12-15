@@ -1154,7 +1154,7 @@ export function BookingModal({
 
                 {/* Direct Contact Buttons (WhatsApp & Call) */}
                 {rawDriverPhone && (
-                  <div className="grid grid-cols-2 gap-2 border-t border-slate-200 pt-3">
+                  <div className="grid grid-cols-1 gap-2 border-t border-slate-200 pt-3 min-[360px]:grid-cols-2">
                     <a
                       href={`https://wa.me/${rawDriverPhone}?text=${encodeURIComponent(
                         format(t.bookingModal.whatsappTemplate, {
@@ -1186,25 +1186,25 @@ export function BookingModal({
 
               {/* Route Summary */}
               <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium text-slate-500">{t.bookingModal.pickupStatusLabel}</span>
                   <StatusBadge status={submittedBooking.status} />
                 </div>
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center justify-between gap-3">
                   <span className="shrink-0 font-medium text-slate-500">{t.bookingModal.bookedAtLabel}</span>
-                  <span className="text-right font-medium tabular-nums text-slate-700">
+                  <span className="min-w-0 text-right font-medium tabular-nums text-slate-700">
                     {formatBookingDateTime(submittedBooking.createdAt || new Date(), locale)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center justify-between gap-3">
                   <span className="shrink-0 font-medium text-slate-500">{t.bookingModal.pickupLabelShort}</span>
-                  <span className="max-w-[220px] truncate text-right font-semibold text-slate-900">
+                  <span className="min-w-0 flex-1 truncate text-right font-semibold text-slate-900">
                     {submittedBooking.pickupLocation}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center justify-between gap-3">
                   <span className="shrink-0 font-medium text-slate-500">{t.bookingModal.destinationLabelShort}</span>
-                  <span className="max-w-[220px] truncate text-right font-semibold text-slate-900">
+                  <span className="min-w-0 flex-1 truncate text-right font-semibold text-slate-900">
                     {submittedBooking.destination}
                   </span>
                 </div>
@@ -1283,9 +1283,9 @@ export function BookingModal({
                 {noDriverState.alternatives.map((alt) => (
                   <div
                     key={alt.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3 text-xs transition-colors hover:border-slate-300"
+                    className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-slate-200 bg-white p-3 text-xs transition-colors hover:border-slate-300"
                   >
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <span className="font-mono font-semibold tabular-nums text-slate-900">{alt.plateNumber}</span>
                       <p className="text-slate-600">
                         {alt.brand} {alt.model}
@@ -1647,19 +1647,19 @@ export function BookingModal({
             <label className="block text-xs font-medium text-slate-600">
               {t.bookingModal.serviceSelectionLabel}
             </label>
-            <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-1.5">
+            <div className="grid grid-cols-1 gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-1.5 min-[380px]:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setServiceType('DROP_OFF')}
                 aria-pressed={serviceType === 'DROP_OFF'}
-                className={`flex min-h-12 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
+                className={`flex min-h-12 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 min-[380px]:justify-center ${
                   serviceType === 'DROP_OFF'
                     ? 'border-brand-200 bg-brand-600 text-white'
                     : 'border-transparent bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
                 <Icon name="car" className="size-4 shrink-0" />
-                <div className="text-left">
+                <div className="min-w-0 text-left">
                   <div className="font-semibold leading-tight">{t.bookingModal.dropOffShortTitle}</div>
                   <div className={`text-[10px] leading-tight ${serviceType === 'DROP_OFF' ? 'text-rose-100' : 'text-slate-500'}`}>{t.bookingModal.dropOffSubtitle}</div>
                 </div>
@@ -1668,14 +1668,14 @@ export function BookingModal({
                 type="button"
                 onClick={() => setServiceType('STANDBY')}
                 aria-pressed={serviceType === 'STANDBY'}
-                className={`flex min-h-12 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
+                className={`flex min-h-12 min-w-0 cursor-pointer items-center justify-start gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 min-[380px]:justify-center ${
                   serviceType === 'STANDBY'
                     ? 'border-brand-200 bg-brand-600 text-white'
                     : 'border-transparent bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
                 <Icon name="clock" className="size-4 shrink-0" />
-                <div className="text-left">
+                <div className="min-w-0 text-left">
                   <div className="font-semibold leading-tight">{t.bookingModal.standbyShortTitle}</div>
                   <div className={`text-[10px] leading-tight ${serviceType === 'STANDBY' ? 'text-rose-100' : 'text-slate-500'}`}>{t.bookingModal.standbySubtitle}</div>
                 </div>
@@ -1799,12 +1799,12 @@ export function BookingModal({
 
           {/* Department PIC indicator & Actual Passenger */}
           {session?.user?.department && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
                 <Icon name="building" className="size-4 shrink-0 text-[#991B1B]" />
-                <span className="font-semibold text-slate-900">{session.user.department}</span>
+                <span className="truncate font-semibold text-slate-900">{session.user.department}</span>
               </div>
-              <span className="text-[11px] font-medium text-slate-500">
+              <span className="min-w-0 truncate text-[11px] font-medium text-slate-500">
                 {t.bookingModal.picDepartmentBanner}: {session.user.name}
               </span>
             </div>

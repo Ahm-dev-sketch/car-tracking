@@ -639,7 +639,7 @@ function AdminFleetMapContent() {
                     )}
 
                     <div
-                      className="mt-2.5 flex items-center justify-between rounded-md border p-2 text-xs"
+                      className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-md border p-2 text-xs"
                       style={{
                         backgroundColor: `${getVehicleConditionVisual(selectedVehicle.status, selectedVehicle.movement).color}0F`,
                         borderColor: `${getVehicleConditionVisual(selectedVehicle.status, selectedVehicle.movement).color}33`,
@@ -662,7 +662,7 @@ function AdminFleetMapContent() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-xs">
+                  <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 text-xs min-[360px]:grid-cols-2">
                     <div className="col-span-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">

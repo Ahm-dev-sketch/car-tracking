@@ -273,7 +273,7 @@ export default function AdminOverviewPage() {
               </div>
               <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><Icon name="clock" className="size-3.5" />{t.adminPages.dashboard.refreshesEvery20s}</p>
             </div>
-            <dl className="mt-5 grid grid-cols-2 gap-x-5 sm:grid-cols-3 xl:grid-cols-5 xl:gap-x-8">
+            <dl className="mt-5 grid grid-cols-1 gap-x-5 min-[360px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 xl:gap-x-8">
               {[
                 { label: t.adminPages.dashboard.healthTotalFleet, value: stats?.vehicles.total, caption: t.adminPages.dashboard.healthTotalFleetCap, attention: false },
                 { label: t.adminPages.dashboard.healthReserved, value: stats?.vehicles.reserved, caption: t.adminPages.dashboard.healthReservedCap, attention: false },
@@ -400,7 +400,7 @@ export default function AdminOverviewPage() {
                         <h3 className="wrap-anywhere min-w-0 text-sm font-semibold tracking-tight text-slate-900">{loc.name}</h3>
                         <span className="shrink-0 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-slate-500">{loc.code}</span>
                       </div>
-                      <dl className="my-3 grid grid-cols-3 gap-1.5">
+                      <dl className="my-3 grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-3">
                         <div className="rounded-md border border-slate-200 bg-white p-2 text-center">
                           <dt className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">{t.adminPages.dashboard.shortMax}</dt>
                           <dd className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-slate-900">{loc.vehicles}</dd>

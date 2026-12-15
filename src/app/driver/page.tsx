@@ -2028,7 +2028,7 @@ export default function DriverDashboardPage() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm font-medium text-slate-700">
                           <Icon name="car" className="size-4 shrink-0 text-slate-400" />
                           <span className="font-mono font-semibold text-slate-900">{rel.vehicle.plateNumber}</span>
                           <span>
@@ -2316,7 +2316,7 @@ export default function DriverDashboardPage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5 min-[360px]:grid-cols-2">
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                   {t.driverPages.console.summaryDurationLabel}

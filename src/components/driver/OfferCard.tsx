@@ -199,7 +199,7 @@ export function OfferCard({ offer, onAccept, onReject, onExpire }: OfferCardProp
         </div>
 
         {/* Actions — 44px+ touch targets */}
-        <div className="grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-4">
+        <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-4 min-[360px]:grid-cols-2">
           <button
             type="button"
             disabled={isAccepting || isRejecting}

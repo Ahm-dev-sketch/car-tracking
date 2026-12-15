@@ -116,7 +116,7 @@ export default function DriverTripHistoryPage() {
         trip.booking ? (
           <div className="text-xs">
             <span className="font-mono font-semibold text-slate-800 tabular-nums">{trip.booking.bookingNumber}</span>
-            <span className="block max-w-[150px] truncate text-slate-500">{trip.booking.purpose}</span>
+            <span className="block truncate text-slate-500 md:max-w-[150px]">{trip.booking.purpose}</span>
           </div>
         ) : (
           <span className="text-xs italic text-slate-500">{t.driverPages.history.adHocTrip}</span>
@@ -217,7 +217,7 @@ export default function DriverTripHistoryPage() {
               <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                 {t.driverPages.history.timestampsLabel}
               </span>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div>
                   <span className="block text-[10px] text-slate-500">{t.driverPages.history.startedLabel}</span>
                   <span className="font-mono font-medium text-slate-800 tabular-nums">

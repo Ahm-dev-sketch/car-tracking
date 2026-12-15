@@ -150,7 +150,7 @@ export function DataTable<T extends object>({
         </div>
       </div>
 
-      <ul className="grid min-w-0 gap-3 md:hidden" aria-label={t.table.recordsAria}>
+      <ul className="grid grid-cols-1 min-w-0 gap-3 md:hidden" aria-label={t.table.recordsAria}>
         {data.map((row, rowIndex) => (
           <li
             key={String(row[keyField] ?? rowIndex)}
@@ -160,7 +160,7 @@ export function DataTable<T extends object>({
             <div className="min-w-0">
               <dl className="min-w-0 divide-y divide-slate-100">
                 {columns.map((column, index) => (
-                  <div key={index} className="grid min-w-0 gap-1 py-2.5 first:pt-0 last:pb-0">
+                  <div key={index} className="grid grid-cols-1 min-w-0 gap-1 py-2.5 first:pt-0 last:pb-0">
                     <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                       {column.header || t.table.fallbackFieldLabel}
                     </dt>

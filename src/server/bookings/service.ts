@@ -11,6 +11,8 @@ import { broadcastRealtimeEvent } from '@/server/realtime/supabase-broadcast';
 import { endTrip } from '@/server/trips/service';
 import { assertDriverAttendanceAvailable } from '@/server/attendance/service';
 import { findNearestHub } from '@/lib/operational-locations';
+import { getWibYear } from '@/lib/jakarta-time';
+import { generateYearlyCode } from '@/server/yearly-sequence';
 
 export interface BookingMutationContext {
   actorUserId?: string | null;
@@ -175,34 +177,23 @@ export async function lockAssignmentDriver(
   return { driver, vehicleId };
 }
 
-// Generates human-readable booking numbers: BK-{YYYY}-{0001} using atomic Postgres sequence
+// Generates human-readable booking numbers: BK-{YYYY}-{0001} using per-year sequence
 async function generateBookingNumber(
   tx: Prisma.TransactionClient,
   year: number
 ): Promise<string> {
   const prefix = `BK-${year}-`;
-  if (typeof tx.$queryRawUnsafe === 'function') {
-    const rows = await Promise.resolve(
-      tx.$queryRawUnsafe<Array<{ seq: bigint | number | string }>>(
-        "SELECT nextval('booking_number_seq') AS seq"
-      )
-    ).catch(() => null);
-    if (Array.isArray(rows) && rows[0]?.seq != null) {
-      const seqNum = Number(rows[0].seq);
-      if (Number.isFinite(seqNum) && seqNum > 0) {
-        return `${prefix}${String(seqNum).padStart(4, '0')}`;
-      }
-    }
-  }
-
-  const count = await tx.booking.count({
-    where: {
-      bookingNumber: { startsWith: prefix },
-    },
+  return generateYearlyCode({
+    tx,
+    key: 'BK',
+    year,
+    fallbackCount: () =>
+      tx.booking.count({
+        where: {
+          bookingNumber: { startsWith: prefix },
+        },
+      }),
   });
-
-  const nextSeq = String(count + 1).padStart(4, '0');
-  return `${prefix}${nextSeq}`;
 }
 
 export async function createBooking(
@@ -269,7 +260,7 @@ export async function createBooking(
         }));
 
   const isMultiUnit = requestedUnits.length > 1;
-  const year = input.departureAt.getFullYear();
+  const year = getWibYear(input.departureAt);
   let retries = 3;
   type CreatedBookingPayload = Prisma.BookingGetPayload<{
     include: {

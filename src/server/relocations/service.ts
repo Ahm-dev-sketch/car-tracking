@@ -16,6 +16,8 @@ import { ensureVehicleAssignment } from '@/server/assignments/service';
 import { logAuditEvent } from '@/server/audit';
 import { notify, notifyAdmins } from '@/server/notifications/service';
 import { publishEvent } from '@/server/realtime/hub';
+import { getWibYear } from '@/lib/jakarta-time';
+import { generateYearlyCode } from '@/server/yearly-sequence';
 
 export interface RelocationMutationContext {
   actorUserId?: string | null;
@@ -95,23 +97,15 @@ async function generateRelocationCode(
   year: number
 ): Promise<string> {
   const prefix = `REL-${year}-`;
-  if (typeof tx.$queryRawUnsafe === 'function') {
-    const rows = await Promise.resolve(
-      tx.$queryRawUnsafe<Array<{ seq: bigint | number | string }>>(
-        "SELECT nextval('relocation_code_seq') AS seq"
-      )
-    ).catch(() => null);
-    if (Array.isArray(rows) && rows[0]?.seq != null) {
-      const seqNum = Number(rows[0].seq);
-      if (Number.isFinite(seqNum) && seqNum > 0) {
-        return `${prefix}${String(seqNum).padStart(4, '0')}`;
-      }
-    }
-  }
-  const count = await tx.vehicleRelocation.count({
-    where: { relocationCode: { startsWith: prefix } },
+  return generateYearlyCode({
+    tx,
+    key: 'REL',
+    year,
+    fallbackCount: () =>
+      tx.vehicleRelocation.count({
+        where: { relocationCode: { startsWith: prefix } },
+      }),
   });
-  return `${prefix}${String(count + 1).padStart(4, '0')}`;
 }
 
 async function assertVehicleReadyForRelocation(
@@ -396,7 +390,7 @@ export async function createRelocation(
     throw new ApiError(400, 'DRIVER_REQUIRED', 'Driver is required when starting relocation immediately');
   }
 
-  const year = input.scheduledAt.getFullYear();
+  const year = getWibYear(input.scheduledAt);
   let retries = 3;
   let created: Prisma.VehicleRelocationGetPayload<{ include: typeof relocationInclude }> | null = null;
 

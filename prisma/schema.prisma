@@ -596,3 +596,12 @@ model IdempotencyRecord {
   @@index([expiresAt])
   @@map("idempotency_records")
 }
+
+model YearlySequence {
+  key       String
+  year      Int
+  lastValue BigInt @default(0) @map("last_value")
+
+  @@id([key, year])
+  @@map("yearly_sequences")
+}

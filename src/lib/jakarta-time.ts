@@ -7,6 +7,10 @@ export function formatWibDateKey(input: Date | string = new Date()): string {
   return shifted.toISOString().slice(0, 10);
 }
 
+export function getWibYear(input: Date | string = new Date()): number {
+  return Number(formatWibDateKey(input).slice(0, 4));
+}
+
 export function wibDateKeyToUtcDateColumn(dateKey: string): Date {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
     throw new Error(`Invalid WIB date key: ${dateKey}`);

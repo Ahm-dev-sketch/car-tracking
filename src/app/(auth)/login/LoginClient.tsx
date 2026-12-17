@@ -10,6 +10,8 @@ import { SplitTextReveal } from '@/components/ui/SplitTextReveal';
 import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 
+const emptySubscribe = () => () => {};
+
 function LoginForm() {
   const { locale, t } = useTranslation();
   const searchParams = useSearchParams();
@@ -18,15 +20,23 @@ function LoginForm() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const isHydrated = React.useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(() =>
     errorParam === 'MissingCSRF' || errorParam === 'CSRFError' ? t.auth.csrfError : null
   );
   const [showPassword, setShowPassword] = useState(false);
 
-  // Clean up any stale ?error=... query param from browser bar on load
+  // Clean up any stale ?error=... or credential query params from browser bar on load
   React.useEffect(() => {
-    if (errorParam) {
+    const hasCredentialQuery =
+      typeof window !== 'undefined' &&
+      (window.location.search.includes('email=') || window.location.search.includes('password='));
+    if (errorParam || hasCredentialQuery) {
       try {
         const cleanUrl = callbackUrl ? `/login?callbackUrl=${encodeURIComponent(callbackUrl)}` : '/login';
         window.history.replaceState({}, '', cleanUrl);
@@ -157,7 +167,7 @@ function LoginForm() {
         />
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4" aria-busy={isLoading}>
+      <form method="post" action="/login" onSubmit={handleSubmit} className="space-y-4" aria-busy={isLoading || !isHydrated}>
         <div>
           <label htmlFor="email" className="mb-1.5 block text-xs font-medium text-slate-700">{t.auth.emailLabel}</label>
           <div className="relative">
@@ -207,7 +217,7 @@ function LoginForm() {
 
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || !isHydrated}
           className="mt-2 inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#C8102E] px-5 text-sm font-medium text-[#FFFFFF] transition-colors hover:bg-[#A60D26] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isLoading && <Spinner size="sm" className="text-[#FFFFFF]" />}

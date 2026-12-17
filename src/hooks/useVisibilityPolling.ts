@@ -150,13 +150,18 @@ export function createVisibilityPoller(options: VisibilityPollerOptions): Visibi
   };
 }
 
+export interface UseVisibilityPollingOptions extends Omit<VisibilityPollerOptions, 'onPoll'> {
+  /** Changing this key restarts the poller (aborting any in-flight request) and polls immediately if `immediate` is enabled. */
+  triggerKey?: string | number | boolean;
+}
+
 /**
  * React hook wrapping `createVisibilityPoller`.
  * Keeps the latest callback in a ref so timer schedules stay stable across renders.
  */
 export function useVisibilityPolling(
   onPoll: (signal: AbortSignal) => Promise<void> | void,
-  options: Omit<VisibilityPollerOptions, 'onPoll'>
+  options: UseVisibilityPollingOptions
 ): void {
   const onPollRef = useRef(onPoll);
 
@@ -170,6 +175,7 @@ export function useVisibilityPolling(
     immediate = true,
     initialDelayMs = 0,
     enabled = true,
+    triggerKey,
   } = options;
 
   useEffect(() => {
@@ -187,5 +193,5 @@ export function useVisibilityPolling(
     return () => {
       poller.stop();
     };
-  }, [intervalMs, cooldownMs, immediate, initialDelayMs, enabled]);
+  }, [intervalMs, cooldownMs, immediate, initialDelayMs, enabled, triggerKey]);
 }

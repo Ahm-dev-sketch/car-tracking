@@ -55,9 +55,11 @@ function AdminFleetMapContent() {
   const [statusFilter, setStatusFilter] = useState<FleetStatusFilter>('ALL');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSwitchingHub, setIsSwitchingHub] = useState(false);
   const [poolWarning, setPoolWarning] = useState<string | null>(null);
   const [livePollIntervalMs, setLivePollIntervalMs] = useState(20_000);
   const manualRetryAbortRef = useRef<AbortController | null>(null);
+  const fetchRequestSeqRef = useRef(0);
   const vehiclesCacheRef = useRef<{
     filter: string;
     fetchedAt: number;
@@ -93,14 +95,18 @@ function AdminFleetMapContent() {
   };
 
   const fetchLiveFleet = useCallback(async (signal: AbortSignal) => {
+    const requestSeq = ++fetchRequestSeqRef.current;
+    const isStale = () => signal.aborted || requestSeq !== fetchRequestSeqRef.current;
+
     try {
       const url = locationFilter
         ? `/api/tracking/live?locationId=${encodeURIComponent(locationFilter)}`
         : '/api/tracking/live';
       const res = await fetch(url, { signal, cache: 'no-store' });
+      if (isStale()) return;
       if (res.ok) {
         const json = await res.json();
-        if (signal.aborted) return;
+        if (isStale()) return;
         if (!json.warning) {
           const rows: TrackingRow[] = json.data || [];
           setTrailStore((prev) => mergeRestTrails(prev, rows));
@@ -225,6 +231,7 @@ function AdminFleetMapContent() {
           }
         }
 
+        if (isStale()) return;
         setVehicles(mapped);
         setSelectedVehicleId((current) =>
           mapped.some((v) => v.vehicleId === current) ? current : mapped[0]?.vehicleId ?? null
@@ -244,12 +251,15 @@ function AdminFleetMapContent() {
       const isAbort =
         signal.aborted ||
         (err instanceof Error && err.name === 'AbortError');
-      if (!isAbort) {
+      if (!isAbort && requestSeq === fetchRequestSeqRef.current) {
         console.warn('[AdminFleet] Failed to refresh fleet telemetry:', err);
         setPoolWarning(err instanceof Error && err.message ? err.message : 'Network error');
       }
     } finally {
-      if (!signal.aborted) setIsLoading(false);
+      if (!isStale()) {
+        setIsLoading(false);
+        setIsSwitchingHub(false);
+      }
     }
   }, [locationFilter]);
 
@@ -260,6 +270,7 @@ function AdminFleetMapContent() {
     intervalMs: connectionState === 'open' ? Math.max(60_000, livePollIntervalMs) : livePollIntervalMs,
     cooldownMs: 8_000,
     immediate: true,
+    triggerKey: locationFilter,
   });
 
   useEffect(() => {
@@ -469,8 +480,11 @@ function AdminFleetMapContent() {
               id="fleet-hub-filter"
               value={locationFilter}
               onChange={(e) => {
-                setLocationFilter(e.target.value);
-                syncUrlParams({ locationId: e.target.value, location_id: '' });
+                const nextHub = e.target.value;
+                manualRetryAbortRef.current?.abort();
+                setIsSwitchingHub(true);
+                setLocationFilter(nextHub);
+                syncUrlParams({ locationId: nextHub, location_id: '' });
               }}
               className="!min-h-9 h-9 w-full min-w-0 cursor-pointer rounded-lg border border-slate-300 bg-white !py-1 pl-2.5 pr-7 text-xs font-medium text-slate-800 transition-colors hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15 sm:w-auto"
             >
@@ -482,6 +496,17 @@ function AdminFleetMapContent() {
               ))}
             </select>
           </div>
+
+          {isSwitchingHub && !isLoading && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-2.5 text-[11px] font-semibold text-brand-700 whitespace-nowrap"
+            >
+              <Spinner size="sm" />
+              <span>{t.common.loading}</span>
+            </span>
+          )}
 
           <span
             className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap sm:px-3 ${

@@ -129,7 +129,7 @@ async function main() {
 
   console.log(`Vehicles seeded successfully: ${data.vehicles.length} units`);
 
-  // ---------- Operational Accounts (1 Admin + 9 Dept PICs + 51 OMC Drivers) ----------
+  // ---------- Operational Accounts (1 Admin + 82 Biro USER + 51 OMC Drivers = 134 accounts) ----------
   const [adminRole, userRole, driverRole] = await Promise.all([
     prisma.role.findUniqueOrThrow({ where: { code: RoleCode.ADMIN } }),
     prisma.role.findUniqueOrThrow({ where: { code: RoleCode.USER } }),
@@ -227,10 +227,10 @@ async function main() {
   }
 
   console.log(
-    `Accounts seeded: 1 Admin (${adminEmail}), ${OPERATIONAL_DEPARTMENT_PICS.length} Dept PICs, ${data.drivers.length} OMC drivers`
+    `Accounts seeded: 1 Admin (${adminEmail}), ${OPERATIONAL_DEPARTMENT_PICS.length} Biro USER accounts, ${data.drivers.length} OMC drivers (total ${1 + OPERATIONAL_DEPARTMENT_PICS.length + data.drivers.length})`
   );
   console.log(
-    `Credential note -> Admin pw: ${hasExplicitAdminPw ? '[from SEED_ADMIN_PASSWORD]' : adminPassword} | PIC pw: ${hasExplicitUserPw ? '[from SEED_USER_PASSWORD]' : userPassword} | Driver pw: ${hasExplicitDriverPw ? '[from SEED_DRIVER_PASSWORD]' : driverPassword}`
+    `Password source -> Admin: ${hasExplicitAdminPw ? 'SEED_ADMIN_PASSWORD' : 'default'} | Biro USER: ${hasExplicitUserPw ? 'SEED_USER_PASSWORD' : 'default'} | Driver: ${hasExplicitDriverPw ? 'SEED_DRIVER_PASSWORD' : 'default'}`
   );
 }
 

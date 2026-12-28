@@ -90,6 +90,24 @@ export const updateUserSchema = z.object({
     .optional(),
 });
 
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Current password is required').max(128),
+    newPassword: z
+      .string()
+      .min(8, 'New password must be at least 8 characters')
+      .max(128, 'New password must be at most 128 characters'),
+    confirmPassword: z.string().min(1, 'Password confirmation is required').max(128),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: 'Password confirmation does not match',
+    path: ['confirmPassword'],
+  })
+  .refine((data) => data.newPassword !== data.currentPassword, {
+    message: 'New password must be different from current password',
+    path: ['newPassword'],
+  });
+
 export const createVehicleSchema = z
   .object({
     plate_number: z.string().trim().min(1).optional(),

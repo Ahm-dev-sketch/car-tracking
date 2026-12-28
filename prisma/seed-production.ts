@@ -7,11 +7,13 @@
  * 3. Canonical 81 operational vehicles across KCIC hubs if the vehicles table is empty
  * 4. Official KCIC accounts:
  *    - 1 Admin (`admin.ops@kcic.co.id`)
- *    - 9 Department PICs (`pic.*@kcic.co.id`, 1 per official KCIC department)
+ *    - 82 Biro USER accounts (`biro.<slug>@kcic.co.id`, 1 per official KCIC Biro)
  *    - 51 OMC Drivers (`driver.<hub>.<no>@kcic.co.id`)
+ *    Default password falls back to `DEFAULT_OPERATIONAL_PASSWORD` (`kcic123`).
  *    Preserves existing passwords on re-runs unless `SEED_FORCE_PASSWORD_RESET=1`
  *    or explicit `SEED_ADMIN_PASSWORD` / `SEED_USER_PASSWORD` / `SEED_DRIVER_PASSWORD` env vars are passed.
- * 5. Optionally cleans up/deactivates legacy `@demo.test`, `@integration.test`, and old operational accounts
+ * 5. Optionally cleans up/deactivates legacy `@demo.test`, `@integration.test`, `@test.com`,
+ *    and retired operational accounts (including old 9-dept `pic.*@kcic.co.id`)
  *    when `SEED_PURGE_LEGACY_DEMO=1`.
  */
 import bcrypt from 'bcryptjs';
@@ -310,15 +312,16 @@ async function main() {
 
   console.log('\n[seed-prod] Operational account summary:');
   console.log(
-    `  - [ADMIN] ${adminResult.email} | status=${adminResult.status}${adminResult.initialPassword ? ` | password=${adminResult.initialPassword}` : ''}`
+    `  - [ADMIN] ${adminResult.email} | status=${adminResult.status} | passwordSource=${hasExplicitAdminPw ? 'env' : 'default'}`
   );
   console.log(
-    `  - [USER / Dept PICs x${picResults.length}] created=${picCounts.created}, passwordUpdated=${picCounts.updated}, preserved=${picCounts.preserved}${picResults.some((r) => r.initialPassword) ? ` | password=${userPassword}` : ''}`
+    `  - [USER / Biro x${picResults.length}] created=${picCounts.created}, passwordUpdated=${picCounts.updated}, preserved=${picCounts.preserved} | passwordSource=${hasExplicitUserPw ? 'env' : 'default'}`
   );
   console.log(
-    `  - [DRIVER / OMC x${driverResults.length}] created=${driverCounts.created}, passwordUpdated=${driverCounts.updated}, preserved=${driverCounts.preserved}${driverResults.some((r) => r.initialPassword) ? ` | password=${driverPassword}` : ''}`
+    `  - [DRIVER / OMC x${driverResults.length}] created=${driverCounts.created}, passwordUpdated=${driverCounts.updated}, preserved=${driverCounts.preserved} | passwordSource=${hasExplicitDriverPw ? 'env' : 'default'}`
   );
-  console.log('[seed-prod] Done. Store generated credentials securely and rotate after first sign-in.');
+  console.log(`[seed-prod] Total accounts managed: ${1 + picResults.length + driverResults.length}.`);
+  console.log('[seed-prod] Done.');
 }
 
 main()

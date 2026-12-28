@@ -15,6 +15,7 @@ import { onExplicitLogout } from '@/lib/auth-lifecycle';
 import { applyPendingOfflineBadgeDeduction } from '@/lib/user-booking-badge';
 import { getNavigation, isNavigationActive } from './navigation';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { ChangePasswordModal } from './ChangePasswordModal';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 
 interface NotificationItem {
@@ -50,6 +51,7 @@ export function NavBar() {
   const hasMoreButton = role === 'ADMIN' || role === 'DRIVER' || links.length > 4;
   const dockLinks = hasMoreButton ? links.slice(0, 3) : links;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [pendingActionCount, setPendingActionCount] = useState(0);
@@ -324,7 +326,17 @@ export function NavBar() {
             );
           })}
         </nav>
-        <div className="border-t border-slate-200 pt-4">
+        <div className="space-y-2 border-t border-slate-200 pt-4">
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              setPasswordModalOpen(true);
+            }}
+            className="inline-flex w-full min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 text-sm font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#e2e8f0] dark:hover:bg-[#334155]"
+          >
+            <Icon name="lock" className="size-4" />{t.nav.settingsMenu} · {t.nav.changePasswordMenu}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -338,6 +350,11 @@ export function NavBar() {
           </button>
         </div>
       </Drawer>
+
+      <ChangePasswordModal
+        isOpen={passwordModalOpen}
+        onClose={() => setPasswordModalOpen(false)}
+      />
 
       <Drawer isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} title={t.nav.notifications} description={unreadCount ? format(t.nav.notificationsUnreadDesc, { count: unreadCount }) : t.nav.notificationsAllCaughtUp}>
         {notifications.length === 0 ? (

@@ -241,6 +241,11 @@ export const RATE_LIMIT_CONFIG = {
     limit: 30,
     windowMs: 60 * 1000,
   },
+  // Self-service password change: 10 requests per 15 minutes
+  PASSWORD_CHANGE: {
+    limit: 10,
+    windowMs: 15 * 60 * 1000,
+  },
 } as const;
 
 function sanitizeIp(raw: string | null | undefined): string | null {

@@ -47,11 +47,14 @@ export interface OperationalMasterData {
   drivers: OperationalDriverSeed[];
 }
 
+export declare const DEFAULT_OPERATIONAL_PASSWORD: string;
 export declare const OPERATIONAL_ADMIN: OperationalAdminSpec;
+export declare const OPERATIONAL_BIRO_NAMES: string[];
 export declare const OPERATIONAL_DEPARTMENT_PICS: OperationalPicSpec[];
 export declare const LEGACY_DEMO_DOMAINS: string[];
 export declare const LEGACY_OPERATIONAL_EMAILS: string[];
 
+export declare function toBiroSlug(name: string): string;
 export declare function loadOperationalData(baseDir?: string): OperationalMasterData;
 export declare function generateStrongPassword(length?: number): string;
 export declare function validateOperationalPassword(password: string, label?: string): string;

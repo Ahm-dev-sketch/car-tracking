@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '@prisma/client';
 import { KCIC_DEPARTMENTS } from '@/lib/departments';
 import {
+  DEFAULT_OPERATIONAL_PASSWORD,
   OPERATIONAL_ADMIN,
+  OPERATIONAL_BIRO_NAMES,
   OPERATIONAL_DEPARTMENT_PICS,
+  toBiroSlug,
   generateStrongPassword,
   validateOperationalPassword,
   resolveOperationalPassword,
@@ -14,16 +17,23 @@ import {
 } from '../../../prisma/operational-accounts.mjs';
 
 describe('operational accounts catalog', () => {
-  it('aligns 1-to-1 with every official KCIC department PIC and 51 OMC drivers (61 accounts total)', () => {
+  it('aligns 1-to-1 with all 82 official KCIC Biro accounts and 51 OMC drivers (134 accounts total)', () => {
     const data = loadOperationalData();
 
     expect(OPERATIONAL_ADMIN.roleCode).toBe('ADMIN');
     expect(OPERATIONAL_ADMIN.email).toBe('admin.ops@kcic.co.id');
     expect(OPERATIONAL_ADMIN.department).toBeNull();
 
+    expect(KCIC_DEPARTMENTS).toHaveLength(82);
+    expect(OPERATIONAL_BIRO_NAMES).toHaveLength(82);
+    expect(OPERATIONAL_DEPARTMENT_PICS).toHaveLength(82);
+
     const picDepts = OPERATIONAL_DEPARTMENT_PICS.map((p) => p.department);
-    expect(picDepts).toHaveLength(KCIC_DEPARTMENTS.length);
-    expect(new Set(picDepts)).toEqual(new Set(KCIC_DEPARTMENTS));
+    expect(picDepts).toEqual([...KCIC_DEPARTMENTS]);
+    expect(new Set(picDepts).size).toBe(82);
+
+    const slugs = OPERATIONAL_BIRO_NAMES.map((name) => toBiroSlug(name));
+    expect(new Set(slugs).size).toBe(82);
 
     expect(data.drivers).toHaveLength(51);
 
@@ -32,31 +42,51 @@ describe('operational accounts catalog', () => {
       ...OPERATIONAL_DEPARTMENT_PICS,
       ...data.drivers,
     ];
-    expect(allAccounts).toHaveLength(61);
+    expect(allAccounts).toHaveLength(134);
 
     const emails = allAccounts.map((a) => a.email.toLowerCase());
     const phones = allAccounts.map((a) => a.phone);
 
-    expect(new Set(emails).size).toBe(61);
-    expect(new Set(phones).size).toBe(61);
+    expect(new Set(emails).size).toBe(134);
+    expect(new Set(phones).size).toBe(134);
     for (const email of emails) {
       expect(email.endsWith('@kcic.co.id')).toBe(true);
       expect(isLegacyEmail(email)).toBe(false);
     }
   });
 
-  it('detects legacy demo and retired operational emails', () => {
+  it('detects legacy demo and retired 9-department operational emails', () => {
     expect(isLegacyEmail('admin@demo.test')).toBe(true);
     expect(isLegacyEmail('admin@integration.test')).toBe(true);
     expect(isLegacyEmail('pic.hc@demo.test')).toBe(true);
     expect(isLegacyEmail('user@test.com')).toBe(true);
     expect(isLegacyEmail('operasional@kcic.co.id')).toBe(true);
+    for (const retired of [
+      'pic.hc@kcic.co.id',
+      'pic.finance@kcic.co.id',
+      'pic.it@kcic.co.id',
+      'pic.om@kcic.co.id',
+      'pic.ga@kcic.co.id',
+      'pic.commercial@kcic.co.id',
+      'pic.corsec@kcic.co.id',
+      'pic.procurement@kcic.co.id',
+      'pic.hse@kcic.co.id',
+    ]) {
+      expect(isLegacyEmail(retired)).toBe(true);
+    }
     expect(isLegacyEmail('admin.ops@kcic.co.id')).toBe(false);
-    expect(isLegacyEmail('pic.hc@kcic.co.id')).toBe(false);
+    expect(isLegacyEmail('biro.corporate-communication@kcic.co.id')).toBe(false);
+    expect(isLegacyEmail('biro.emu-and-operation-facility@kcic.co.id')).toBe(false);
     expect(isLegacyEmail('driver.halim.01@kcic.co.id')).toBe(false);
   });
 
-  it('validates and generates strong non-demo operational passwords', () => {
+  it('accepts default operational password kcic123 while keeping strong validation for custom passwords', () => {
+    expect(DEFAULT_OPERATIONAL_PASSWORD).toBe('kcic123');
+    expect(validateOperationalPassword('kcic123', 'SEED_USER_PASSWORD')).toBe('kcic123');
+    expect(resolveOperationalPassword('', 'SEED_USER_PASSWORD')).toBe('kcic123');
+    expect(resolveOperationalPassword(undefined, 'SEED_ADMIN_PASSWORD')).toBe('kcic123');
+    expect(resolveOperationalPassword('kcic123', 'SEED_DRIVER_PASSWORD')).toBe('kcic123');
+
     for (let i = 0; i < 10; i++) {
       const pw = generateStrongPassword(16);
       expect(pw.length).toBeGreaterThanOrEqual(16);
@@ -69,8 +99,6 @@ describe('operational accounts catalog', () => {
     expect(() => validateOperationalPassword('lowercaseonly123')).toThrow();
 
     expect(resolveOperationalPassword('StrongPass!2026', 'SEED_ADMIN_PASSWORD')).toBe('StrongPass!2026');
-    const auto = resolveOperationalPassword('', 'SEED_USER_PASSWORD');
-    expect(() => validateOperationalPassword(auto)).not.toThrow();
   });
 
   it('uses valid Prisma UserSelect fields and deletes or deactivates legacy accounts properly', async () => {

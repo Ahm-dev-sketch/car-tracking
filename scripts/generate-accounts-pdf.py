@@ -37,10 +37,17 @@ TEAL = (0.059, 0.463, 0.431)      # #0F766E (PIC Departemen)
 BLUE = (0.114, 0.306, 0.847)      # #1D4ED8 (Driver OMC)
 
 
+DEFAULT_PASSWORD = "kcic123"
+
+
 def validate_password(raw: str | None, env_name: str) -> str:
-    if not raw or len(raw.strip()) < 12:
-        raise ValueError(f"{env_name} wajib diisi minimal 12 karakter.")
+    if not raw or not raw.strip():
+        return DEFAULT_PASSWORD
     val = raw.strip()
+    if val == DEFAULT_PASSWORD:
+        return val
+    if len(val) < 12:
+        raise ValueError(f"{env_name} wajib diisi minimal 12 karakter (atau gunakan default {DEFAULT_PASSWORD}).")
     if "demo" in val.lower():
         raise ValueError(f"{env_name} tidak boleh mengandung kata 'demo'.")
     if not (re.search(r"[A-Z]", val) and re.search(r"[a-z]", val) and re.search(r"[0-9]", val)):
@@ -157,7 +164,7 @@ def draw_cover_page(
 
     c.text(48, PAGE_H - 58, "KCIC FLEET OPERATIONS | DOKUMEN KREDENSIAL RESMI", size=10, font="F2", color=(0.82, 0.86, 0.92))
     c.text(48, PAGE_H - 96, "DAFTAR AKUN OPERASIONAL", size=24, font="F2", color=WHITE)
-    c.text(48, PAGE_H - 120, "Administrator, PIC Departemen (Satu Pintu), dan Driver OMC", size=12, font="F1", color=(0.88, 0.91, 0.95))
+    c.text(48, PAGE_H - 120, f"Administrator, {len(pics)} Biro Resmi (USER), dan {len(drivers)} Driver OMC", size=12, font="F1", color=(0.88, 0.91, 0.95))
 
     total_accounts = 1 + len(pics) + len(drivers)
     generated_str = dt.datetime.now().strftime("%Y-%m-%d %H:%M WIB")
@@ -175,7 +182,7 @@ def draw_cover_page(
 
     rows = [
         ("Administrator Sistem", "1 akun", "Akses penuh dispatch, armada, driver & analitik", "admin.ops@kcic.co.id"),
-        ("PIC Departemen (USER)", f"{len(pics)} akun", "1 akun resmi per departemen KCIC", "pic.<dept>@kcic.co.id"),
+        ("Biro Resmi (USER)", f"{len(pics)} akun", "1 akun resmi per Biro KCIC", "biro.<slug>@kcic.co.id"),
         ("Driver - Halim", f"{hub_counts.get('Halim', 0)} akun", "Wilayah operasional Halim", "driver.halim.XX@kcic.co.id"),
         ("Driver - Karawang", f"{hub_counts.get('Karawang', 0)} akun", "Wilayah operasional Karawang", "driver.karawang.XX@kcic.co.id"),
         ("Driver - Padalarang", f"{hub_counts.get('Padalarang', 0)} akun", "Wilayah operasional Padalarang", "driver.padalarang.XX@kcic.co.id"),
@@ -217,8 +224,8 @@ def draw_cover_page(
 
     pw_rows = [
         ("Administrator (Akun 01)", admin["email"], admin_pw, CRIMSON),
-        (f"PIC Departemen (Akun 02-{1 + len(pics):02d})", "pic.<dept>@kcic.co.id (9 akun)", user_pw, TEAL),
-        (f"Driver OMC (Akun {2 + len(pics):02d}-{total_accounts:02d})", "driver.<hub>.<no>@kcic.co.id (51 akun)", driver_pw, BLUE),
+        (f"Biro Resmi (Akun 02-{1 + len(pics):02d})", f"biro.<slug>@kcic.co.id ({len(pics)} akun)", user_pw, TEAL),
+        (f"Driver OMC (Akun {2 + len(pics):02d}-{total_accounts:02d})", f"driver.<hub>.<no>@kcic.co.id ({len(drivers)} akun)", driver_pw, BLUE),
     ]
     py = y - 28
     for title, scope_email, pw, badge_color in pw_rows:
@@ -232,10 +239,10 @@ def draw_cover_page(
     # Governance & Security Notes
     c.text(48, y, "CATATAN KEAMANAN & PENGGUNAAN", size=10.5, font="F2", color=SLATE_900)
     notes = [
-        "1. Seluruh akun @demo.test, @integration.test, dan operasional@kcic.co.id telah dihapus/diganti dengan akun resmi.",
-        "2. Setiap departemen menggunakan 1 akun PIC resmi (Satu Pintu) untuk mengajukan dan memantau pemesanan kendaraan.",
-        "3. Password di atas tercantum pula pada masing-masing kartu akun (halaman 2 s.d. halaman 62) untuk distribusi terkontrol.",
-        "4. Segera ganti password atau jalankan rotasi berkala melalui Admin / script seed setelah distribusi selesai.",
+        "1. Seluruh akun @demo.test, @integration.test, operasional@kcic.co.id, dan 9 akun pic.* lama telah diganti akun resmi.",
+        f"2. Setiap dari {len(pics)} Biro menggunakan 1 akun USER resmi (@kcic.co.id) untuk pengajuan dan pemantauan armada.",
+        f"3. Password default tercantum pula pada masing-masing kartu akun (halaman 2 s.d. halaman {total_accounts + 1}) untuk distribusi terkontrol.",
+        "4. Pengguna disarankan mengganti password default melalui menu Profil -> Pengaturan -> Ubah Kata Sandi setelah login.",
     ]
     ny = y - 18
     for note in notes:
@@ -303,8 +310,10 @@ def draw_account_card_page(
     c.rect(card_x + 28, card_top - 34, 150, 18, fill=NAVY)
     c.text(card_x + 36, card_top - 28, role_badge, size=8.5, font="F2", color=WHITE)
 
-    c.text(card_x + 28, card_top - 60, name, size=18, font="F2", color=WHITE)
-    c.text(card_x + 28, card_top - 78, subtitle, size=10, font="F1", color=(0.90, 0.94, 0.98))
+    name_size = 18 if len(name) <= 28 else (14.5 if len(name) <= 42 else 11.5)
+    c.text(card_x + 28, card_top - 60, name, size=name_size, font="F2", color=WHITE)
+    sub_size = 10 if len(subtitle) <= 58 else 8.6
+    c.text(card_x + 28, card_top - 78, subtitle, size=sub_size, font="F1", color=(0.90, 0.94, 0.98))
 
     # Field rows inside card
     fy = card_top - hdr_h - 28
@@ -314,7 +323,10 @@ def draw_account_card_page(
         c.rect(card_x + 28, fy - box_h, card_w - 56, box_h, fill=SLATE_50, stroke=SLATE_200, line_width=0.7)
         c.text(card_x + 40, fy - 16, label.upper(), size=8.0, font="F2", color=SLATE_500)
         font_name = "F3" if monospace else "F2"
-        font_size = 12.5 if monospace else 11.5
+        if monospace:
+            font_size = 12.5 if len(value) <= 44 else (10.5 if len(value) <= 56 else 8.8)
+        else:
+            font_size = 11.5 if len(value) <= 42 else 9.5
         c.text(card_x + 40, fy - 35, value, size=font_size, font=font_name, color=SLATE_900)
         fy -= row_step
 
@@ -447,18 +459,18 @@ def main() -> int:
                 total_accounts=total_accounts,
                 page_num=page_num,
                 total_pages=total_pages,
-                role_badge="PIC DEPARTEMEN",
+                role_badge="BIRO RESMI (USER)",
                 accent=TEAL,
                 name=pic["name"],
-                subtitle=f"Akun Pemesanan Satu Pintu - Departemen {pic['department']}",
+                subtitle=f"Akun Pemesanan Kendaraan - {pic['department']}",
                 fields=[
                     ("Email / Username Login", pic["email"], True),
                     ("Password Login", user_pw, True),
-                    ("Departemen Resmi", pic["department"], False),
+                    ("Biro / Unit Resmi", pic["department"], False),
                     ("Nomor Telepon", pic["phone"], False),
                     ("URL Login Portal", "https://car-tracking-one.vercel.app/login", False),
                 ],
-                scope_note="Digunakan bersama oleh PIC resmi departemen untuk membuat pesanan kendaraan & mengunggah Nota Dinas.",
+                scope_note="Digunakan oleh perwakilan Biro untuk mengajukan pemesanan kendaraan, melacak armada, & mengunggah Nota Dinas.",
             )
         )
         acc_idx += 1

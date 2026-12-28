@@ -303,3 +303,70 @@ export async function listUsers(filters: UserQueryFilters) {
     },
   };
 }
+
+export interface ChangeOwnPasswordInput {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+export async function changeOwnPassword(
+  userId: string,
+  input: ChangeOwnPasswordInput,
+  ctx?: UserMutationContext
+): Promise<{ changed: true }> {
+  if (!input.currentPassword || input.currentPassword.length === 0) {
+    throw new ApiError(400, 'VALIDATION_ERROR', 'Current password is required');
+  }
+  if (!input.newPassword || input.newPassword.length < 8) {
+    throw new ApiError(400, 'VALIDATION_ERROR', 'New password must be at least 8 characters');
+  }
+  if (input.newPassword !== input.confirmPassword) {
+    throw new ApiError(400, 'PASSWORD_CONFIRM_MISMATCH', 'Password confirmation does not match');
+  }
+  if (input.newPassword === input.currentPassword) {
+    throw new ApiError(
+      400,
+      'SAME_AS_CURRENT_PASSWORD',
+      'New password must be different from current password'
+    );
+  }
+
+  const existing = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      email: true,
+      isActive: true,
+      passwordHash: true,
+    },
+  });
+
+  if (!existing || !existing.isActive) {
+    throw new ApiError(401, 'UNAUTHORIZED', 'Authentication required');
+  }
+
+  const matchesCurrent = await bcrypt.compare(input.currentPassword, existing.passwordHash);
+  if (!matchesCurrent) {
+    throw new ApiError(400, 'INVALID_CURRENT_PASSWORD', 'Current password is incorrect');
+  }
+
+  const passwordHash = await bcrypt.hash(input.newPassword, 10);
+
+  await prisma.user.update({
+    where: { id: existing.id },
+    data: { passwordHash },
+  });
+
+  await logAuditEvent({
+    actorUserId: ctx?.actorUserId ?? existing.id,
+    action: 'user.password_changed',
+    entityType: 'User',
+    entityId: existing.id,
+    newValue: { email: existing.email },
+    ip: ctx?.ip,
+    userAgent: ctx?.userAgent,
+  });
+
+  return { changed: true };
+}

@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+export const DEFAULT_OPERATIONAL_PASSWORD = 'kcic123';
+
 export const OPERATIONAL_ADMIN = {
   roleCode: 'ADMIN',
   email: 'admin.ops@kcic.co.id',
@@ -11,76 +13,127 @@ export const OPERATIONAL_ADMIN = {
 };
 
 /**
- * Canonical 1-per-department PIC accounts aligned with `KCIC_DEPARTMENTS` in `src/lib/departments.ts`.
+ * Canonical 82 official KCIC Biro names aligned 1-to-1 with `KCIC_DEPARTMENTS`
+ * in `src/lib/departments.ts`.
  */
-export const OPERATIONAL_DEPARTMENT_PICS = [
-  {
-    roleCode: 'USER',
-    email: 'pic.hc@kcic.co.id',
-    name: 'PIC Human Capital',
-    department: 'Human Capital',
-    phone: '081110000002',
-  },
-  {
-    roleCode: 'USER',
-    email: 'pic.finance@kcic.co.id',
-    name: 'PIC Finance & Accounting',
-    department: 'Finance & Accounting',
-    phone: '081110000003',
-  },
-  {
-    roleCode: 'USER',
-    email: 'pic.it@kcic.co.id',
-    name: 'PIC IT & Digital',
-    department: 'IT & Digital',
-    phone: '081110000004',
-  },
-  {
-    roleCode: 'USER',
-    email: 'pic.om@kcic.co.id',
-    name: 'PIC Operation & Maintenance',
-    department: 'Operation & Maintenance',
-    phone: '081110000005',
-  },
-  {
-    roleCode: 'USER',
-    email: 'pic.ga@kcic.co.id',
-    name: 'PIC General Affair',
-    department: 'General Affair',
-    phone: '081110000006',
-  },
-  {
-    roleCode: 'USER',
-    email: 'pic.commercial@kcic.co.id',
-    name: 'PIC Commercial',
-    department: 'Commercial',
-    phone: '081110000007',
-  },
-  {
-    roleCode: 'USER',
-    email: 'pic.corsec@kcic.co.id',
-    name: 'PIC Corporate Secretary',
-    department: 'Corporate Secretary',
-    phone: '081110000008',
-  },
-  {
-    roleCode: 'USER',
-    email: 'pic.procurement@kcic.co.id',
-    name: 'PIC Procurement & Legal',
-    department: 'Procurement & Legal',
-    phone: '081110000009',
-  },
-  {
-    roleCode: 'USER',
-    email: 'pic.hse@kcic.co.id',
-    name: 'PIC Safety, Security & Quality',
-    department: 'Safety, Security & Quality',
-    phone: '081110000010',
-  },
+export const OPERATIONAL_BIRO_NAMES = [
+  'Corporate Communication',
+  'Corporate Relation',
+  'Secretary',
+  'Audit 1',
+  'Audit 2',
+  'Audit 3',
+  'Audit Administration',
+  'Legal Corporate and Business',
+  'Dispute Resolution and Regulation',
+  'Corporate Planning',
+  'Quality Assurance and GCG',
+  'Archive Management',
+  'Finance',
+  'Budget',
+  'Tax',
+  'Accounting',
+  'Investment',
+  'Risk Management',
+  'Export and Import Management',
+  'Information System Integration',
+  'Business Analysis',
+  'Procurement Planning and Evaluation',
+  'Procurement',
+  'General Material, Custom and Supply Chain',
+  'Organization Development',
+  'Talent Management',
+  'Personnel Care and Administration',
+  'Industrial Relation and Employee Regulation',
+  'Training and Certification',
+  'Safety Railway',
+  'Safety Standard',
+  'Health and Environment',
+  'Railway Operation Security',
+  'Vital Object Security',
+  'Railway Assets',
+  'Non-Railway Assets',
+  'Land Acquisition',
+  'Land Certification',
+  'General Affair and Protocol',
+  'Depot General Affair and Dormitory',
+  'General Affair Support System',
+  'Project Governance and Compliance',
+  'Network Expansion Project',
+  'Project Integration Management',
+  'Marketing Business Development',
+  'Passenger Ticketing and Sales',
+  'Customer Care',
+  'Business Support',
+  'Marketing and Partnership',
+  'Business Development',
+  'Tenant Relation and Collection',
+  'Business Operation',
+  'IT Office and Corporate Support',
+  'IT Ticketing Facilities',
+  'IT Data Center and Operation Network',
+  'Operation Planning',
+  'Operation Control Center (OCC)',
+  'Train Crew (Driver Management)',
+  'Passenger Service On Train',
+  'Passenger Service On Station',
+  'Passenger Facility',
+  'Maintenance Train Crew (On Board)',
+  'Operational Maintenance',
+  'Maintenance Support',
+  'Technology and Quality',
+  'Comprehensive Inspection',
+  'Comprehensive Technology of Communication',
+  'Comprehensive Technology of Signaling',
+  'Comprehensive Technology of Power Supply',
+  'Comprehensive Technology of Permanent Way and Building',
+  'Dispatching',
+  'Heavy Machinery Operation and Maintenance',
+  'Communication Maintenance',
+  'Signaling Maintenance',
+  'Power Supply Maintenance',
+  'Permanent Way and Building Maintenance',
+  'Civil and Trackwork',
+  'Railway System and EMU',
+  'Station Building and Facilities',
+  'Railway System Construction',
+  'Quality Control and Assurance',
+  'EMU and Operation Facility',
 ];
 
+export function toBiroSlug(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * 82 official Biro `USER` accounts (`biro.<slug>@kcic.co.id`, phones `081110000002`..`081110000083`).
+ */
+export const OPERATIONAL_DEPARTMENT_PICS = OPERATIONAL_BIRO_NAMES.map((biroName, idx) => ({
+  roleCode: 'USER',
+  email: `biro.${toBiroSlug(biroName)}@kcic.co.id`,
+  name: `Biro ${biroName}`,
+  department: biroName,
+  phone: `081110${String(idx + 2).padStart(6, '0')}`,
+}));
+
 export const LEGACY_DEMO_DOMAINS = ['@demo.test', '@integration.test', '@test.com'];
-export const LEGACY_OPERATIONAL_EMAILS = ['operasional@kcic.co.id'];
+export const LEGACY_OPERATIONAL_EMAILS = [
+  'operasional@kcic.co.id',
+  // Retired 9-department PIC emails replaced by 82 official Biro accounts
+  'pic.hc@kcic.co.id',
+  'pic.finance@kcic.co.id',
+  'pic.it@kcic.co.id',
+  'pic.om@kcic.co.id',
+  'pic.ga@kcic.co.id',
+  'pic.commercial@kcic.co.id',
+  'pic.corsec@kcic.co.id',
+  'pic.procurement@kcic.co.id',
+  'pic.hse@kcic.co.id',
+];
 
 export function loadOperationalData(baseDir = process.cwd()) {
   const file = path.join(baseDir, 'prisma', 'operational-data.generated.json');
@@ -117,10 +170,16 @@ export function generateStrongPassword(length = 20) {
 }
 
 export function validateOperationalPassword(password, label = 'Password') {
-  if (typeof password !== 'string' || password.trim().length < 12) {
-    throw new Error(`${label} minimal 12 karakter.`);
+  if (typeof password !== 'string') {
+    throw new Error(`${label} wajib berupa string.`);
   }
   const trimmed = password.trim();
+  if (trimmed === DEFAULT_OPERATIONAL_PASSWORD) {
+    return trimmed;
+  }
+  if (trimmed.length < 12) {
+    throw new Error(`${label} minimal 12 karakter (atau gunakan password default operasional "${DEFAULT_OPERATIONAL_PASSWORD}").`);
+  }
   if (trimmed.toLowerCase().includes('demo')) {
     throw new Error(`${label} tidak boleh mengandung kata "demo".`);
   }
@@ -137,7 +196,7 @@ export function resolveOperationalPassword(rawEnvValue, envName) {
   if (rawEnvValue && rawEnvValue.trim().length > 0) {
     return validateOperationalPassword(rawEnvValue, envName);
   }
-  return generateStrongPassword(20);
+  return DEFAULT_OPERATIONAL_PASSWORD;
 }
 
 export function isLegacyEmail(email) {
@@ -148,8 +207,8 @@ export function isLegacyEmail(email) {
 }
 
 /**
- * Safely deletes unreferenced legacy demo/integration accounts, or deactivates
- * & scrubs them when foreign-key audit/booking/trip rows exist so DB integrity is kept.
+ * Safely deletes unreferenced legacy demo/integration or retired operational accounts,
+ * or deactivates & scrubs them when foreign-key audit/booking/trip rows exist so DB integrity is kept.
  */
 export async function cleanupLegacyAccounts(prisma) {
   const candidates = await prisma.user.findMany({

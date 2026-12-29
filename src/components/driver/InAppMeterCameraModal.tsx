@@ -230,9 +230,8 @@ export function InAppMeterCameraModal({
     void syncClock();
 
     // Fresh GPS read that also resolves the location gate (capture stays blocked without it)
-    void requestLocationAccess();
-
     const cameraTimer = setTimeout(() => {
+      void requestLocationAccess();
       void startCameraStream();
     }, 0);
 

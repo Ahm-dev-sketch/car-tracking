@@ -14,9 +14,28 @@ function maskEmailForLog(email: string): string {
   return `${visible}***@${domain}`;
 }
 
+export function resolveUseSecureCookies(): boolean {
+  if (
+    process.env.VERCEL === '1' ||
+    process.env.VERCEL_ENV === 'production' ||
+    process.env.VERCEL_ENV === 'preview'
+  ) {
+    return true;
+  }
+  const authUrl = (process.env.AUTH_URL || process.env.NEXTAUTH_URL || '').trim();
+  if (authUrl) {
+    return /^https:\/\//i.test(authUrl);
+  }
+  const publicAppUrl = (process.env.NEXT_PUBLIC_APP_URL || '').trim();
+  if (publicAppUrl) {
+    return /^https:\/\//i.test(publicAppUrl);
+  }
+  return process.env.NODE_ENV === 'production';
+}
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
-  useSecureCookies: process.env.NODE_ENV === 'production',
+  useSecureCookies: resolveUseSecureCookies(),
   session: { strategy: 'jwt', maxAge: 60 * 60 * 12 },
   secret: process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET,
   providers: [

@@ -7,8 +7,8 @@ export default async function proxy(req: NextRequest) {
   // Production (HTTPS) stores the session in `__Secure-authjs.session-token`; without
   // this flag getToken looks for the unprefixed cookie name, never finds it, and
   // bounces every authenticated navigation back to /login.
-  const isHttps =
-    req.nextUrl.protocol === 'https:' || req.headers.get('x-forwarded-proto') === 'https';
+  const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  const isHttps = req.nextUrl.protocol === 'https:' || forwardedProto === 'https';
   const token = await getToken({
     req,
     secret: process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET,

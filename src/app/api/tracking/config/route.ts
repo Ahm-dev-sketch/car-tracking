@@ -18,6 +18,7 @@ export const GET = withErrorHandling(async () => {
       throw authErr;
     }
     console.error('FATAL DB ERROR [GET /api/tracking/config auth]:', authErr);
+    throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'Authentication service temporarily unavailable');
   }
 
   let activeTrip = null;
@@ -75,7 +76,7 @@ export const GET = withErrorHandling(async () => {
   }
 
   let realtimeToken: string | null = null;
-  const authSecret = process.env.AUTH_SECRET;
+  const authSecret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
   if (authSecret && user) {
     try {
       realtimeToken = await encode({
@@ -105,7 +106,7 @@ export const GET = withErrorHandling(async () => {
       realtimeToken,
       serverTime: new Date().toISOString(),
       sessionState: {
-        role: user?.role ?? 'DRIVER',
+        role: user.role,
         activeTrip,
         activeSession,
       },

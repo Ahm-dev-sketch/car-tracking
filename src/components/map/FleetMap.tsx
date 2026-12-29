@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle, Tooltip, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -159,6 +159,21 @@ function FitBounds({ points, maxZoom }: { points: [number, number][]; maxZoom?: 
   return null;
 }
 
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildEstimatedBadgeHtml(accuracyM: number, estimatedTooltipText?: string): string {
+  const rounded = Math.round(accuracyM);
+  const titleText = escapeHtml(estimatedTooltipText ?? `±${rounded}m`);
+  return `<span class="absolute -top-2 -right-3.5 z-20 whitespace-nowrap rounded-full border border-warning-200 bg-warning-50 px-1.5 py-px text-[9px] font-semibold tabular-nums text-warning-700 pointer-events-none" title="${titleText}">±${rounded}m</span>`;
+}
+
 function createVehicleIcon(
   status: string,
   movement: string,
@@ -202,7 +217,7 @@ function createVehicleIcon(
     : 'shadow-[0_1px_3px_rgba(15,23,42,0.3)]';
 
   const badgeHtml = isEstimated
-    ? `<span class="absolute -top-2 -right-3.5 z-20 whitespace-nowrap rounded-full border border-warning-200 bg-warning-50 px-1.5 py-px text-[9px] font-semibold tabular-nums text-warning-700 pointer-events-none" title="${estimatedTooltipText ?? `±${Math.round(accuracyM as number)}m`}">±${Math.round(accuracyM as number)}m</span>`
+    ? buildEstimatedBadgeHtml(accuracyM as number, estimatedTooltipText)
     : '';
 
   return L.divIcon({
@@ -239,7 +254,7 @@ function AnimatedVehicleMarker({
   const { locale, t, format } = useTranslation();
   const markerRef = useRef<L.Marker | null>(null);
   const circleRef = useRef<L.Circle | null>(null);
-  const initialPosRef = useRef<[number, number]>([v.lat, v.lng]);
+  const [initialPos] = useState<[number, number]>(() => [v.lat, v.lng]);
   const animatedPosRef = useRef<[number, number]>([v.lat, v.lng]);
   const rafRef = useRef<number | null>(null);
 
@@ -296,21 +311,18 @@ function AnimatedVehicleMarker({
   const visual = getVehicleConditionVisual(v.status, v.movement);
   const conditionLabel = translateVehicleCondition(locale, visual.badgeText);
   const roundedAccuracy = typeof v.accuracyM === 'number' ? Math.round(v.accuracyM) : 0;
-  const estimatedTooltip = format(t.gps.shortEstimated, { accuracy: roundedAccuracy });
+  const shortEstimatedTemplate = t.gps.shortEstimated;
+  const estimatedTooltip = shortEstimatedTemplate.replace('{accuracy}', String(roundedAccuracy));
   const roundedHeading = normalizeHeadingDeg(v.headingDeg);
   const headingBucket = roundedHeading !== null ? Math.round(roundedHeading) : null;
 
-  const icon = useMemo(
-    () =>
-      createVehicleIcon(
-        v.status,
-        v.movement,
-        isSelected,
-        v.accuracyM,
-        estimatedTooltip,
-        headingBucket
-      ),
-    [v.status, v.movement, isSelected, v.accuracyM, estimatedTooltip, headingBucket]
+  const icon = createVehicleIcon(
+    v.status,
+    v.movement,
+    isSelected,
+    v.accuracyM,
+    estimatedTooltip,
+    headingBucket
   );
 
   const rawPhone = v.driverPhone ? v.driverPhone.replace(/\D/g, '') : '';
@@ -378,7 +390,7 @@ function AnimatedVehicleMarker({
       {typeof v.accuracyM === 'number' && v.accuracyM > 0 && (
         <Circle
           ref={circleRef}
-          center={initialPosRef.current}
+          center={initialPos}
           radius={Math.max(v.accuracyM, 5)}
           pathOptions={{
             color: '#94a3b8',
@@ -405,7 +417,7 @@ function AnimatedVehicleMarker({
         ref={markerRef}
         title={`${v.plateNumber} (${conditionLabel})`}
         alt={format(t.map.vehicleAlt, { plate: v.plateNumber })}
-        position={initialPosRef.current}
+        position={initialPos}
         icon={icon}
         eventHandlers={{
           click: () => onSelectVehicle?.(v),
@@ -563,23 +575,28 @@ function AnimatedVehicleMarker({
   );
 }
 
-function createPointIcon(type: 'pickup' | 'destination', label: string) {
+export function buildPointIconHtml(type: 'pickup' | 'destination', label: string): string {
   const isPickup = type === 'pickup';
   // Pickup = slate structure, destination = KCIC crimson
   const bg = isPickup ? '#0f172a' : '#c8102e';
   const dot = isPickup
     ? '<span class="inline-block h-1.5 w-1.5 rounded-full" style="background-color: rgba(255,255,255,0.9);"></span>'
     : '<span class="inline-block h-1.5 w-1.5 rotate-45" style="background-color: rgba(255,255,255,0.9);"></span>';
-  return L.divIcon({
-    className: 'route-point-div-icon',
-    html: `
+  const safeLabel = escapeHtml(label);
+  return `
       <div class="relative flex items-center justify-center -translate-x-1/2 -translate-y-1/2 pointer-events-none">
         <div class="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium shadow-[0_2px_6px_rgba(15,23,42,0.28)]" style="background-color: ${bg}; color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.55), 0 2px 6px rgba(15,23,42,0.28);">
           ${dot}
-          <span class="max-w-[120px] truncate">${label}</span>
+          <span class="max-w-[120px] truncate">${safeLabel}</span>
         </div>
       </div>
-    `,
+    `;
+}
+
+function createPointIcon(type: 'pickup' | 'destination', label: string) {
+  return L.divIcon({
+    className: 'route-point-div-icon',
+    html: buildPointIconHtml(type, label),
     iconSize: [0, 0],
     iconAnchor: [0, 0],
   });

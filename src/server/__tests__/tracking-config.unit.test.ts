@@ -61,16 +61,47 @@ describe('GET /api/tracking/config auth error handling', () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it('logs FATAL DB ERROR and degrades gracefully on unexpected database failures', async () => {
+  it('fails closed with 503 SERVICE_UNAVAILABLE and logs FATAL DB ERROR on unexpected database failures', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.getSessionUser.mockRejectedValue(new Error('Connection terminated unexpectedly'));
 
     const res = await GET(new NextRequest('https://example.test/api/tracking/config'), undefined);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
+    const json = await res.json();
+    expect(json.error.code).toBe('SERVICE_UNAVAILABLE');
     expect(errorSpy).toHaveBeenCalledWith(
       'FATAL DB ERROR [GET /api/tracking/config auth]:',
       expect.any(Error)
     );
+  });
+
+  it('falls back to NEXTAUTH_SECRET when AUTH_SECRET is unset for realtimeToken encoding', async () => {
+    const prevAuthSecret = process.env.AUTH_SECRET;
+    const prevNextAuthSecret = process.env.NEXTAUTH_SECRET;
+    delete process.env.AUTH_SECRET;
+    process.env.NEXTAUTH_SECRET = 'fallback-secret-value-for-unit-test';
+    mocks.getSessionUser.mockResolvedValue({
+      id: 'user-1',
+      name: 'User Test',
+      email: 'user@kcic.co.id',
+      role: 'USER',
+    });
+    mocks.encode.mockResolvedValue('signed-realtime-token');
+
+    try {
+      const res = await GET(new NextRequest('https://example.test/api/tracking/config'), undefined);
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.realtimeToken).toBe('signed-realtime-token');
+      expect(mocks.encode).toHaveBeenCalledWith(
+        expect.objectContaining({ secret: 'fallback-secret-value-for-unit-test' })
+      );
+    } finally {
+      if (prevAuthSecret === undefined) delete process.env.AUTH_SECRET;
+      else process.env.AUTH_SECRET = prevAuthSecret;
+      if (prevNextAuthSecret === undefined) delete process.env.NEXTAUTH_SECRET;
+      else process.env.NEXTAUTH_SECRET = prevNextAuthSecret;
+    }
   });
 
   it('restores active driver online session and selected vehicle on re-login', async () => {

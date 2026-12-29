@@ -30,6 +30,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/auth', () => ({ auth: mocks.auth }));
+vi.mock('@/server/realtime/supabase-broadcast', () => ({
+  broadcastRealtimeEvent: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('@/server/realtime/hub', () => ({
+  publishEvent: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/server/notifications/service', () => ({
   notify: mocks.notify,
   notifyAdmins: mocks.notifyAdmins,

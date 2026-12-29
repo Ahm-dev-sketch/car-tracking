@@ -24,6 +24,7 @@ vi.mock('@/lib/prisma', () => ({
 }));
 vi.mock('@/server/audit', () => ({ logAuditEvent: mocks.audit }));
 
+import { NextRequest } from 'next/server';
 import { ApiError, withErrorHandling } from '@/lib/errors';
 import { updateUser } from '../users/service';
 
@@ -37,13 +38,27 @@ describe('withErrorHandling forwards errorCode', () => {
       throw new ApiError(409, 'ACTIVE_BOOKING', 'Resolve assigned bookings before deactivating the driver');
     });
 
-    const res = await handler({} as any, {} as any);
+    const res = await handler({} as NextRequest, {});
     const body = await res.json();
 
     expect(res.status).toBe(409);
     expect(body.errorCode).toBe('ACTIVE_BOOKING');
     expect(body.error.code).toBe('ACTIVE_BOOKING');
     expect(body.error.message).toBe('Resolve assigned bookings before deactivating the driver');
+  });
+
+  it('maps malformed JSON SyntaxError to 400 INVALID_JSON instead of 500', async () => {
+    const handler = withErrorHandling(async () => {
+      JSON.parse('{invalid-json');
+      return new Response('ok');
+    });
+
+    const res = await handler({} as NextRequest, {});
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.errorCode).toBe('INVALID_JSON');
+    expect(body.error.code).toBe('INVALID_JSON');
   });
 });
 

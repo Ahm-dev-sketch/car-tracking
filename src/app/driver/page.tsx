@@ -1532,7 +1532,7 @@ export default function DriverDashboardPage() {
                 <button
                   type="button"
                   onClick={handleArriveAtPickup}
-                  disabled={isAdvancingTrip || isEndingTrip}
+                  disabled={startPhase !== null || isAdvancingTrip || isEndingTrip}
                   className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Icon name="check" className="size-4" /><span>{t.driverPages.console.markArrivedBtn}</span>
@@ -1865,7 +1865,7 @@ export default function DriverDashboardPage() {
                   <button
                     type="button"
                     onClick={handleArriveAtPickup}
-                    disabled={isAdvancingTrip || isEndingTrip}
+                    disabled={startPhase !== null || isAdvancingTrip || isEndingTrip}
                     className="button-primary"
                   >
                     <Icon name="check" /><span>{t.driverPages.console.arrivedAtPickupBtn}</span>
@@ -1876,7 +1876,7 @@ export default function DriverDashboardPage() {
                   <button
                     type="button"
                     onClick={() => handleStartPassengerTrip(activeTrip.booking!.id)}
-                    disabled={isAdvancingTrip || isEndingTrip}
+                    disabled={startPhase !== null || isAdvancingTrip || isEndingTrip}
                     className="button-primary"
                   >
                     <Icon name="arrow" /><span>{t.driverPages.console.boardedStartBtn}</span>

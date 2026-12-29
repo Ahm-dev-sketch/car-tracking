@@ -84,6 +84,19 @@ export function withErrorHandling<T = unknown>(
         );
       }
 
+      if (err instanceof SyntaxError && /json/i.test(err.message)) {
+        return NextResponse.json(
+          {
+            errorCode: 'INVALID_JSON',
+            error: {
+              code: 'INVALID_JSON',
+              message: 'Invalid JSON request body',
+            },
+          },
+          { status: 400 }
+        );
+      }
+
       const dbCode = extractPrismaErrorCode(err);
       if (dbCode === 'P2002') {
         return NextResponse.json(

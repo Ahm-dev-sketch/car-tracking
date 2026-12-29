@@ -29,6 +29,9 @@ vi.mock('@/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/server/audit', () => ({ logAuditEvent: vi.fn() }));
 vi.mock('@/server/notifications/service', () => ({ notify: vi.fn(), notifyAdmins: vi.fn() }));
 vi.mock('@/server/realtime/hub', () => ({ publishEvent: vi.fn() }));
+vi.mock('@/server/realtime/supabase-broadcast', () => ({
+  broadcastRealtimeEvent: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/server/tracking/service', () => ({ haversineDistanceMeters: vi.fn(() => 100) }));
 vi.mock('@/server/trips/service', () => ({ endTrip: mockEndTrip }));
 

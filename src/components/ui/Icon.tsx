@@ -42,6 +42,7 @@ const paths = {
   send: 'm22 2-7 20-4-9-9-4Z M22 2 11 13',
   chevronLeft: 'm15 18-6-6 6-6',
   chevronRight: 'm9 18 6-6-6-6',
+  chevronDown: 'm6 9 6 6 6-6',
   chevronsLeft: 'm11 17-5-5 5-5m7 10-5-5 5-5',
   chevronsRight: 'm13 17 5-5-5-5M6 17l5-5-5-5',
   inbox: 'M22 12h-6l-2 3h-4l-2-3H2m4.45-7.16L4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7l-2.45-7.16A2 2 0 0 0 15.65 3h-7.3a2 2 0 0 0-1.9 1.84Z',

@@ -68,6 +68,11 @@ export const id = {
     allLocations: 'Semua Lokasi',
     allStatuses: 'Semua Status',
     noDataDash: '—',
+    searchDriverPlaceholder: 'Cari nama driver, no. HP, atau hub...',
+    searchVehiclePlaceholder: 'Cari plat nomor, merek, atau model...',
+    noMatchingResults: 'Tidak ada hasil yang cocok',
+    clearSearch: 'Hapus pencarian',
+    clearSelection: 'Kosongkan pilihan',
   },
   errorCodes: {
     DRIVER_BUSY: 'Pengemudi sedang dalam perjalanan aktif. Selesaikan perjalanan terlebih dahulu.',

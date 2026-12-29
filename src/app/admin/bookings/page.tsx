@@ -9,6 +9,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LocationBadge } from '@/components/ui/LocationBadge';
 import { Pagination } from '@/components/ui/Pagination';
 import { Modal } from '@/components/ui/Modal';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { Drawer } from '@/components/ui/Drawer';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Spinner } from '@/components/ui/Spinner';
@@ -2559,22 +2560,21 @@ interface UnitAssignDraft {
                                     </select>
                                   </div>
 
-                                  <select
+                                  <SearchableSelect
                                     id={`assign-driver-select-${draft.bookingId}`}
                                     value={draft.driverId}
                                     disabled={isLocked}
-                                    onChange={(e) => updateDraft({ driverId: e.target.value })}
-                                    className="min-h-11 w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:opacity-60"
-                                  >
-                                    <option value="">
-                                      {format(t.adminPages.bookings.assignDriverPlaceholder, {
-                                        count: filteredDrivers.length,
-                                      })}
-                                    </option>
-                                    {filteredDrivers.map((d) => {
+                                    onChange={(val) => updateDraft({ driverId: val })}
+                                    placeholder={format(t.adminPages.bookings.assignDriverPlaceholder, {
+                                      count: filteredDrivers.length,
+                                    })}
+                                    searchPlaceholder={t.common.searchDriverPlaceholder}
+                                    emptyText={t.common.noMatchingResults}
+                                    allowClear={!isLocked}
+                                    options={filteredDrivers.map((d) => {
                                       const dName =
                                         d.name || d.user?.name || t.adminPages.bookings.driverFallback;
-                                      const dPhone = d.phone || d.user?.phone;
+                                      const dPhone = d.phone || d.user?.phone || '';
                                       const dHub = getDriverHub(d);
                                       const isBlockedAttendance =
                                         Boolean(d.attendanceStatus) &&
@@ -2583,23 +2583,54 @@ interface UnitAssignDraft {
                                       const attTag = d.attendanceStatus
                                         ? translateStatus(locale, d.attendanceStatus)
                                         : t.adminPages.bookings.attendanceUnmarkedTag;
-                                      const statusTag =
-                                        d.isOnline || d.status === 'AVAILABLE'
-                                          ? t.adminPages.bookings.driverStatusOnlineTag
-                                          : t.adminPages.bookings.driverStatusOfflineTag;
-                                      return (
-                                        <option
-                                          key={d.id}
-                                          value={d.id}
-                                          disabled={isBlockedAttendance || isAlreadyPicked}
-                                        >
-                                          {dName}
-                                          {dHub ? ` [${dHub.code || dHub.name}]` : ''}
-                                          {dPhone ? ` (${dPhone})` : ''} — {statusTag} · {attTag}
-                                        </option>
-                                      );
+                                      const isOnline = Boolean(d.isOnline || d.status === 'AVAILABLE');
+                                      const statusTag = isOnline
+                                        ? t.adminPages.bookings.driverStatusOnlineTag
+                                        : t.adminPages.bookings.driverStatusOfflineTag;
+                                      const hubLabel = dHub ? `${dHub.name} (${dHub.code})` : '';
+                                      return {
+                                        value: d.id,
+                                        label: dName,
+                                        subLabel: [hubLabel, dPhone].filter(Boolean).join(' · '),
+                                        searchText: [
+                                          dName,
+                                          dPhone,
+                                          dHub?.code ?? '',
+                                          dHub?.name ?? '',
+                                          statusTag,
+                                          d.status ?? '',
+                                          attTag,
+                                          d.attendanceStatus ?? '',
+                                        ].join(' '),
+                                        disabled: isBlockedAttendance || isAlreadyPicked,
+                                        disabledReason: isBlockedAttendance
+                                          ? format(t.adminPages.bookings.attendanceBlockedNotice, {
+                                              status: attTag,
+                                            })
+                                          : isAlreadyPicked
+                                          ? locale === 'en'
+                                            ? 'Already selected for another unit'
+                                            : 'Sudah dipilih di unit lain'
+                                          : undefined,
+                                        badge: (
+                                          <span className="inline-flex items-center gap-1">
+                                            <span
+                                              className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                                                isOnline
+                                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                  : 'border-slate-200 bg-slate-100 text-slate-600'
+                                              }`}
+                                            >
+                                              {statusTag}
+                                            </span>
+                                            <span className="inline-flex items-center rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                                              {attTag}
+                                            </span>
+                                          </span>
+                                        ),
+                                      };
                                     })}
-                                  </select>
+                                  />
 
                                   {selectedDriverObj && (
                                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -2674,36 +2705,57 @@ interface UnitAssignDraft {
                                     </select>
                                   </div>
 
-                                  <select
+                                  <SearchableSelect
                                     id={`assign-vehicle-select-${draft.bookingId}`}
                                     value={draft.vehicleId}
                                     disabled={isLocked}
-                                    onChange={(e) => updateDraft({ vehicleId: e.target.value })}
-                                    className="min-h-11 w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs font-medium text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:opacity-60"
-                                  >
-                                    <option value="">
-                                      {format(t.adminPages.bookings.chooseVehicleOption, {
-                                        count: filteredVehicles.length,
-                                      })}
-                                    </option>
-                                    {filteredVehicles.map((v) => {
+                                    mono
+                                    onChange={(val) => updateDraft({ vehicleId: val })}
+                                    placeholder={format(t.adminPages.bookings.chooseVehicleOption, {
+                                      count: filteredVehicles.length,
+                                    })}
+                                    searchPlaceholder={t.common.searchVehiclePlaceholder}
+                                    emptyText={t.common.noMatchingResults}
+                                    allowClear={!isLocked}
+                                    options={filteredVehicles.map((v) => {
                                       const hub = getVehicleHub(v);
                                       const isAlreadyPicked = takenVehicles.has(v.id);
-                                      return (
-                                        <option
-                                          key={v.id}
-                                          value={v.id}
-                                          disabled={isAlreadyPicked}
-                                        >
-                                          {v.plateNumber} — {v.brand} {v.model}
-                                          {v.seatingCapacity
-                                            ? ` (${v.seatingCapacity} ${t.common.seats})`
-                                            : ''}
-                                          {hub ? ` [${hub.code || hub.name}]` : ''}
-                                        </option>
-                                      );
+                                      const specs = [
+                                        `${v.brand} ${v.model}`.trim(),
+                                        v.seatingCapacity
+                                          ? `${v.seatingCapacity} ${t.common.seats}`
+                                          : '',
+                                        hub ? hub.name : '',
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' · ');
+                                      return {
+                                        value: v.id,
+                                        label: v.plateNumber,
+                                        subLabel: specs,
+                                        searchText: [
+                                          v.plateNumber,
+                                          v.plateNumber.replace(/\s+/g, ''),
+                                          v.brand,
+                                          v.model,
+                                          v.seatingCapacity ? `${v.seatingCapacity} ${t.common.seats}` : '',
+                                          hub?.code ?? '',
+                                          hub?.name ?? '',
+                                        ].join(' '),
+                                        disabled: isAlreadyPicked,
+                                        disabledReason: isAlreadyPicked
+                                          ? locale === 'en'
+                                            ? 'Already selected for another unit'
+                                            : 'Sudah dipilih di unit lain'
+                                          : undefined,
+                                        badge: hub?.code ? (
+                                          <span className="inline-flex items-center rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                                            {hub.code}
+                                          </span>
+                                        ) : undefined,
+                                      };
                                     })}
-                                  </select>
+                                  />
 
                                   {filteredVehicles.length === 0 && (
                                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-warning-700">

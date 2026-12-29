@@ -7,6 +7,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LocationBadge } from '@/components/ui/LocationBadge';
 import { Pagination } from '@/components/ui/Pagination';
 import { Modal } from '@/components/ui/Modal';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FormField } from '@/components/ui/FormField';
 import { Spinner } from '@/components/ui/Spinner';
@@ -1487,19 +1488,22 @@ function AdminVehiclesContent() {
         {assignError && <ErrorBanner message={assignError} className="mb-4" onDismiss={() => setAssignError(null)} />}
 
         <form onSubmit={handleAssignSubmit} className="space-y-4">
-          <FormField label={t.adminPages.vehicles.selectDriverLabel} required>
-            <select
+          <FormField name="vehicle-assign-driver-select" label={t.adminPages.vehicles.selectDriverLabel} required>
+            <SearchableSelect
+              id="vehicle-assign-driver-select"
               required
               value={selectedDriverId}
-              onChange={(e) => setSelectedDriverId(e.target.value)}
-            >
-              <option value="">{t.adminPages.vehicles.chooseDriverOption}</option>
-              {availableDrivers.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.user.name} ({d.licenseNumber})
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedDriverId}
+              placeholder={t.adminPages.vehicles.chooseDriverOption}
+              searchPlaceholder={t.common.searchDriverPlaceholder}
+              emptyText={t.common.noMatchingResults}
+              options={availableDrivers.map((d) => ({
+                value: d.id,
+                label: d.user.name,
+                subLabel: d.licenseNumber,
+                searchText: `${d.user.name} ${d.licenseNumber}`,
+              }))}
+            />
           </FormField>
 
           <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-3">
@@ -1536,26 +1540,44 @@ function AdminVehiclesContent() {
         )}
 
         <form onSubmit={handleCreateRelocationSubmit} className="space-y-4">
-          <FormField label={t.adminPages.vehicles.relocateVehicleLabel} required>
-            <select
+          <FormField name="relocate-vehicle-select" label={t.adminPages.vehicles.relocateVehicleLabel} required>
+            <SearchableSelect
+              id="relocate-vehicle-select"
               required
+              mono
               value={relocateVehicleId}
-              onChange={(e) => {
-                const vid = e.target.value;
+              onChange={(vid) => {
                 setRelocateVehicleId(vid);
                 const found = relocatePoolVehicles.find((item) => item.id === vid);
                 if (found?.currentDriver?.id) {
                   setRelocateDriverId(found.currentDriver.id);
                 }
               }}
-            >
-              <option value="">{t.adminPages.vehicles.relocateSelectVehicleOption}</option>
-              {relocatePoolVehicles.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.plateNumber} — {v.brand} {v.model} ({v.currentOperationalLocation?.name || v.homeLocation?.name || '—'})
-                </option>
-              ))}
-            </select>
+              placeholder={t.adminPages.vehicles.relocateSelectVehicleOption}
+              searchPlaceholder={t.common.searchVehiclePlaceholder}
+              emptyText={t.common.noMatchingResults}
+              options={relocatePoolVehicles.map((v) => {
+                const hub = v.currentOperationalLocation || v.homeLocation;
+                return {
+                  value: v.id,
+                  label: v.plateNumber,
+                  subLabel: [`${v.brand} ${v.model}`.trim(), hub?.name || '—'].join(' · '),
+                  searchText: [
+                    v.plateNumber,
+                    v.plateNumber.replace(/\s+/g, ''),
+                    v.brand,
+                    v.model,
+                    hub?.name ?? '',
+                    hub?.code ?? '',
+                  ].join(' '),
+                  badge: hub?.code ? (
+                    <span className="inline-flex items-center rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                      {hub.code}
+                    </span>
+                  ) : undefined,
+                };
+              })}
+            />
           </FormField>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1591,19 +1613,23 @@ function AdminVehiclesContent() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField label={t.adminPages.vehicles.relocateDriverLabel} required={relocateStartImmediately}>
-              <select
+            <FormField name="relocate-driver-select" label={t.adminPages.vehicles.relocateDriverLabel} required={relocateStartImmediately}>
+              <SearchableSelect
+                id="relocate-driver-select"
                 required={relocateStartImmediately}
+                allowClear={!relocateStartImmediately}
                 value={relocateDriverId}
-                onChange={(e) => setRelocateDriverId(e.target.value)}
-              >
-                <option value="">{t.adminPages.vehicles.relocateDriverOptionalOption}</option>
-                {availableDrivers.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.user.name} ({d.licenseNumber})
-                  </option>
-                ))}
-              </select>
+                onChange={setRelocateDriverId}
+                placeholder={t.adminPages.vehicles.relocateDriverOptionalOption}
+                searchPlaceholder={t.common.searchDriverPlaceholder}
+                emptyText={t.common.noMatchingResults}
+                options={availableDrivers.map((d) => ({
+                  value: d.id,
+                  label: d.user.name,
+                  subLabel: d.licenseNumber,
+                  searchText: `${d.user.name} ${d.licenseNumber}`,
+                }))}
+              />
             </FormField>
 
             <FormField label={t.adminPages.vehicles.relocateScheduledAtLabel} required>

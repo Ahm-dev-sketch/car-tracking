@@ -7,6 +7,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LocationBadge } from '@/components/ui/LocationBadge';
 import { Pagination } from '@/components/ui/Pagination';
 import { Modal } from '@/components/ui/Modal';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FormField } from '@/components/ui/FormField';
 import { Spinner } from '@/components/ui/Spinner';
@@ -929,7 +930,7 @@ function AdminDriversContent() {
             </select>
           </FormField>
 
-          <FormField label={t.adminPages.drivers.availableVehiclesLabel} required>
+          <FormField name="driver-assign-vehicle-select" label={t.adminPages.drivers.availableVehiclesLabel} required>
             {isLoadingVehicles ? (
               <div className="flex items-center gap-2 py-2 text-xs text-slate-500">
                 <Spinner size="sm" className="text-slate-600" />
@@ -940,21 +941,37 @@ function AdminDriversContent() {
                 {assignLocationFilter ? t.adminPages.drivers.noPoolVehiclesLoc : t.adminPages.drivers.noPoolVehiclesAny}
               </div>
             ) : (
-              <select
+              <SearchableSelect
+                id="driver-assign-vehicle-select"
                 required
+                mono
                 value={selectedVehicleId}
-                onChange={(e) => setSelectedVehicleId(e.target.value)}
-              >
-                <option value="">{format(t.adminPages.drivers.chooseVehicleOption, { count: availableVehicles.length })}</option>
-                {availableVehicles.map((v) => {
-                  const hub = v.currentOperationalLocation?.name || v.homeLocation?.name;
-                  return (
-                    <option key={v.id} value={v.id}>
-                      {v.plateNumber} ({v.brand} {v.model}){hub ? ` — ${hub}` : ''}
-                    </option>
-                  );
+                onChange={setSelectedVehicleId}
+                placeholder={format(t.adminPages.drivers.chooseVehicleOption, { count: availableVehicles.length })}
+                searchPlaceholder={t.common.searchVehiclePlaceholder}
+                emptyText={t.common.noMatchingResults}
+                options={availableVehicles.map((v) => {
+                  const hub = v.currentOperationalLocation || v.homeLocation;
+                  return {
+                    value: v.id,
+                    label: v.plateNumber,
+                    subLabel: [`${v.brand} ${v.model}`.trim(), hub?.name || ''].filter(Boolean).join(' · '),
+                    searchText: [
+                      v.plateNumber,
+                      v.plateNumber.replace(/\s+/g, ''),
+                      v.brand,
+                      v.model,
+                      hub?.name ?? '',
+                      hub?.code ?? '',
+                    ].join(' '),
+                    badge: hub?.code ? (
+                      <span className="inline-flex items-center rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                        {hub.code}
+                      </span>
+                    ) : undefined,
+                  };
                 })}
-              </select>
+              />
             )}
           </FormField>
 

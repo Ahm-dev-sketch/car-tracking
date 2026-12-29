@@ -68,6 +68,11 @@ export const en: Dictionary = {
     allLocations: 'All Locations',
     allStatuses: 'All Statuses',
     noDataDash: '—',
+    searchDriverPlaceholder: 'Search driver name, phone, or hub...',
+    searchVehiclePlaceholder: 'Search plate number, brand, or model...',
+    noMatchingResults: 'No matching results',
+    clearSearch: 'Clear search',
+    clearSelection: 'Clear selection',
   },
   errorCodes: {
     DRIVER_BUSY: 'Driver is on an active trip. Complete the trip first.',

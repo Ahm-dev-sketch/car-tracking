@@ -59,3 +59,7 @@ tutorial-kcic-fleet.mp4
 # sensitive: generated credential docs & source master data
 /car-tracking-akun.pdf
 src/app/data/*.xlsx
+
+# playwright
+/playwright-report/
+/test-results/

@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { loginAsRole } from './helpers/auth';
 import { getE2eConfig } from './helpers/env';
 import { cleanupE2eArtifacts, withPg } from './helpers/cleanup';
+import { attachRuntimeGuards, assertNoHorizontalOverflow } from './helpers/guards';
 
 async function getTestHubAndVehicle() {
   const cfg = getE2eConfig();
@@ -315,6 +316,161 @@ test.describe('Booking, Admin Workflows, Exports & Mobile Touch Audit', () => {
       } finally {
         await ctx.close();
       }
+    }
+  });
+
+  test('Assign modal SearchableSelect filters drivers/plates (no spaces), keeps focus in <dialog>, isolates Escape, and assigns cleanly', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const cfg = getE2eConfig();
+    const { hub, driver, vehicle } = await getTestHubAndVehicle();
+    expect(hub?.id).toBeTruthy();
+    expect(driver?.id).toBeTruthy();
+    expect(vehicle?.id).toBeTruthy();
+
+    const userCtx = await browser.newContext();
+    const driverCtx = await browser.newContext();
+    const adminCtx = await browser.newContext();
+    try {
+      // Bring E2E driver online so it can be assigned cleanly
+      const drvPage = await driverCtx.newPage();
+      await loginAsRole(drvPage, 'DRIVER');
+      const onlineStatus = await drvPage.evaluate(async () => {
+        const res = await fetch('/api/driver/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'AVAILABLE', lat: -6.245, lng: 106.885 }),
+        });
+        return res.status;
+      });
+      expect(onlineStatus).toBe(200);
+
+      // Create E2E-TEST- booking as USER
+      const userPage = await userCtx.newPage();
+      await loginAsRole(userPage, 'USER');
+      const created = await userPage.evaluate(
+        async ({ hubId, prefix }) => {
+          const dep = new Date(Date.now() + 2 * 3600_000).toISOString();
+          const ret = new Date(Date.now() + 4 * 3600_000).toISOString();
+          const res = await fetch('/api/bookings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              operationalLocationId: hubId,
+              pickupLocation: `${prefix} Combobox Pickup`,
+              destination: `${prefix} Combobox Dest`,
+              departureAt: dep,
+              expectedReturnAt: ret,
+              passengerCount: 1,
+              purpose: `${prefix} SearchableSelect Test`,
+              serviceType: 'STANDBY',
+            }),
+          });
+          return { status: res.status, body: await res.json().catch(() => ({})) };
+        },
+        { hubId: hub.id, prefix: cfg.testPrefix }
+      );
+      expect(created.status).toBe(201);
+      const bookingId = created.body?.data?.id as string;
+      const bookingNumber = created.body?.data?.bookingNumber as string;
+      expect(bookingId).toBeTruthy();
+
+      // Admin opens /admin/bookings and assigns via SearchableSelect combobox
+      const adminPage = await adminCtx.newPage();
+      const guard = attachRuntimeGuards(adminPage, {
+        allowConsolePatterns: [/ws:\/\/localhost:3001/i],
+      });
+      await loginAsRole(adminPage, 'ADMIN');
+      await adminPage.goto('/admin/bookings', { waitUntil: 'domcontentloaded' });
+      await adminPage.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
+
+      const bookingRow = adminPage
+        .locator('tr, li', { hasText: bookingNumber })
+        .filter({ visible: true })
+        .first();
+      await expect(bookingRow).toBeVisible({ timeout: 20_000 });
+      const assignTrigger = bookingRow
+        .locator("button:has-text('Tugaskan Driver'), button:has-text('Assign Driver')")
+        .first();
+      await assignTrigger.click();
+
+      const dialog = adminPage.locator('dialog[open]').first();
+      await expect(dialog).toBeVisible({ timeout: 15_000 });
+
+      // 1. Driver combobox: opens inside <dialog>, auto-focuses searchbox, filters, Escape closes dropdown ONLY
+      const driverCombo = adminPage.locator(`#assign-driver-select-${bookingId}`);
+      await expect(driverCombo).toBeVisible({ timeout: 15_000 });
+      await driverCombo.click();
+
+      const driverSearch = dialog.locator("input[role='searchbox']").first();
+      await expect(driverSearch).toBeVisible({ timeout: 10_000 });
+      await expect(driverSearch).toBeFocused();
+
+      const driverToken = driver.name.split(/\s+/)[0];
+      await driverSearch.fill(driverToken);
+      await expect(dialog.locator("div[role='listbox'] button[role='option']", { hasText: driverToken }).first()).toBeVisible();
+
+      // Press Escape -> dropdown closes, <dialog> stays open!
+      await driverSearch.press('Escape');
+      await expect(dialog.locator("div[role='listbox']")).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+
+      // Re-open Driver combobox and pick the driver
+      await driverCombo.click();
+      await expect(driverSearch).toBeFocused();
+      await driverSearch.fill(driverToken);
+      await dialog
+        .locator("div[role='listbox'] button[role='option']:not([disabled])", { hasText: driverToken })
+        .first()
+        .click();
+      await expect(driverCombo).toContainText(driverToken);
+
+      // 2. Vehicle combobox: compact plate search (NO spaces!) matches spaced plate
+      const vehicleCombo = adminPage.locator(`#assign-vehicle-select-${bookingId}`);
+      await vehicleCombo.click();
+      const vehicleSearch = dialog.locator("input[role='searchbox']").first();
+      await expect(vehicleSearch).toBeFocused();
+
+      const compactPlate = vehicle.plate_number.replace(/\s+/g, '');
+      await vehicleSearch.fill(compactPlate);
+      const vehicleOption = dialog
+        .locator("div[role='listbox'] button[role='option']:not([disabled])", {
+          hasText: vehicle.plate_number,
+        })
+        .first();
+      await expect(vehicleOption).toBeVisible({ timeout: 10_000 });
+      await assertNoHorizontalOverflow(adminPage, '/admin/bookings assign modal');
+      await vehicleOption.click();
+      await expect(vehicleCombo).toContainText(vehicle.plate_number);
+
+      // 3. Submit assignment and confirm 200 + DB status DRIVER_ASSIGNED
+      const assignRespPromise = adminPage.waitForResponse(
+        (r) => r.url().includes(`/api/admin/bookings/${bookingId}/manual-assign`) && r.request().method() === 'POST',
+        { timeout: 20_000 }
+      );
+      const confirmBtn = dialog
+        .locator("button:has-text('Konfirmasi Penugasan'), button:has-text('Confirm Assignment')")
+        .first();
+      await expect(confirmBtn).toBeEnabled({ timeout: 10_000 });
+      await confirmBtn.click();
+      const assignResp = await assignRespPromise;
+      expect(assignResp.status()).toBe(200);
+
+      const finalStatus = await withPg(async (client) => {
+        const r = await client.query<{ status: string }>(
+          `SELECT status::text FROM bookings WHERE id = $1`,
+          [bookingId]
+        );
+        return r.rows[0]?.status;
+      });
+      expect(finalStatus).toBe('DRIVER_ASSIGNED');
+
+      guard.assertClean('/admin/bookings SearchableSelect assign flow');
+      guard.detach();
+    } finally {
+      await userCtx.close();
+      await driverCtx.close();
+      await adminCtx.close();
+      await cleanupE2eArtifacts();
     }
   });
 });
